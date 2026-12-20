@@ -2,8 +2,8 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     ".": {
-      "entry": [],
-      "project": []
+      "entry": ["scripts/*.mjs", "vitest.browser.config.mts"],
+      "project": ["scripts/*.mjs"]
     },
     "packages/api-contract": {
       "project": ["**/*.ts"]
@@ -12,10 +12,10 @@
       "project": ["**/*.{ts,tsx}"]
     },
     "apps/web": {
-      "project": ["src/**/*.{ts,tsx}"]
+      "project": ["src/**/*.{ts,tsx}", "*.config.ts"]
     },
     "services/api": {
-      "project": ["src/**/*.ts"]
+      "project": ["src/**/*.ts", "test/**/*.ts", "*.config.ts"]
     }
   }
 }

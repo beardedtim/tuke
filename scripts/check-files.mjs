@@ -1,16 +1,19 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 
 const TS_EXT = /\.(?:[cm]?tsx?)$/i;
 const JS_TS_EXT = /\.(?:[cm]?[jt]sx?)$/i;
-const JSCPD_IGNORED_PATH = /^\.docs\//;
+const BIOME_EXT = /\.(?:[cm]?[jt]sx?|jsonc?|css|md|html|svg)$/i;
+const JSCPD_IGNORED_PATH =
+  /^(?:\.docs\/|\.suppressions\.txt$|pnpm-lock\.yaml$)/;
+const VITEST_CONFIG_FILE = /(?:^|\/)(?:vite|vitest)\.config\.[cm]?[jt]s$/i;
 
 const root = process.cwd();
 const rawArgs = process.argv.slice(2);
 const files = rawArgs
   .filter((arg) => arg !== "--")
-  .map((arg) => relative(root, resolve(root, arg)))
+  .map((arg) => relative(root, resolve(root, arg)).replaceAll("\\", "/"))
   .filter(
     (rel) =>
       rel &&
@@ -23,51 +26,137 @@ if (files.length === 0) {
   process.exit(0);
 }
 
-function findWorkspacePackage(relFile) {
-  let current = dirname(resolve(root, relFile));
-  const resolvedRoot = resolve(root);
-
-  while (current.startsWith(resolvedRoot) && current !== resolvedRoot) {
-    const pkgJsonPath = resolve(current, "package.json");
-    if (existsSync(pkgJsonPath)) {
+function discoverWorkspacePackages() {
+  const packages = [];
+  for (const group of ["packages", "apps", "services"]) {
+    const groupDir = resolve(root, group);
+    if (!existsSync(groupDir)) continue;
+    for (const entry of readdirSync(groupDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      const dir = `${group}/${entry.name}`;
+      const pkgPath = join(groupDir, entry.name, "package.json");
+      if (!existsSync(pkgPath)) continue;
       try {
-        const pkg = JSON.parse(readFileSync(pkgJsonPath, "utf8"));
-        const dir = relative(resolvedRoot, current);
-        const hasCheckTypes = typeof pkg.scripts?.["check:types"] === "string";
-        return { dir, hasCheckTypes };
+        const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+        const deps = new Set([
+          ...Object.keys(pkg.dependencies ?? {}),
+          ...Object.keys(pkg.devDependencies ?? {}),
+          ...Object.keys(pkg.peerDependencies ?? {}),
+        ]);
+        packages.push({
+          name: pkg.name,
+          dir,
+          deps,
+          hasCheckTypes: typeof pkg.scripts?.["check:types"] === "string",
+          hasTest: typeof pkg.scripts?.test === "string",
+          hasTestRelated: typeof pkg.scripts?.["test:related"] === "string",
+        });
       } catch {
-        return undefined;
+        // Malformed package.json is reported by check:arch below.
       }
     }
-    current = dirname(current);
   }
-
-  return undefined;
+  return packages;
 }
 
-const checks = [
-  {
+const workspacePackages = discoverWorkspacePackages();
+
+function findOwningPackage(relFile) {
+  return workspacePackages.find(
+    (pkg) => relFile === pkg.dir || relFile.startsWith(`${pkg.dir}/`),
+  );
+}
+
+const checks = [];
+
+const biomeFiles = files.filter((file) => BIOME_EXT.test(file));
+if (biomeFiles.length > 0) {
+  checks.push({
     label: "biome check",
-    args: ["exec", "biome", "check", "--error-on-warnings", "--", ...files],
-  },
-];
+    cmd: "pnpm",
+    args: [
+      "exec",
+      "biome",
+      "check",
+      "--error-on-warnings",
+      "--",
+      ...biomeFiles,
+    ],
+  });
+}
+
+checks.push({
+  label: "check:arch",
+  cmd: "node",
+  args: ["scripts/check-architecture.mjs"],
+});
+
+if (
+  files.some(
+    (file) =>
+      file.startsWith("scripts/") ||
+      file === ".suppressions.txt" ||
+      file === "vitest.browser.config.mts",
+  )
+) {
+  checks.push({
+    label: "test:scripts",
+    cmd: "pnpm",
+    args: ["test:scripts"],
+  });
+}
 
 const typecheckDirs = new Set();
 const knipDirs = new Set();
+const relatedTestsByDir = new Map();
+const fullTestDirs = new Set();
+const editedPkgNames = new Set();
 
 for (const file of files) {
-  if (!JS_TS_EXT.test(file)) continue;
-  const pkg = findWorkspacePackage(file);
+  const pkg = findOwningPackage(file);
   if (!pkg) continue;
-  knipDirs.add(pkg.dir);
-  if (TS_EXT.test(file) && pkg.hasCheckTypes) {
+
+  if (JS_TS_EXT.test(file) || file.endsWith("/package.json")) {
+    knipDirs.add(pkg.dir);
+  }
+
+  if (
+    (TS_EXT.test(file) || file.endsWith("/tsconfig.json")) &&
+    pkg.hasCheckTypes
+  ) {
     typecheckDirs.add(pkg.dir);
+    editedPkgNames.add(pkg.name);
+  }
+
+  if (VITEST_CONFIG_FILE.test(file) && pkg.hasTest) {
+    fullTestDirs.add(pkg.dir);
+  } else if (JS_TS_EXT.test(file) && pkg.hasTestRelated) {
+    const relInPkg = file.slice(pkg.dir.length + 1);
+    let set = relatedTestsByDir.get(pkg.dir);
+    if (!set) {
+      set = new Set();
+      relatedTestsByDir.set(pkg.dir, set);
+    }
+    set.add(relInPkg);
+  }
+}
+
+// Also typecheck downstream workspace packages that depend on an edited package
+if (editedPkgNames.size > 0) {
+  for (const pkg of workspacePackages) {
+    if (!pkg.hasCheckTypes) continue;
+    for (const editedName of editedPkgNames) {
+      if (pkg.deps.has(editedName)) {
+        typecheckDirs.add(pkg.dir);
+      }
+    }
   }
 }
 
 for (const dir of typecheckDirs) {
   checks.push({
     label: `check:types (${dir})`,
+    cmd: "pnpm",
     args: ["--dir", dir, "check:types"],
   });
 }
@@ -75,6 +164,7 @@ for (const dir of typecheckDirs) {
 for (const dir of knipDirs) {
   checks.push({
     label: `knip (${dir})`,
+    cmd: "pnpm",
     args: ["exec", "knip", "--workspace", dir],
   });
 }
@@ -83,7 +173,34 @@ const jscpdFiles = files.filter((file) => !JSCPD_IGNORED_PATH.test(file));
 if (jscpdFiles.length > 0) {
   checks.push({
     label: "jscpd",
+    cmd: "pnpm",
     args: ["exec", "jscpd", "--config", ".jscpd.json", "--", ...jscpdFiles],
+  });
+}
+
+for (const dir of fullTestDirs) {
+  checks.push({
+    label: `vitest (${dir})`,
+    cmd: "pnpm",
+    args: ["--dir", dir, "test"],
+  });
+}
+
+for (const [dir, relFiles] of relatedTestsByDir) {
+  if (fullTestDirs.has(dir)) continue;
+  checks.push({
+    label: `vitest related (${dir})`,
+    cmd: "pnpm",
+    args: [
+      "--dir",
+      dir,
+      "exec",
+      "vitest",
+      "related",
+      "--run",
+      "--passWithNoTests",
+      ...relFiles,
+    ],
   });
 }
 
@@ -91,7 +208,7 @@ let failed = false;
 
 for (const check of checks) {
   console.log(`\n> ${check.label}`);
-  const result = spawnSync("pnpm", check.args, {
+  const result = spawnSync(check.cmd, check.args, {
     cwd: root,
     stdio: "inherit",
   });

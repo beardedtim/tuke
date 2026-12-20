@@ -420,6 +420,16 @@ These tools keep the rules honest from day one:
   pnpm workspace so dead code and stray packages don't accumulate.
 - **jscpd:** detects copy-pasted code across packages and services. Duplication is a signal to
   extract a shared component, widget, or (after asking the user) a new layer.
+- **Architecture & suppression checker (`scripts/check-architecture.mjs` + `.suppressions.txt`):**
+  enforces approved workspace layers, `catalog:` versions, the import matrix, single `index.ts`
+  entries (no deep imports), intra-layer widget/feature/screen isolation, Context Contract shape
+  and missing-provider messages, `TukeStyleProvider` encapsulation, Effect error-channel rules in
+  `services/`, and an explicit `.suppressions.txt` allowlist for any `biome-ignore` or `@ts-*`
+  directive.
+- **Vitest (`@effect/vitest` + Vitest Browser Mode on Playwright Chromium):** exercises Effect
+  schemas, property tests, and in-memory `HttpApiTest` service seams in Node, and mounts React UI
+  components, contracts, and `apps/web` in headless Chromium. `scripts/check-files.mjs` (triggered
+  by `.opencode/plugins/code-check`) runs `vitest related` automatically on edited files.
 
 If you believe you need to introduce an additional enforcement tool (such as a dependency graph
 checker or custom lint plugin), or ignore a Biome/knip/jscpd rule, explain why before doing so.

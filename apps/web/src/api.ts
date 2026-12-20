@@ -1,35 +1,60 @@
 import { Api } from "@tuke/api-contract";
-import { Context, flow, Layer, ManagedRuntime, Schedule } from "effect";
+import { Context, Effect, flow, Layer, ManagedRuntime, Schedule } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
-function getApiUrl(): string {
-  const url = import.meta.env.VITE_API_URL;
-  if (!url) {
-    throw new Error("Missing required environment variable: VITE_API_URL");
-  }
-  return url;
+export interface ApiClientOptions {
+  readonly apiUrl: string;
+  readonly retryTimes?: number;
 }
-
-const apiUrl = getApiUrl();
 
 export class ApiClient extends Context.Service<
   ApiClient,
   HttpApiClient.ForApi<typeof Api>
 >()("tuke/web/ApiClient") {
-  static readonly layer = Layer.effect(
-    ApiClient,
-    HttpApiClient.make(Api, {
-      transformClient: (client) =>
-        client.pipe(
-          HttpClient.mapRequest(flow(HttpClientRequest.prependUrl(apiUrl))),
-          HttpClient.retryTransient({
-            schedule: Schedule.exponential(100),
-            times: 3,
-          }),
-        ),
+  static layer(
+    options: ApiClientOptions,
+  ): Layer.Layer<ApiClient, never, HttpClient.HttpClient> {
+    const retryTimes = options.retryTimes ?? 3;
+    return Layer.effect(
+      ApiClient,
+      HttpApiClient.make(Api, {
+        transformClient: (client) => {
+          const withUrl = client.pipe(
+            HttpClient.mapRequest(
+              flow(HttpClientRequest.prependUrl(options.apiUrl)),
+            ),
+          );
+          return retryTimes > 0
+            ? withUrl.pipe(
+                HttpClient.retryTransient({
+                  schedule: Schedule.exponential(100),
+                  times: retryTimes,
+                }),
+              )
+            : withUrl;
+        },
+      }),
+    );
+  }
+
+  static readonly layerLive: Layer.Layer<ApiClient> = Layer.unwrap(
+    Effect.gen(function* () {
+      const apiUrl = import.meta.env.VITE_API_URL;
+      if (!apiUrl) {
+        return yield* Effect.die(
+          new Error("Missing required environment variable: VITE_API_URL"),
+        );
+      }
+      return ApiClient.layer({ apiUrl }).pipe(
+        Layer.provide(FetchHttpClient.layer),
+      );
     }),
-  ).pipe(Layer.provide(FetchHttpClient.layer));
+  );
 }
 
-export const apiRuntime = ManagedRuntime.make(ApiClient.layer);
+export type ApiRuntime = ManagedRuntime.ManagedRuntime<ApiClient, never>;
+
+export function makeLiveApiRuntime(): ApiRuntime {
+  return ManagedRuntime.make(ApiClient.layerLive);
+}

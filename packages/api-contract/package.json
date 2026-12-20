@@ -8,12 +8,16 @@
     ".": "./index.ts"
   },
   "scripts": {
-    "check:types": "tsc --noEmit -p tsconfig.json"
+    "check:types": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:related": "vitest related --run --passWithNoTests"
   },
   "dependencies": {
     "effect": "catalog:"
   },
   "devDependencies": {
-    "typescript": "catalog:"
+    "@effect/vitest": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

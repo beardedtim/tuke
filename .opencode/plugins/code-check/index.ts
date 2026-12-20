@@ -9,7 +9,8 @@ import { Plugin } from "@opencode/plugin";
 const execFileAsync = promisify(execFile);
 
 const EDIT_TOOLS = new Set(["edit", "write", "apply_patch"]);
-const CHECKABLE_EXT = /\.(?:[cm]?[jt]sx?|jsonc?|css|md)$/i;
+const CHECKABLE_EXT =
+  /(?:^\.suppressions\.txt$|\.(?:[cm]?[jt]sx?|jsonc?|css|md|ya?ml|svg|html))$/i;
 const IGNORED_PATH =
   /^(?:node_modules|dist)\/|\/(?:node_modules|dist)\/|^pnpm-lock\.yaml$/;
 

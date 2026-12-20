@@ -50,12 +50,12 @@ tasks:
       - ./scripts/pwa-tunnel.sh
 
   code-check:
-    desc: Run lint, typecheck, unused, and duplicate checks
+    desc: Run lint, architecture, typecheck, unused, duplicate, and unit/seam tests
     cmds:
       - pnpm code-check
 
   check:files:
-    desc: Run checks on specific files (pass paths after --)
+    desc: Run checks and related tests on specific files (pass paths after --)
     cmds:
       - pnpm check:files -- {{.CLI_ARGS}}
 
@@ -63,6 +63,11 @@ tasks:
     desc: Run Biome check with warnings as errors
     cmds:
       - pnpm check:lint
+
+  check:arch:
+    desc: Verify workspace architecture, layer boundaries, contracts, and suppressions
+    cmds:
+      - pnpm check:arch
 
   check:types:
     desc: Run TypeScript type checks across the workspace
@@ -78,6 +83,16 @@ tasks:
     desc: Run jscpd to detect duplicated code
     cmds:
       - pnpm check:dupes
+
+  test:
+    desc: Run Vitest tests across all workspace packages
+    cmds:
+      - pnpm test
+
+  test:scripts:
+    desc: Run Node tests for repository enforcement scripts
+    cmds:
+      - pnpm test:scripts
 
   fmt:
     desc: Format files with Biome

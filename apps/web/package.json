@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "check:types": "tsc --noEmit -p tsconfig.json"
+    "check:types": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:related": "vitest related --run --passWithNoTests"
   },
   "dependencies": {
     "@grafana/faro-web-sdk": "catalog:",
@@ -22,9 +24,13 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
+    "playwright": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plugin-pwa": "catalog:",
+    "vitest": "catalog:",
+    "vitest-browser-react": "catalog:",
     "workbox-window": "catalog:"
   }
 }

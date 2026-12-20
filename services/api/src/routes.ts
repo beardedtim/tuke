@@ -3,7 +3,7 @@ import { Effect, Layer } from "effect";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 
-const SystemApiHandlers = HttpApiBuilder.group(
+export const SystemApiHandlers = HttpApiBuilder.group(
   Api,
   "system",
   Effect.fn("SystemApiHandlers")(function* (handlers) {
