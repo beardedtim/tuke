@@ -47,11 +47,13 @@ export function App({ runtime }: AppProps) {
   }, [runtime]);
 
   return (
-    <Box minH="100vh" display="flex" alignItems="center">
+    <Box as="main" minH="100vh" display="flex" alignItems="center">
       <PwaUpdatePrompt />
       <Container maxW="lg">
         <Stack gap="4" align="flex-start">
-          <Heading size="2xl">tuke</Heading>
+          <Heading as="h1" size="2xl">
+            tuke
+          </Heading>
           <Text color="fg.muted">Your personal goal assistant.</Text>
           <Text fontSize="sm" color="fg.muted">
             API: {apiStatus}

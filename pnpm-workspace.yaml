@@ -2,6 +2,14 @@ saveExact: true
 
 # pnpm won't resolve a version published less than 7 days ago (10080 minutes).
 minimumReleaseAge: 10080
+# @stryker-mutator/* 10.2.0 (published 2026-12-18) adds TypeScript 7 tsconfig
+# preprocessing support (#6231). Remove after 2026-12-25 17:15 UTC.
+minimumReleaseAgeExclude:
+  - "@stryker-mutator/api"
+  - "@stryker-mutator/core"
+  - "@stryker-mutator/instrumenter"
+  - "@stryker-mutator/util"
+  - "@stryker-mutator/vitest-runner"
 
 # Restrict installs to the catalog: adding a version outside an existing
 # catalog entry fails, and new dependencies are saved as `catalog:`.
@@ -34,9 +42,14 @@ catalog:
   jscpd: 5.4.3
 
   # Testing
+  "@axe-core/playwright": 4.14.1
+  axe-core: 4.14.1
   "@effect/vitest": 4.2.1
   "@playwright/test": 1.65.2
+  "@stryker-mutator/core": 10.2.0
+  "@stryker-mutator/vitest-runner": 10.2.0
   "@vitest/browser-playwright": 5.1.2
+  "@vitest/coverage-v8": 5.1.2
   playwright: 1.65.2
   vitest-browser-react: 2.3.0
 

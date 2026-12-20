@@ -2,6 +2,10 @@
   "ignore": [
     "**/node_modules/**",
     "**/dist/**",
+    "**/.cache/**",
+    "**/.stryker-tmp/**",
+    "**/coverage/**",
+    "**/reports/**",
     "**/playwright-report/**",
     "**/test-results/**",
     ".docs/**",

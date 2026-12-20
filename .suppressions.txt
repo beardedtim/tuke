@@ -2,3 +2,4 @@
 # Fix the code instead of adding entries here unless truly unavoidable.
 .opencode/plugins/code-check/index.ts lint/correctness/noUndeclaredDependencies 1
 .opencode/plugins/git-identity/index.ts lint/correctness/noUndeclaredDependencies 1
+.opencode/plugins/verify-gate/index.ts lint/correctness/noUndeclaredDependencies 1

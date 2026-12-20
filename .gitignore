@@ -10,6 +10,8 @@ build/
 # Caches & tooling
 .cache/
 .turbo/
+.stryker-tmp/
+reports/
 *.tsbuildinfo
 coverage/
 playwright-report/

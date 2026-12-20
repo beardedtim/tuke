@@ -93,10 +93,7 @@ checks.push({
 
 if (
   files.some(
-    (file) =>
-      file.startsWith("scripts/") ||
-      file === ".suppressions.txt" ||
-      file === "vitest.browser.config.mts",
+    (file) => file.startsWith("scripts/") || file === ".suppressions.txt",
   )
 ) {
   checks.push({

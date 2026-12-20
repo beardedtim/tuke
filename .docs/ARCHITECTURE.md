@@ -433,9 +433,18 @@ These tools keep the rules honest from day one:
 - **Playwright full-stack & observability verification (`apps/web/e2e/`, `task verify:e2e`):**
   boots the real `@tuke/service-api` and production PWA build against ParadeDB, Redis, Grafana
   Alloy, Loki, and Tempo; fails on any `console.error`, uncaught `pageerror`, failed request, or
-  HTTP `5xx`; verifies Service Worker + Web App Manifest registration; and queries Tempo and Loki
-  to confirm end-to-end distributed trace propagation (`tuke-web` → `tuke-api`) and zero browser
-  exceptions.
+  HTTP `5xx`; runs `@axe-core/playwright` WCAG 2.1 AA + mobile viewport/touch ergonomics checks in
+  light and dark themes; exercises Service Worker prompt-update toast reload and offline app-shell
+  boot; and queries Tempo and Loki to confirm end-to-end distributed trace propagation
+  (`tuke-web` → `tuke-api`) and zero browser exceptions.
+- **Anti-greenwashing diff gates (`task check:coverage`, `task check:mutations`):** enforces V8
+  statement (≥90%) and branch (≥80%) coverage plus Stryker mutation testing (≥80% killed) on changed
+  lines in `git diff`.
+- **Commit & push verification gates (`.githooks/`, `.opencode/plugins/verify-gate`,
+  `scripts/verify-receipt.mjs`):** `task verify` stamps a content-hashed receipt in
+  `.cache/verify-receipt.json`. Git hooks (`core.hooksPath = .githooks`) and the OpenCode
+  `verify-gate` plugin block `--no-verify` bypasses and require a matching verification receipt for
+  agent commits and pushes.
 
 If you believe you need to introduce an additional enforcement tool (such as a dependency graph
 checker or custom lint plugin), or ignore a Biome/knip/jscpd rule, explain why before doing so.

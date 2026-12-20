@@ -2,10 +2,11 @@ version: "3"
 
 tasks:
   install:
-    desc: Install workspace dependencies, Playwright browsers, and default local env files
+    desc: Install workspace dependencies, Playwright browsers, git hooks, and default local env files
     cmds:
       - pnpm install
       - pnpm --filter @tuke/app-web exec playwright install chromium
+      - git config core.hooksPath .githooks
       - test -f apps/web/.env || cp apps/web/.env.example apps/web/.env
 
   dev:
@@ -86,6 +87,16 @@ tasks:
     cmds:
       - pnpm check:dupes
 
+  check:coverage:
+    desc: Enforce V8 statement (>=90%) and branch (>=80%) coverage on git diff lines
+    cmds:
+      - pnpm check:coverage
+
+  check:mutations:
+    desc: Run Stryker mutation testing (>=80% kill score) on git diff line ranges
+    cmds:
+      - pnpm check:mutations
+
   test:
     desc: Run Vitest tests across all workspace packages
     cmds:
@@ -103,10 +114,13 @@ tasks:
       - pnpm test:e2e
 
   verify:
-    desc: Run all static checks, unit/seam tests, and full-stack E2E + observability verification
+    desc: Run all static checks, diff coverage, diff mutation tests, E2E + observability checks, and stamp verification receipt
     cmds:
       - task: code-check
+      - task: check:coverage
+      - task: check:mutations
       - task: verify:e2e
+      - pnpm verify:receipt:write
 
   fmt:
     desc: Format files with Biome

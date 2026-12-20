@@ -28,7 +28,7 @@ export class ApiClient extends Context.Service<
           return retryTimes > 0
             ? withUrl.pipe(
                 HttpClient.retryTransient({
-                  schedule: Schedule.exponential(100),
+                  schedule: Schedule.exponential(10),
                   times: retryTimes,
                 }),
               )
@@ -38,23 +38,26 @@ export class ApiClient extends Context.Service<
     );
   }
 
-  static readonly layerLive: Layer.Layer<ApiClient> = Layer.unwrap(
-    Effect.gen(function* () {
-      const apiUrl = import.meta.env.VITE_API_URL;
-      if (!apiUrl) {
-        return yield* Effect.die(
+  static layerLive(
+    apiUrl: string | undefined = import.meta.env.VITE_API_URL,
+    httpLayer: Layer.Layer<HttpClient.HttpClient> = FetchHttpClient.layer,
+  ): Layer.Layer<ApiClient> {
+    if (!apiUrl) {
+      return Layer.unwrap(
+        Effect.die(
           new Error("Missing required environment variable: VITE_API_URL"),
-        );
-      }
-      return ApiClient.layer({ apiUrl }).pipe(
-        Layer.provide(FetchHttpClient.layer),
+        ),
       );
-    }),
-  );
+    }
+    return ApiClient.layer({ apiUrl }).pipe(Layer.provide(httpLayer));
+  }
 }
 
 export type ApiRuntime = ManagedRuntime.ManagedRuntime<ApiClient, never>;
 
-export function makeLiveApiRuntime(): ApiRuntime {
-  return ManagedRuntime.make(ApiClient.layerLive);
+export function makeLiveApiRuntime(
+  apiUrl: string | undefined = import.meta.env.VITE_API_URL,
+  httpLayer: Layer.Layer<HttpClient.HttpClient> = FetchHttpClient.layer,
+): ApiRuntime {
+  return ManagedRuntime.make(ApiClient.layerLive(apiUrl, httpLayer));
 }

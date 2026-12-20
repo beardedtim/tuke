@@ -17,9 +17,10 @@ interface WebManifest {
 }
 
 test.describe("tuke full-stack verification", () => {
-  test("serves the UI, reaches ParadeDB readiness, toggles theme, and correlates traces & logs across LGTM", async ({
+  test("serves the UI, reaches ParadeDB readiness, toggles theme, passes WCAG + layout audits, and correlates traces & logs across LGTM", async ({
     page,
     request,
+    uiAudit,
   }) => {
     const startedAtMs = Date.now();
 
@@ -45,6 +46,7 @@ test.describe("tuke full-stack verification", () => {
 
     await expect(page.getByRole("heading", { name: "tuke" })).toBeVisible();
     await expect(page.getByText("API: ok")).toBeVisible();
+    await uiAudit.checkAll("initial theme");
 
     // 3. Verify TukeStyleProvider / next-themes color-mode toggle mutates <html> class
     const html = page.locator("html");
@@ -55,6 +57,7 @@ test.describe("tuke full-stack verification", () => {
     const initialClass = (await html.getAttribute("class")) ?? "";
     await themeToggle.click();
     await expect(html).not.toHaveAttribute("class", initialClass);
+    await uiAudit.checkAll("toggled theme");
 
     // 4. Verify distributed trace propagation from tuke-web -> tuke-api in Tempo
     expect(

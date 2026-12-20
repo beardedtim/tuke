@@ -1,5 +1,6 @@
 {
   "name": "@tuke/api-contract",
+  "description": "Shared Effect HttpApi wire contract for tuke.",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -10,6 +11,8 @@
   "scripts": {
     "check:types": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage.enabled=true --coverage.provider=v8 --coverage.reporter=json",
+    "test:mutate": "stryker run",
     "test:related": "vitest related --run --passWithNoTests"
   },
   "dependencies": {
@@ -17,6 +20,9 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@stryker-mutator/core": "catalog:",
+    "@stryker-mutator/vitest-runner": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

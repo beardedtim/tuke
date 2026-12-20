@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+if node scripts/verify-receipt.mjs check >/dev/null 2>&1; then
+  echo "✓ pre-commit: task verify receipt matches current working tree."
+  exit 0
+fi
+
+if [[ "${TUKE_AGENT_SESSION:-}" == "1" || -n "${OPENCODE_SESSION_ID:-}" ]]; then
+  echo "✗ pre-commit: coding agent commits require a fresh 'task verify' receipt." >&2
+  echo "  Run 'task verify' first, then commit without modifying files afterward." >&2
+  exit 1
+fi
+
+echo "==> pre-commit: no matching 'task verify' receipt found; running fast local checks (code-check + diff coverage)..."
+pnpm code-check
+pnpm check:coverage
