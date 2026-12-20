@@ -2,9 +2,11 @@ version: "3"
 
 tasks:
   install:
-    desc: Install workspace dependencies
+    desc: Install workspace dependencies, Playwright browsers, and default local env files
     cmds:
       - pnpm install
+      - pnpm --filter @tuke/app-web exec playwright install chromium
+      - test -f apps/web/.env || cp apps/web/.env.example apps/web/.env
 
   dev:
     desc: Start backing services (db, cache), then run the API and web UI concurrently
@@ -93,6 +95,18 @@ tasks:
     desc: Run Node tests for repository enforcement scripts
     cmds:
       - pnpm test:scripts
+
+  verify:e2e:
+    desc: Start backing services (ParadeDB, Redis, LGTM, Alloy) and run full-stack Playwright + telemetry E2E checks
+    cmds:
+      - task: services:up
+      - pnpm test:e2e
+
+  verify:
+    desc: Run all static checks, unit/seam tests, and full-stack E2E + observability verification
+    cmds:
+      - task: code-check
+      - task: verify:e2e
 
   fmt:
     desc: Format files with Biome

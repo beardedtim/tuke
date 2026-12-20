@@ -12,7 +12,7 @@
       "project": ["**/*.{ts,tsx}"]
     },
     "apps/web": {
-      "project": ["src/**/*.{ts,tsx}", "*.config.ts"]
+      "project": ["src/**/*.{ts,tsx}", "e2e/**/*.ts", "*.config.ts"]
     },
     "services/api": {
       "project": ["src/**/*.ts", "test/**/*.ts", "*.config.ts"]

@@ -16,6 +16,7 @@
     "check:unused": "knip",
     "check:dupes": "jscpd",
     "test": "pnpm --recursive --workspace-concurrency=1 test",
+    "test:e2e": "pnpm --filter @tuke/app-web test:e2e",
     "test:scripts": "node --test 'scripts/*.test.mjs'",
     "fmt": "biome format --write .",
     "lint:fix": "biome check --write"

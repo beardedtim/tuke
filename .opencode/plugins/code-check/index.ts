@@ -12,7 +12,7 @@ const EDIT_TOOLS = new Set(["edit", "write", "apply_patch"]);
 const CHECKABLE_EXT =
   /(?:^\.suppressions\.txt$|\.(?:[cm]?[jt]sx?|jsonc?|css|md|ya?ml|svg|html))$/i;
 const IGNORED_PATH =
-  /^(?:node_modules|dist)\/|\/(?:node_modules|dist)\/|^pnpm-lock\.yaml$/;
+  /^(?:node_modules|dist|playwright-report|test-results)\/|\/(?:node_modules|dist|playwright-report|test-results)\/|^pnpm-lock\.yaml$/;
 
 function extractFilePaths(tool: string, input: unknown): string[] {
   if (!input || typeof input !== "object") return [];

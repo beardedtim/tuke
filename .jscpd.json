@@ -1,5 +1,12 @@
 {
-  "ignore": ["**/node_modules/**", "**/dist/**", ".docs/**", "pnpm-lock.yaml"],
+  "ignore": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/playwright-report/**",
+    "**/test-results/**",
+    ".docs/**",
+    "pnpm-lock.yaml"
+  ],
   "minLines": 5,
   "minTokens": 50,
   "threshold": 0

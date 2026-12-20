@@ -430,6 +430,12 @@ These tools keep the rules honest from day one:
   schemas, property tests, and in-memory `HttpApiTest` service seams in Node, and mounts React UI
   components, contracts, and `apps/web` in headless Chromium. `scripts/check-files.mjs` (triggered
   by `.opencode/plugins/code-check`) runs `vitest related` automatically on edited files.
+- **Playwright full-stack & observability verification (`apps/web/e2e/`, `task verify:e2e`):**
+  boots the real `@tuke/service-api` and production PWA build against ParadeDB, Redis, Grafana
+  Alloy, Loki, and Tempo; fails on any `console.error`, uncaught `pageerror`, failed request, or
+  HTTP `5xx`; verifies Service Worker + Web App Manifest registration; and queries Tempo and Loki
+  to confirm end-to-end distributed trace propagation (`tuke-web` → `tuke-api`) and zero browser
+  exceptions.
 
 If you believe you need to introduce an additional enforcement tool (such as a dependency graph
 checker or custom lint plugin), or ignore a Biome/knip/jscpd rule, explain why before doing so.

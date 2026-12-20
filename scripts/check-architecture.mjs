@@ -45,13 +45,16 @@ const ROUTER_PACKAGES = new Set([
 
 const SOURCE_EXT = /\.(?:[cm]?[jt]sx?)$/u;
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
-const CONFIG_FILE = /(?:^|\/)(?:vite|vitest)\.config\.[cm]?[jt]s$/u;
+const CONFIG_FILE = /(?:^|\/)(?:vite|vitest|playwright)\.config\.[cm]?[jt]s$/u;
 const IGNORED_DIRS = new Set([
   "node_modules",
   "dist",
   ".git",
   ".turbo",
   "coverage",
+  "playwright-report",
+  "test-results",
+  "blob-report",
 ]);
 
 const SUPPRESSIONS_FILE = ".suppressions.txt";

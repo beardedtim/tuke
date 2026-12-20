@@ -2,8 +2,8 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
-const API_TARGET = "http://localhost:3001";
-const FARO_TARGET = "http://localhost:12347";
+const API_TARGET = process.env.API_PROXY_TARGET ?? "http://localhost:3001";
+const FARO_TARGET = process.env.FARO_PROXY_TARGET ?? "http://localhost:12347";
 
 const proxy = {
   "/api": {

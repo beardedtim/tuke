@@ -12,6 +12,9 @@ build/
 .turbo/
 *.tsbuildinfo
 coverage/
+playwright-report/
+test-results/
+blob-report/
 
 # Environment & secrets
 .env

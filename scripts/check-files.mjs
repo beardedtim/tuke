@@ -130,7 +130,12 @@ for (const file of files) {
 
   if (VITEST_CONFIG_FILE.test(file) && pkg.hasTest) {
     fullTestDirs.add(pkg.dir);
-  } else if (JS_TS_EXT.test(file) && pkg.hasTestRelated) {
+  } else if (
+    JS_TS_EXT.test(file) &&
+    !file.includes("/e2e/") &&
+    !file.endsWith("/playwright.config.ts") &&
+    pkg.hasTestRelated
+  ) {
     const relInPkg = file.slice(pkg.dir.length + 1);
     let set = relatedTestsByDir.get(pkg.dir);
     if (!set) {
