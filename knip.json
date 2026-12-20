@@ -1,0 +1,21 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [],
+      "project": []
+    },
+    "packages/api-contract": {
+      "project": ["**/*.ts"]
+    },
+    "packages/components": {
+      "project": ["**/*.{ts,tsx}"]
+    },
+    "apps/web": {
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "services/api": {
+      "project": ["src/**/*.ts"]
+    }
+  }
+}

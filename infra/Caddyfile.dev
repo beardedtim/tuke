@@ -1,0 +1,17 @@
+:80 {
+	handle /api/* {
+		reverse_proxy api:3001
+	}
+
+	handle /.well-known/* {
+		reverse_proxy api:3001
+	}
+
+	handle_path /faro/* {
+		reverse_proxy alloy:12347
+	}
+
+	handle {
+		reverse_proxy web:5173
+	}
+}

@@ -1,0 +1,52 @@
+saveExact: true
+
+# pnpm won't resolve a version published less than 7 days ago (10080 minutes).
+minimumReleaseAge: 10080
+
+# Restrict installs to the catalog: adding a version outside an existing
+# catalog entry fails, and new dependencies are saved as `catalog:`.
+catalogMode: strict
+
+# Transitive dependencies must come from the registry, never a git repo or tarball URL.
+blockExoticSubdeps: true
+
+# Refuse a version published with weaker trust than earlier ones.
+trustPolicy: no-downgrade
+# @grafana/faro-web-sdk@2.16.0 pins ua-parser-js@1.0.41 (legacy 1.x line).
+# workbox-build@7.4.1 (via vite-plugin-pwa) depends on @trickfilm400/rollup-plugin-off-main-thread@3.0.0-pre1.
+trustPolicyExclude:
+  - ua-parser-js@1.0.41
+  - "@trickfilm400/rollup-plugin-off-main-thread@3.0.0-pre1"
+
+packages:
+  - apps/*
+  - packages/*
+  - services/*
+
+catalog:
+  # Tooling
+  "@biomejs/biome": 2.6.10
+  typescript: 7.0.2
+  vite: 8.4.2
+  "@vitejs/plugin-react": 6.3.1
+  knip: 6.52.0
+  jscpd: 5.4.3
+
+  # React
+  react: 19.3.1
+  react-dom: 19.3.1
+  "@types/react": 19.3.3
+  "@types/react-dom": 19.3.0
+
+  # UI (Chakra UI v3)
+  "@chakra-ui/react": 3.38.0
+  "@emotion/react": 11.14.0
+  next-themes: 0.4.6
+  "@effect/platform-node": 4.2.1
+  effect: 4.2.1
+  "@types/node": 26.6.12
+  "@effect/sql-pg": 4.2.1
+  "@grafana/faro-web-sdk": 2.16.0
+  "@grafana/faro-web-tracing": 2.16.0
+  vite-plugin-pwa: 2.0.0
+  workbox-window: 7.4.1

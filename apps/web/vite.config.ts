@@ -1,0 +1,86 @@
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+import { VitePWA } from "vite-plugin-pwa";
+
+const API_TARGET = "http://localhost:3001";
+const FARO_TARGET = "http://localhost:12347";
+
+const proxy = {
+  "/api": {
+    target: API_TARGET,
+    changeOrigin: true,
+  },
+  "/.well-known": {
+    target: API_TARGET,
+    changeOrigin: true,
+  },
+  "/faro": {
+    target: FARO_TARGET,
+    changeOrigin: true,
+    rewrite: (path: string) => path.replace(/^\/faro/, ""),
+  },
+};
+
+export default defineConfig({
+  plugins: [
+    react(),
+    VitePWA({
+      registerType: "prompt",
+      includeAssets: [
+        "icon.svg",
+        "favicon-16x16.png",
+        "favicon-32x32.png",
+        "apple-touch-icon.png",
+      ],
+      manifest: {
+        name: "tuke",
+        short_name: "tuke",
+        description: "Your personal goal assistant.",
+        theme_color: "#09090b",
+        background_color: "#09090b",
+        display: "standalone",
+        start_url: "/",
+        icons: [
+          {
+            src: "pwa-192x192.png",
+            sizes: "192x192",
+            type: "image/png",
+            purpose: "any",
+          },
+          {
+            src: "pwa-512x512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "any",
+          },
+          {
+            src: "pwa-maskable-512x512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
+          },
+          {
+            src: "icon.svg",
+            sizes: "any",
+            type: "image/svg+xml",
+            purpose: "any",
+          },
+        ],
+      },
+      workbox: {
+        navigateFallbackDenylist: [
+          /^\/api\//,
+          /^\/\.well-known\//,
+          /^\/faro\//,
+        ],
+      },
+    }),
+  ],
+  server: {
+    proxy,
+  },
+  preview: {
+    proxy,
+    allowedHosts: [".trycloudflare.com"],
+  },
+});

@@ -1,0 +1,140 @@
+version: "3"
+
+tasks:
+  install:
+    desc: Install workspace dependencies
+    cmds:
+      - pnpm install
+
+  dev:
+    desc: Start backing services (db, cache), then run the API and web UI concurrently
+    cmds:
+      - task: services:up
+      - task: dev:local
+
+  dev:local:
+    internal: true
+    deps:
+      - dev:api
+      - dev:web
+
+  dev:web:
+    desc: Start the web UI dev server
+    env:
+      VITE_API_URL: http://localhost:5173
+      VITE_FARO_URL: http://localhost:5173/faro/collect
+    cmds:
+      - pnpm dev
+
+  dev:api:
+    desc: Start the API dev server
+    env:
+      PORT: "3001"
+      DATABASE_URL: postgres://tuke:tuke@localhost:5432/tuke
+      REDIS_URL: redis://localhost:6379
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+    cmds:
+      - pnpm dev:api
+
+  build:
+    desc: Build the web UI
+    cmds:
+      - pnpm build
+
+  pwa:tunnel:
+    desc: Build the PWA, start backing services + API + preview, and expose via cloudflared
+    cmds:
+      - ./scripts/pwa-tunnel.sh
+
+  code-check:
+    desc: Run lint, typecheck, unused, and duplicate checks
+    cmds:
+      - pnpm code-check
+
+  check:files:
+    desc: Run checks on specific files (pass paths after --)
+    cmds:
+      - pnpm check:files -- {{.CLI_ARGS}}
+
+  check:lint:
+    desc: Run Biome check with warnings as errors
+    cmds:
+      - pnpm check:lint
+
+  check:types:
+    desc: Run TypeScript type checks across the workspace
+    cmds:
+      - pnpm check:types
+
+  check:unused:
+    desc: Run Knip to find unused files, exports, and dependencies
+    cmds:
+      - pnpm check:unused
+
+  check:dupes:
+    desc: Run jscpd to detect duplicated code
+    cmds:
+      - pnpm check:dupes
+
+  fmt:
+    desc: Format files with Biome
+    cmds:
+      - pnpm fmt
+
+  lint:fix:
+    desc: Fix lint and formatting issues with Biome
+    cmds:
+      - pnpm lint:fix
+
+  services:up:
+    desc: Start backing services (db, cache) in the background
+    cmds:
+      - docker compose -f compose.services.yaml up -d --wait {{.CLI_ARGS}}
+
+  services:down:
+    desc: Stop backing services (db, cache)
+    cmds:
+      - docker compose -f compose.services.yaml down {{.CLI_ARGS}}
+
+  services:restart:
+    desc: Restart backing services (db, cache)
+    cmds:
+      - docker compose -f compose.services.yaml restart {{.CLI_ARGS}}
+
+  services:logs:
+    desc: Tail logs for backing services (pass service name after --)
+    cmds:
+      - docker compose -f compose.services.yaml logs -f {{.CLI_ARGS}}
+
+  services:ps:
+    desc: Show status of backing services
+    cmds:
+      - docker compose -f compose.services.yaml ps
+
+  compose:up:
+    desc: Start full dev stack (db, cache, api, web, caddy)
+    cmds:
+      - docker compose -f compose.dev.yaml up -d {{.CLI_ARGS}}
+
+  compose:down:
+    desc: Stop full dev stack
+    cmds:
+      - docker compose -f compose.dev.yaml down {{.CLI_ARGS}}
+
+  compose:restart:
+    desc: Restart full dev stack (pass service name after --)
+    cmds:
+      - docker compose -f compose.dev.yaml restart {{.CLI_ARGS}}
+
+  compose:logs:
+    desc: Tail logs for full dev stack (pass service name after --)
+    cmds:
+      - docker compose -f compose.dev.yaml logs -f {{.CLI_ARGS}}
+
+  compose:ps:
+    desc: Show status of full dev stack
+    cmds:
+      - docker compose -f compose.dev.yaml ps

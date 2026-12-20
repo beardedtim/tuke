@@ -1,0 +1,6 @@
+# Check Latest Docs
+
+Almost all of the libraries and packages/SDKs that this project use have had major
+updates since your training data. You **MUST** check the latest docs for any package
+that you use before using them. Use the MCP if available or check the node_modules folders
+for the docs in code.
