@@ -1,6 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, resolve } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -40,17 +47,25 @@ export function computeWorkingTreeHash(rootDir = process.cwd()) {
   const existingFiles = [];
   for (const relPath of uniqueSorted) {
     const absPath = resolve(rootDir, relPath);
-    if (!existsSync(absPath)) {
+    const stat = lstatSync(absPath, { throwIfNoEntry: false });
+    if (!stat) {
       continue;
     }
-    const contentHash = createHash("sha256")
-      .update(readFileSync(absPath))
-      .digest("hex");
-    existingFiles.push([relPath, contentHash]);
+    if (stat.isSymbolicLink()) {
+      const targetHash = createHash("sha256")
+        .update(readlinkSync(absPath))
+        .digest("hex");
+      existingFiles.push([`LINK:${relPath}`, targetHash]);
+    } else if (stat.isFile()) {
+      const contentHash = createHash("sha256")
+        .update(readFileSync(absPath))
+        .digest("hex");
+      existingFiles.push([`FILE:${relPath}`, contentHash]);
+    }
   }
 
-  for (const [relPath, contentHash] of existingFiles) {
-    treeHasher.update(`FILE:${relPath}:${contentHash}\n`);
+  for (const [entryKey, contentHash] of existingFiles) {
+    treeHasher.update(`${entryKey}:${contentHash}\n`);
   }
 
   return {

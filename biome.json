@@ -5,6 +5,7 @@
       "**",
       "!**/node_modules",
       "!**/dist",
+      "!**/.opencode/skills",
       "!**/.cache",
       "!**/.stryker-tmp",
       "!**/coverage",

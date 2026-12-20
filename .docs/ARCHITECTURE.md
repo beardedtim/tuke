@@ -445,6 +445,10 @@ These tools keep the rules honest from day one:
   `.cache/verify-receipt.json`. Git hooks (`core.hooksPath = .githooks`) and the OpenCode
   `verify-gate` plugin block `--no-verify` bypasses and require a matching verification receipt for
   agent commits and pushes.
+- **Independent adversarial review (`.agents/skills/tuke-verify/SKILL.md` symlinked at
+  `.opencode/skills`, `.opencode/agents/verifier.md`, `.opencode/commands/verify.md`):** a
+  read-only `verifier` subagent audits diffs in fresh context against `.docs/ARCHITECTURE.md`, user
+  requirements, test falsifiability, and runtime/visual evidence before completion.
 
 If you believe you need to introduce an additional enforcement tool (such as a dependency graph
 checker or custom lint plugin), or ignore a Biome/knip/jscpd rule, explain why before doing so.

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { stderr } from "node:process";
 import { promisify } from "node:util";
@@ -46,8 +46,10 @@ function normalizeProjectPath(
   root: string,
   filePath: string,
 ): string | undefined {
-  const abs = resolve(root, filePath);
-  const rel = relative(root, abs);
+  const canonicalRoot = existsSync(root) ? realpathSync(root) : resolve(root);
+  const candidate = resolve(canonicalRoot, filePath);
+  const abs = existsSync(candidate) ? realpathSync(candidate) : candidate;
+  const rel = relative(canonicalRoot, abs).replaceAll("\\", "/");
   if (!rel || rel.startsWith("..") || rel.startsWith("/")) return undefined;
   if (IGNORED_PATH.test(rel)) return undefined;
   if (!CHECKABLE_EXT.test(rel)) return undefined;
