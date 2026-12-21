@@ -6,7 +6,7 @@ you can apply its intent to cases the rule does not name.
 
 `tuke` is a personal goal assistant built around pursuing a single goal (the user's: becoming a
 better disciple of Jesus). It acts as an Agent that builds generative UI and helps research
-theological data (such as the corpus in `~/Projects/soren`).
+theological data (ingested directly from a local, gitignored corpus under `data/`).
 
 The design is hexagonal and **Effect-first**: we use **Effect** for typed errors, schemas,
 dependency injection (`Layer` / `Context`), and IO wherever it applies. React UI is built in layers
@@ -64,9 +64,13 @@ to the layer above.
   requests to the API process and serves the PWA for everything else.
 - **Local development:** the API and PWA run directly in dev mode (no Caddy required locally). The
   PWA reaches the API via its configured dev URL or Vite dev proxy.
-- **External theological data:** theological corpora (such as `~/Projects/soren`) live outside
-  `tuke`. Only **services** reach external data sources and model providers; the browser never
-  calls them directly.
+- **Local gitignored theological data:** raw theological corpora, catalogue attribution overrides,
+  and retrieval benchmarks live inside a completely gitignored `data/` directory (`data/corpus/`,
+  `data/catalogue/`, `data/eval/`) so zero corpus or catalogue data is ever committed to Git or
+  pushed to GitHub. `services/api` reads and indexes `data/` directly into `tuke`'s ParadeDB
+  instance (`pg_search` BM25 and `pgvector`), while `services/together-twin` fronts `aimock` and
+  optional local Ollama for offline/local chat and embeddings. The browser never accesses `data/`
+  or model providers directly, and clean-room CI runs strictly against small synthetic fixtures.
 
 Why: keeping the API and external sources behind one origin in production avoids CORS sprawl and
 keeps keys, corpus access, and agent loops off the client. Running both in dev mode keeps the local
@@ -75,6 +79,7 @@ feedback loop fast.
 ## Repository layout
 
 ```
+data/               # gitignored local theological corpus, catalogue, and eval files (never committed)
 packages/
   api-contract/
   components/
@@ -362,9 +367,11 @@ Standalone **Effect** server processes that run beside the apps (starting with `
 **MAY**
 
 - Import Node built-ins (`node:*`), read configuration via Effect `Config`, and use any catalog
-  entry that is not React or UI (`effect`, `@effect/*`, HTTP server, storage, AI/model SDKs,
-  external corpus clients).
-- Own its storage, migrations, and agent loop.
+  entry that is not React or UI (`effect`, `@effect/*`, HTTP server, storage, XML/HTML/TOML
+  parsers, AI/model SDKs).
+- Read local gitignored theological corpus and catalogue files from a configured filesystem path
+  (`CORPUS_DATA_DIR`, defaulting to `data/` when present) and own its storage, migrations,
+  indexing pipelines, and agent loop.
 
 **MUST**
 
@@ -373,8 +380,11 @@ Standalone **Effect** server processes that run beside the apps (starting with `
 - Compose dependencies through Effect `Layer`s rather than module-level singletons.
 - Return expected failures through the Effect error channel (`E`) as tagged data.
 - Validate all incoming and outgoing wire payloads with Effect Schema.
-- Reach any other service or external corpus (such as `~/Projects/soren`) only over HTTP/network
-  protocols configured via environment/config, never through an import or shared database.
+- Reach any other service or external model provider (such as `@tuke/service-together-twin`,
+  Together.ai, `aimock`, or local Ollama) only over HTTP/network protocols configured via
+  environment/config, never through an import or shared database.
+- Boot cleanly and pass all unit, seam, E2E, and CI checks via synthetic fixtures when the
+  gitignored `data/` directory is absent.
 
 **MUST NOT**
 
@@ -443,4 +453,6 @@ The following are deliberately left undecided for this initial draft:
   extract them.
 - **Specific UI library, router, persistence/database, and agent/model SDKs:** choose and add to
   `pnpm-workspace.yaml` only when approved by the user.
-- **Exact integration contract with `~/Projects/soren`:** not yet defined.
+- **Per-section attribution for multi-author CCEL volumes (`schaff/anf01`–`09`, `npnf2*`):**
+  deferred until book-level corpus reading, searching, and `book-credits.toml` ingestion are live;
+  ask before introducing per-section attribution pipelines.
