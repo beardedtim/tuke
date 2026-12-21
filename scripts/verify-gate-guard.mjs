@@ -63,9 +63,9 @@ const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/u;
 const VERIFY_SCRIPT_REF =
   /(?:verify-receipt\.mjs|run-verify\.mjs|verify:attest|verify:receipt|task\s+verify|\bgit\b)/u;
 const FORGED_SESSION_ENV =
-  /(?:^|[\s;&|])(?:export\s+)?(?:OPENCODE_SESSION_ID|TUKE_AGENT_SESSION)=/u;
+  /(?:^|[\s;&|])(?:export\s+)?(?:OPENCODE_SESSION_ID|TUKE_AGENT_SESSION|ANTIGRAVITY_CONVERSATION_ID|ANTIGRAVITY_AGENT)=/u;
 const EXPORT_SESSION_ENV =
-  /(?:^|[\s;&|])export\s+(?:OPENCODE_SESSION_ID|TUKE_AGENT_SESSION)=/u;
+  /(?:^|[\s;&|])export\s+(?:OPENCODE_SESSION_ID|TUKE_AGENT_SESSION|ANTIGRAVITY_CONVERSATION_ID|ANTIGRAVITY_AGENT)=/u;
 const RECEIPT_WRITE_REDIRECT = />\s*\|?\s*["']?[^\s;&|]*verify-receipt\.json/u;
 const RECEIPT_MUTATING_CMD =
   /(?:^|[\s;&|])(?:\/[^\s;&|]*\/)?(?:tee|cp|mv|rm|truncate|dd|install|ln|chmod|chown|touch|sed\s+-i|perl\s+-i|python3?|node)\b/u;
@@ -408,7 +408,7 @@ export function inspectAgentShellCommand(root, command, options = {}) {
   );
   const anyVerifyRef = payloads.some((p) => VERIFY_SCRIPT_REF.test(p));
   if (anyExportedSessionEnv || (anyForgedEnv && anyVerifyRef)) {
-    return "Forging OPENCODE_SESSION_ID or TUKE_AGENT_SESSION for verification or git commands is forbidden.";
+    return "Forging OPENCODE_SESSION_ID, TUKE_AGENT_SESSION, ANTIGRAVITY_CONVERSATION_ID, or ANTIGRAVITY_AGENT for verification or git commands is forbidden.";
   }
 
   for (const payload of payloads) {

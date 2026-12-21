@@ -2,6 +2,33 @@ include:
   - compose.services.yaml
 
 services:
+  together-twin:
+    image: node:24-slim
+    working_dir: /app
+    environment:
+      PORT: "3002"
+      AIMOCK_BASE_URL: http://aimock:4010
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+    depends_on:
+      aimock:
+        condition: service_healthy
+      alloy:
+        condition: service_started
+    volumes:
+      - .:/app
+      - twin_node_modules:/app/node_modules
+      - twin_svc_node_modules:/app/services/together-twin/node_modules
+      - pnpm_store:/root/.local/share/pnpm/store
+    command: >
+      sh -c "corepack enable &&
+             pnpm install --frozen-lockfile --filter @tuke/service-together-twin... &&
+             pnpm dev:twin"
+    expose:
+      - "3002"
+
   api:
     image: node:24-slim
     working_dir: /app
@@ -9,6 +36,9 @@ services:
       PORT: "3001"
       DATABASE_URL: postgres://tuke:tuke@db:5432/tuke
       REDIS_URL: redis://cache:6379
+      TOGETHER_BASE_URL: http://together-twin:3002/v1
+      TOGETHER_API_KEY: tuke-local-twin
+      TOGETHER_MODEL: zai-org/GLM-5.3-Flash
       OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
       OTEL_TRACES_EXPORTER: otlp
       OTEL_METRICS_EXPORTER: otlp
@@ -18,6 +48,8 @@ services:
         condition: service_healthy
       cache:
         condition: service_healthy
+      together-twin:
+        condition: service_started
       alloy:
         condition: service_started
     volumes:
@@ -66,6 +98,8 @@ services:
       - web
 
 volumes:
+  twin_node_modules:
+  twin_svc_node_modules:
   api_node_modules:
   api_svc_node_modules:
   api_contract_node_modules:

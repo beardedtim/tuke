@@ -10,6 +10,7 @@ import { getProofArtifactsDir } from "./proof-paths.mjs";
 import { renderProofBundle } from "./proof-render.mjs";
 import {
   computeWorkingTreeHash,
+  resolveAgentSessionId,
   writeVerifyReceipt,
 } from "./verify-receipt.mjs";
 
@@ -53,7 +54,7 @@ export function runVerify(rootDir = process.cwd(), options = {}) {
       snapshot: before,
       baseRef: extra.baseRef ?? baseRef ?? null,
       artifactsDir,
-      runnerSessionId: process.env.OPENCODE_SESSION_ID ?? null,
+      runnerSessionId: resolveAgentSessionId(),
       status: "fail",
       failedStep,
       coverageResult: extra.coverageResult ?? null,
@@ -151,7 +152,7 @@ export function runVerify(rootDir = process.cwd(), options = {}) {
   const receipt = writeVerifyReceipt(rootDir, {
     snapshot: after,
     baseRef: resolvedBase,
-    runnerSessionId: process.env.OPENCODE_SESSION_ID ?? null,
+    runnerSessionId: resolveAgentSessionId(),
     proof: {
       factsPath: `.verification/${after.treeHash}/facts.json`,
       dashboardPath: `.verification/${after.treeHash}/index.html`,

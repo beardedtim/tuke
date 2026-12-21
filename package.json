@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "pnpm --filter @tuke/app-web dev",
     "dev:api": "pnpm --filter @tuke/service-api dev",
+    "dev:twin": "pnpm --filter @tuke/service-together-twin dev",
     "build": "pnpm --filter @tuke/app-web build",
     "code-check": "pnpm check:lint && pnpm check:arch && pnpm check:types && pnpm check:unused && pnpm check:dupes && pnpm test:scripts && pnpm test",
     "check:files": "node scripts/check-files.mjs",
@@ -21,6 +22,7 @@
     "check:mutations": "node scripts/check-diff-mutations.mjs",
     "verify:receipt:check": "node scripts/verify-receipt.mjs check",
     "verify:attest": "node scripts/verify-receipt.mjs attest",
+    "proof:serve": "node scripts/serve-proof.mjs",
     "test": "pnpm --recursive --workspace-concurrency=1 test",
     "test:e2e": "pnpm --filter @tuke/app-web test:e2e",
     "test:scripts": "node --test 'scripts/*.test.mjs'",

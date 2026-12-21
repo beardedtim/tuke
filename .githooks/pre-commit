@@ -10,7 +10,7 @@ if node scripts/verify-receipt.mjs is-exempt >/dev/null 2>&1; then
   exit 0
 fi
 
-if [[ "${TUKE_AGENT_SESSION:-}" == "1" || -n "${OPENCODE_SESSION_ID:-}" ]]; then
+if [[ "${TUKE_AGENT_SESSION:-}" == "1" || "${ANTIGRAVITY_AGENT:-}" == "1" || -n "${OPENCODE_SESSION_ID:-}" || -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]]; then
   if node scripts/verify-receipt.mjs check; then
     echo "✓ pre-commit: task verify receipt v2 and verifier attestation match current working tree."
     exit 0

@@ -161,6 +161,20 @@ test.describe("tuke full-stack verification", () => {
     expect(sessionId.length).toBeGreaterThan(0);
 
     let rawSseContentType: string | undefined;
+    let messageTraceId: string | undefined;
+    page.on("request", (req) => {
+      if (
+        req.method() === "POST" &&
+        /\/api\/sessions\/[^/]+\/messages$/u.test(req.url())
+      ) {
+        const traceId = extractTraceIdFromTraceparent(
+          req.headers().traceparent,
+        );
+        if (traceId) {
+          messageTraceId = traceId;
+        }
+      }
+    });
     page.on("response", (res) => {
       if (/\/api\/sessions\/[^/]+\/messages$/u.test(res.url())) {
         rawSseContentType = res.headers()["content-type"];
@@ -227,6 +241,21 @@ test.describe("tuke full-stack verification", () => {
     const updatedListRes = await request.get("/api/sessions");
     const updatedList = (await updatedListRes.json()) as SessionListResponse;
     expect(updatedList.sessions[0]?.id).toBe(sessionId);
+
+    expect(
+      messageTraceId,
+      "Expected Faro TracingInstrumentation to attach W3C traceparent to POST /api/sessions/:id/messages",
+    ).toBeDefined();
+
+    const twinTraceSummary = await waitForDistributedTrace(
+      messageTraceId ?? "",
+      ["tuke-web", "tuke-api", "tuke-together-twin"],
+      20_000,
+      {
+        artifactRelPath: `telemetry/tempo-twin-${testInfo.project.name}-${messageTraceId ?? "missing"}.json`,
+      },
+    );
+    expect(twinTraceSummary.errorSpans).toEqual([]);
   });
 
   test("registers the production PWA manifest, icon assets, and Workbox service worker", async ({

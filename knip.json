@@ -28,6 +28,9 @@
     },
     "services/api": {
       "project": ["src/**/*.ts", "test/**/*.ts", "*.config.ts"]
+    },
+    "services/together-twin": {
+      "project": ["src/**/*.ts", "test/**/*.ts", "*.config.ts"]
     }
   }
 }

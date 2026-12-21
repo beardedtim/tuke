@@ -16,6 +16,20 @@ import { validateAttestation } from "./proof-validate.mjs";
 
 const RECEIPT_REL_PATH = ".cache/verify-receipt.json";
 const RECEIPT_SCHEMA_VERSION = 2;
+
+export function resolveAgentSessionId(env = process.env) {
+  const raw = env.OPENCODE_SESSION_ID ?? env.ANTIGRAVITY_CONVERSATION_ID ?? "";
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export function isAgentSession(env = process.env) {
+  return (
+    env.TUKE_AGENT_SESSION === "1" ||
+    env.ANTIGRAVITY_AGENT === "1" ||
+    Boolean(resolveAgentSessionId(env))
+  );
+}
 const REQUIRED_STEPS = ["codeCheck", "coverage", "mutations", "e2e"];
 
 export function isDocsOrTicketsPath(relPath) {
@@ -237,7 +251,7 @@ export function writeVerifyReceipt(rootDir = process.cwd(), metadata = {}) {
     runnerSessionId:
       metadata.runnerSessionId !== undefined
         ? metadata.runnerSessionId
-        : (process.env.OPENCODE_SESSION_ID ?? null),
+        : resolveAgentSessionId(),
     steps: metadata.steps ?? defaultSteps,
     ...(proof ? { proof } : {}),
     verifier: existingVerifier,
@@ -250,13 +264,13 @@ export function attestVerifyReceipt(rootDir = process.cwd(), options = {}) {
   const rawSessionId =
     options.sessionId !== undefined
       ? options.sessionId
-      : process.env.OPENCODE_SESSION_ID;
+      : resolveAgentSessionId();
   const sessionId = typeof rawSessionId === "string" ? rawSessionId.trim() : "";
   if (!sessionId) {
     return {
       ok: false,
       reason:
-        "OPENCODE_SESSION_ID must be set to record a verifier attestation.",
+        "OPENCODE_SESSION_ID or ANTIGRAVITY_CONVERSATION_ID must be set to record a verifier attestation.",
     };
   }
 
@@ -350,18 +364,19 @@ export function attestVerifyReceipt(rootDir = process.cwd(), options = {}) {
       };
     }
 
+    if (saved.runnerSessionId && sessionId === saved.runnerSessionId) {
+      return {
+        ok: false,
+        reason:
+          "Self-attestation is forbidden: verifier session must differ from runnerSessionId.",
+      };
+    }
+
     if (hasAttestationInput) {
-      if (saved.runnerSessionId && sessionId === saved.runnerSessionId) {
-        return {
-          ok: false,
-          reason:
-            "Self-attestation is forbidden: verifier session must differ from runnerSessionId.",
-        };
-      }
       if (structuredAttestation.sessionId !== sessionId) {
         return {
           ok: false,
-          reason: `attestation.sessionId ("${structuredAttestation.sessionId ?? ""}") must match OPENCODE_SESSION_ID ("${sessionId}").`,
+          reason: `attestation.sessionId ("${structuredAttestation.sessionId ?? ""}") must match active agent session ID ("${sessionId}").`,
         };
       }
       if (rawVerdict && structuredAttestation.status !== rawVerdict) {
@@ -513,7 +528,7 @@ export function checkVerifyReceipt(rootDir = process.cwd(), options = {}) {
     const rawCommitter =
       options.committerSessionId !== undefined
         ? options.committerSessionId
-        : process.env.OPENCODE_SESSION_ID;
+        : resolveAgentSessionId();
     const committerSessionId =
       typeof rawCommitter === "string" && rawCommitter.trim()
         ? rawCommitter.trim()
@@ -523,7 +538,7 @@ export function checkVerifyReceipt(rootDir = process.cwd(), options = {}) {
       !options.mechanicalOnly &&
       process.env.CI !== "true" &&
       (Boolean(options.agentMode) ||
-        process.env.TUKE_AGENT_SESSION === "1" ||
+        isAgentSession() ||
         Boolean(committerSessionId));
 
     if (agentMode) {
@@ -543,7 +558,7 @@ export function checkVerifyReceipt(rootDir = process.cwd(), options = {}) {
         return {
           ok: false,
           reason:
-            "Verifier attestation is missing sessionId. Re-run the `verifier` subagent so it attests with `OPENCODE_SESSION_ID`.",
+            "Verifier attestation is missing sessionId. Re-run the `verifier` subagent so it attests with `OPENCODE_SESSION_ID` or `ANTIGRAVITY_CONVERSATION_ID`.",
         };
       }
       if (committerSessionId && verifierSessionId === committerSessionId) {

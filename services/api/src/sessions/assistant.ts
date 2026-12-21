@@ -17,7 +17,7 @@ const ScriptTemplatesSchema = Schema.Struct({
 
 type ScriptTemplates = typeof ScriptTemplatesSchema.Type;
 
-type AssistantTurnStep =
+export type AssistantTurnStep =
   | { readonly _tag: "Status"; readonly label: string }
   | { readonly _tag: "Delta"; readonly delta: string }
   | {
@@ -33,7 +33,7 @@ type AssistantTurnStep =
       readonly contentHtml: string;
     };
 
-interface AssistantTurnInput {
+export interface AssistantTurnInput {
   readonly session: SessionDetail;
   readonly prompt: string;
   readonly nextNoteId: string;
@@ -78,7 +78,9 @@ export function chunkTextToDeltas(
   return steps;
 }
 
-function findTargetNote(session: SessionDetail): WorkspaceNoteItem | undefined {
+export function findTargetNote(
+  session: SessionDetail,
+): WorkspaceNoteItem | undefined {
   if (session.activeWorkspaceItemId) {
     const active = session.workspaceItems.find(
       (item) => item.id === session.activeWorkspaceItemId,

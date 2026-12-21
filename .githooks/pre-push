@@ -9,7 +9,7 @@ if node scripts/verify-receipt.mjs is-exempt --for-push >/dev/null 2>&1; then
   exit 0
 fi
 
-if [[ "${TUKE_AGENT_SESSION:-}" == "1" || -n "${OPENCODE_SESSION_ID:-}" ]]; then
+if [[ "${TUKE_AGENT_SESSION:-}" == "1" || "${ANTIGRAVITY_AGENT:-}" == "1" || -n "${OPENCODE_SESSION_ID:-}" || -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]]; then
   if node scripts/verify-receipt.mjs check --for-push; then
     echo "✓ pre-push: task verify receipt v2 and verifier attestation match current working tree."
     exit 0

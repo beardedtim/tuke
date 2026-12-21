@@ -43,7 +43,9 @@ import {
   attestVerifyReceipt,
   checkVerifyReceipt,
   computeWorkingTreeHash,
+  isAgentSession,
   isDocsOrTicketsOnlyChange,
+  resolveAgentSessionId,
   writeVerifyReceipt,
 } from "./verify-receipt.mjs";
 
@@ -667,10 +669,14 @@ describe("verify-receipt", () => {
     const prev = {
       OPENCODE_SESSION_ID: process.env.OPENCODE_SESSION_ID,
       TUKE_AGENT_SESSION: process.env.TUKE_AGENT_SESSION,
+      ANTIGRAVITY_CONVERSATION_ID: process.env.ANTIGRAVITY_CONVERSATION_ID,
+      ANTIGRAVITY_AGENT: process.env.ANTIGRAVITY_AGENT,
       CI: process.env.CI,
     };
     delete process.env.OPENCODE_SESSION_ID;
     delete process.env.TUKE_AGENT_SESSION;
+    delete process.env.ANTIGRAVITY_CONVERSATION_ID;
+    delete process.env.ANTIGRAVITY_AGENT;
     delete process.env.CI;
     try {
       return fn();
@@ -681,6 +687,71 @@ describe("verify-receipt", () => {
       }
     }
   }
+
+  it("supports Antigravity conversation IDs and ANTIGRAVITY_AGENT alongside OpenCode sessions", () => {
+    withCleanEnv(() => {
+      assert.equal(resolveAgentSessionId({}), null);
+      assert.equal(isAgentSession({}), false);
+      assert.equal(
+        resolveAgentSessionId({
+          ANTIGRAVITY_CONVERSATION_ID: "agy-conv-1",
+        }),
+        "agy-conv-1",
+      );
+      assert.equal(
+        resolveAgentSessionId({
+          OPENCODE_SESSION_ID: "ses_open",
+          ANTIGRAVITY_CONVERSATION_ID: "agy-conv-1",
+        }),
+        "ses_open",
+      );
+      assert.equal(isAgentSession({ ANTIGRAVITY_AGENT: "1" }), true);
+      assert.equal(
+        isAgentSession({ ANTIGRAVITY_CONVERSATION_ID: "agy-conv-1" }),
+        true,
+      );
+
+      mkdirSync(TMP_BASE, { recursive: true });
+      const repo = mkdtempSync(join(TMP_BASE, "tuke-agy-receipt-"));
+      try {
+        execFileSync("git", ["init", "-q"], { cwd: repo });
+        writeFileSync(join(repo, ".gitignore"), ".cache/\n", "utf8");
+        writeFileSync(join(repo, "app.ts"), "export const x = 1;\n", "utf8");
+        commitAll(repo, "init");
+
+        process.env.ANTIGRAVITY_AGENT = "1";
+        process.env.ANTIGRAVITY_CONVERSATION_ID = "agy-builder-conv";
+        const written = writeVerifyReceipt(repo);
+        assert.equal(written.runnerSessionId, "agy-builder-conv");
+
+        // Agent mode blocks commit before separate-session verifier attestation
+        assert.equal(checkVerifyReceipt(repo).ok, false);
+
+        // Self-attestation from the same Antigravity conversation is rejected
+        const selfAttest = attestVerifyReceipt(repo, {
+          verdict: "PASS",
+          summary: "self",
+        });
+        assert.equal(selfAttest.ok, false);
+
+        // Separate Antigravity verifier conversation succeeds
+        process.env.ANTIGRAVITY_CONVERSATION_ID = "agy-verifier-conv";
+        const okAttest = attestVerifyReceipt(repo, {
+          verdict: "PASS",
+          summary: "Independent Antigravity verifier passed",
+        });
+        assert.equal(okAttest.ok, true);
+
+        // Builder conversation can now pass checkVerifyReceipt
+        process.env.ANTIGRAVITY_CONVERSATION_ID = "agy-builder-conv";
+        const check = checkVerifyReceipt(repo);
+        assert.equal(check.ok, true);
+        assert.equal(check.agentMode, true);
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
+    });
+  });
 
   it("produces identical hashes before and after git add (including deleted files), and invalidates on file edit", () => {
     mkdirSync(TMP_BASE, { recursive: true });
@@ -1060,6 +1131,9 @@ describe("verify-gate-guard", () => {
         'export OPENCODE_SESSION_ID=ses_fake; pnpm verify:attest -- --verdict PASS --summary "self"',
         'export OPENCODE_SESSION_ID=ses_fake && pnpm verify:attest -- --verdict PASS --summary "self"',
         "export OPENCODE_SESSION_ID=ses_fake\nnode scripts/verify-receipt.mjs attest --verdict PASS",
+        'ANTIGRAVITY_CONVERSATION_ID=agy_fake pnpm verify:attest -- --verdict PASS --summary "self"',
+        'export ANTIGRAVITY_CONVERSATION_ID=agy_fake && pnpm verify:attest -- --verdict PASS --summary "self"',
+        'ANTIGRAVITY_AGENT=0 git commit -m "bypass"',
         '$(git commit --no-verify -m "x")',
         "`git push --no-verify`",
       ]) {

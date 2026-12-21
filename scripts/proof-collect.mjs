@@ -21,6 +21,7 @@ import {
 import {
   computeWorkingTreeHash,
   isDocsOrTicketsPath,
+  resolveAgentSessionId,
 } from "./verify-receipt.mjs";
 
 const CANONICAL_LAYERS = [
@@ -883,7 +884,7 @@ export function collectProofFacts(rootDir = process.cwd(), options = {}) {
   const runnerSessionId =
     options.runnerSessionId !== undefined
       ? options.runnerSessionId
-      : (process.env.OPENCODE_SESSION_ID ?? null);
+      : resolveAgentSessionId();
 
   const covArtifacts = loadCoverageArtifacts(artifactsDir, rootDir);
   const mutArtifacts = loadMutationArtifacts(artifactsDir);

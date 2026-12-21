@@ -18,8 +18,21 @@ tasks:
   dev:local:
     internal: true
     deps:
+      - dev:twin
       - dev:api
       - dev:web
+
+  dev:twin:
+    desc: Start the Together.ai digital twin gateway dev server
+    env:
+      PORT: "3002"
+      AIMOCK_BASE_URL: http://localhost:4010
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+    cmds:
+      - pnpm dev:twin
 
   dev:web:
     desc: Start the web UI dev server
@@ -35,6 +48,9 @@ tasks:
       PORT: "3001"
       DATABASE_URL: postgres://tuke:tuke@localhost:5432/tuke
       REDIS_URL: redis://localhost:6379
+      TOGETHER_BASE_URL: http://localhost:3002/v1
+      TOGETHER_API_KEY: tuke-local-twin
+      TOGETHER_MODEL: zai-org/GLM-5.3-Flash
       OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318
       OTEL_TRACES_EXPORTER: otlp
       OTEL_METRICS_EXPORTER: otlp
@@ -127,6 +143,11 @@ tasks:
     desc: Run all static checks, diff coverage, diff mutation tests, E2E + observability checks, and stamp verification receipt v2
     cmds:
       - node scripts/run-verify.mjs {{.CLI_ARGS}}
+
+  proof:serve:
+    desc: Serve the latest Change Proof verification HTML over the local network (pass optional treeHash or --port after --)
+    cmds:
+      - node scripts/serve-proof.mjs {{.CLI_ARGS}}
 
   fmt:
     desc: Format files with Biome

@@ -1,0 +1,74 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "Psalm 23",
+        "toolName": "upsert_study_note",
+        "hasToolResult": false
+      },
+      "response": {
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Let's look closely at Psalm 23. I am opening an editable study note in the workspace on the right. "
+          },
+          {
+            "type": "toolCall",
+            "id": "call_psalm23_note",
+            "name": "upsert_study_note",
+            "arguments": {
+              "title": "Study Note: Psalm 23",
+              "contentHtml": "<h2>Psalm 23</h2><p>The Lord shepherds his people with unhurried care and presence.</p><h3>Key Observations</h3><ul><li>Rest and guidance come from the Shepherd's nearness, not self-sufficiency.</li><li>Even dark valleys become places of accompanied faithfulness.</li></ul><h3>Practice &amp; Prayer</h3><blockquote><p>Lord, form in me an unhurried trust in your shepherding today.</p></blockquote><ol><li>Read Psalm 23 slowly twice aloud.</li><li>Write one honest sentence below about where hurriedness is crowding out trust today.</li></ol>"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Psalm 23",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "I opened \"Study Note: Psalm 23\" with key observations and a short Practice & Prayer outline. Edit any section directly in the workspace pane, and your changes will stay saved with this session."
+      }
+    },
+    {
+      "match": {
+        "toolName": "upsert_study_note",
+        "hasToolResult": false
+      },
+      "response": {
+        "blocks": [
+          {
+            "type": "text",
+            "text": "I am opening an editable study note in the workspace on the right so we can work through this together. "
+          },
+          {
+            "type": "toolCall",
+            "id": "call_generic_note",
+            "name": "upsert_study_note",
+            "arguments": {
+              "title": "Study Note: Reflection & Practice",
+              "contentHtml": "<h2>Reflection &amp; Practice</h2><p>Use this workspace note to capture observations, questions, and concrete steps of faithfulness.</p><h3>Key Observations</h3><ul><li>Notice where Scripture or honest reflection is inviting steady attention today.</li><li>Name one habit that helps turn insight into lived discipleship.</li></ul><h3>Practice &amp; Prayer</h3><blockquote><p>Lord, guide my attention and give me grace to walk faithfully in one small step today.</p></blockquote><ol><li>Spend five quiet minutes praying through your question.</li><li>Write one concrete next step directly in this note.</li></ol>"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "I added the study note with a Practice & Prayer outline in your workspace. Feel free to edit the note directly or ask a follow-up question."
+      }
+    },
+    {
+      "match": {},
+      "response": {
+        "content": "Faithful growth comes from one repeatable step today. Ask me to draft a study note anytime you want structured observations in the workspace."
+      }
+    }
+  ]
+}

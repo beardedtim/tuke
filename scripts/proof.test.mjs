@@ -39,6 +39,11 @@ import {
   validateWalkthrough,
 } from "./proof-validate.mjs";
 import {
+  createProofServer,
+  getNetworkUrls,
+  resolveProofHtmlPath,
+} from "./serve-proof.mjs";
+import {
   attestVerifyReceipt,
   computeWorkingTreeHash,
   writeVerifyReceipt,
@@ -1539,6 +1544,87 @@ describe("proof-render", () => {
       assert.equal(customOut.viewModel.binding.repoRoot, null);
       assert.equal(customOut.htmlRelPath, "custom/report.html");
       assert.equal(existsSync(join(root, "custom/report.html")), true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("serve-proof", () => {
+  it("resolves latest/explicit proof HTML, rejects path traversal, lists network URLs, and serves only / and /index.html", async () => {
+    const root = makeTempDir("tuke-serve-proof-");
+    try {
+      const hash = makeHash("9");
+      const htmlDir = join(root, ".verification", hash);
+      mkdirSync(htmlDir, { recursive: true });
+      const htmlPath = join(htmlDir, "index.html");
+      writeFileSync(htmlPath, "<!doctype html><h1>Change Proof</h1>", "utf8");
+
+      // Falls back to newest .verification/*/index.html when no receipt exists
+      assert.equal(resolveProofHtmlPath(root, "latest"), htmlPath);
+      assert.equal(resolveProofHtmlPath(root, hash), htmlPath);
+
+      // Uses receipt pointer when present
+      mkdirSync(join(root, ".cache"), { recursive: true });
+      writeFileSync(
+        join(root, ".cache/verify-receipt.json"),
+        JSON.stringify({
+          schemaVersion: 2,
+          treeHash: hash,
+          proof: { dashboardPath: `.verification/${hash}/index.html` },
+        }),
+      );
+      assert.equal(resolveProofHtmlPath(root, "latest"), htmlPath);
+
+      // Rejects traversal and missing hashes
+      assert.throws(() => resolveProofHtmlPath(root, "../etc"));
+      assert.throws(() => resolveProofHtmlPath(root, makeHash("0")));
+
+      // Formats local + non-internal IPv4 network URLs
+      const urls = getNetworkUrls(4321, {
+        lo: [{ address: "127.0.0.1", family: "IPv4", internal: true }],
+        eth0: [
+          { address: "192.168.1.42", family: "IPv4", internal: false },
+          { address: "fe80::1", family: "IPv6", internal: false },
+        ],
+        tailscale0: [
+          { address: "100.64.0.7", family: "IPv4", internal: false },
+        ],
+      });
+      assert.deepEqual(urls, [
+        "http://localhost:4321/",
+        "http://192.168.1.42:4321/",
+        "http://100.64.0.7:4321/",
+      ]);
+
+      // Serves HTML on / and /index.html and returns 404 elsewhere
+      const server = createProofServer(htmlPath);
+      await new Promise((resolveListen) =>
+        server.listen(0, "127.0.0.1", resolveListen),
+      );
+      try {
+        const addr = server.address();
+        const port = typeof addr === "object" && addr ? addr.port : 0;
+        const rootRes = await fetch(`http://127.0.0.1:${port}/`);
+        assert.equal(rootRes.status, 200);
+        assert.ok(
+          (rootRes.headers.get("content-type") ?? "").includes("text/html"),
+        );
+        assert.equal(
+          await rootRes.text(),
+          "<!doctype html><h1>Change Proof</h1>",
+        );
+
+        const headRes = await fetch(`http://127.0.0.1:${port}/index.html`, {
+          method: "HEAD",
+        });
+        assert.equal(headRes.status, 200);
+
+        const missingRes = await fetch(`http://127.0.0.1:${port}/secret`);
+        assert.equal(missingRes.status, 404);
+      } finally {
+        await new Promise((resolveClose) => server.close(resolveClose));
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

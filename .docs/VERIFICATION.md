@@ -74,7 +74,7 @@ Structure your completion summary with:
    - **API / observability changes (`services/`, `infra/`):** Confirm Playwright E2E and LGTM payloads under `.verification/<treeHash>/artifacts/telemetry/` show clean service attribution (`tuke-web`, `tuke-api`) and zero unexpected error spans or exceptions.
 
 5. **Record a separate-session attestation before outputting the final verdict.**
-   When the mechanical v2 receipt matches the working tree, submit a validated `attestation.json` payload matching `.docs/change-proof/schemas/attestation.schema.json` using your own `OPENCODE_SESSION_ID` and the exact `treeHash`:
+   When the mechanical v2 receipt matches the working tree, submit a validated `attestation.json` payload matching `.docs/change-proof/schemas/attestation.schema.json` using your own active agent session ID (`OPENCODE_SESSION_ID` or `ANTIGRAVITY_CONVERSATION_ID`) and the exact `treeHash`:
 
    ```bash
    pnpm verify:attest -- --attestation - <<'EOF'
@@ -82,7 +82,7 @@ Structure your completion summary with:
      "schemaVersion": 1,
      "status": "PASS",
      "treeHash": "<64-char sha256 matching receipt>",
-     "sessionId": "<your OPENCODE_SESSION_ID>",
+     "sessionId": "<your OPENCODE_SESSION_ID or ANTIGRAVITY_CONVERSATION_ID>",
      "attestedAt": "<ISO 8601 timestamp>",
      "summary": "<concise 10..400 char evidence summary>",
      "scorecard": [
@@ -100,7 +100,7 @@ Structure your completion summary with:
    Rules enforced by `pnpm verify:attest`:
    - `evidenceIds` must only cite IDs present in `.verification/<treeHash>/facts.json.evidenceIndex` (use `[]` if none apply).
    - `status: "PASS"` requires `blockingFindings: []` and zero scorecard rows marked `"FAIL"` or `"WAIT"`.
-   - `sessionId` must match `OPENCODE_SESSION_ID` (available in the environment or via `pnpm exec node -p "process.env.OPENCODE_SESSION_ID ?? ''"`) and differ from `runnerSessionId`.
+   - `sessionId` must match the active agent session ID (`OPENCODE_SESSION_ID` or `ANTIGRAVITY_CONVERSATION_ID`, available via `pnpm exec node -p "process.env.OPENCODE_SESSION_ID ?? process.env.ANTIGRAVITY_CONVERSATION_ID ?? ''"`) and differ from `runnerSessionId`.
    - Record `"FAIL"` with populated `blockingFindings` (`location`, `category`, `summary`, `requiredEvidence`) whenever any blocking issue remains.
    - `pnpm verify:attest` writes `.verification/<treeHash>/attestation.json` and mirrors its summary into `.cache/verify-receipt.json`. (The legacy `--verdict PASS|FAIL --summary "..."` flag form is still accepted by `scripts/verify-receipt.mjs`, but `verifier` should use `--attestation`.)
 
@@ -133,9 +133,9 @@ Structure your completion summary with:
 - **Inner-loop checks (`.opencode/plugins/code-check`, `scripts/check-files.mjs`):** Runs automatically on edited files to check lint (Biome), architecture (`check:arch`), script tests (`test:scripts` for `scripts/` and `.suppressions.txt`), workflow lint (`check:workflows` / `actionlint` for `.github/`), transitive typechecks, `knip`, downstream Vitest (`@effect/vitest` in Node and Vitest Browser Mode on Playwright Chromium), and full-repo `jscpd` before the full `task verify` run.
 - **Git hooks (`.githooks/pre-commit`, `.githooks/pre-push` via `core.hooksPath = .githooks`):**
   - `.docs/**` / `.tickets/**`-only changes run `pnpm check:lint` on commit and skip full verification on push.
-  - Agent sessions (`TUKE_AGENT_SESSION=1` or `OPENCODE_SESSION_ID` set) require a matching receipt v2 **and** separate-session `verifier` `PASS` attestation.
+  - Agent sessions (`TUKE_AGENT_SESSION=1`, `ANTIGRAVITY_AGENT=1`, `OPENCODE_SESSION_ID`, or `ANTIGRAVITY_CONVERSATION_ID` set) require a matching receipt v2 **and** separate-session `verifier` `PASS` attestation.
   - Human sessions pass immediately with a matching mechanical receipt v2 (`--mechanical-only`); otherwise `pre-commit` runs `pnpm code-check` + `pnpm check:coverage`, and `pre-push` runs `task verify`.
-- **`verify-gate` plugin (`.opencode/plugins/verify-gate`, `scripts/verify-gate-guard.mjs`):** Forwards the calling `event.sessionID` and blocks `--no-verify` / `-n` / `core.hooksPath` bypasses, nested shell wrappers, forged session env vars (`OPENCODE_SESSION_ID=`, `TUKE_AGENT_SESSION=`), and direct edits to `.cache/verify-receipt.json`.
+- **`verify-gate` plugin (`.opencode/plugins/verify-gate`, `scripts/verify-gate-guard.mjs`):** Forwards the calling `event.sessionID` and blocks `--no-verify` / `-n` / `core.hooksPath` bypasses, nested shell wrappers, forged session env vars (`OPENCODE_SESSION_ID=`, `TUKE_AGENT_SESSION=`, `ANTIGRAVITY_CONVERSATION_ID=`, `ANTIGRAVITY_AGENT=`), and direct edits to `.cache/verify-receipt.json`.
 - **Clean-room GitHub Actions CI (`.github/workflows/verify.yml`):** Mirrors the local toolchain (Node `24`, `pnpm/action-setup@v6` reading `packageManager`, Go-Task v3, `fetch-depth: 0` checkouts, and pinned `compose.services.yaml` containers) on every pull request and push to `main`. `.docs/**` / `.tickets/**`-only diffs fast-path through `pnpm check:lint`; all other changes run full `task verify` with `CI=true` and PR `TUKE_DIFF_BASE=origin/<base_ref>`, verify the stamped mechanical receipt (`pnpm verify:receipt:check -- --mechanical-only`), dump Docker logs on failure, upload `.cache/verify-receipt.json` and Playwright artifacts, and tear down volumes cleanly.
 - **Change Proof Dashboard schemas:** See `.docs/change-proof/SCHEMAS.md` for the 3-stage pipeline (`facts.json`, `walkthrough.json`, `attestation.json`, `index.html`), trust boundaries, cross-file validation rules, and deterministic verdict derivation (`BLOCKED` / `NEEDS REVIEW` / `PASS`).
 - **Entry points:**
