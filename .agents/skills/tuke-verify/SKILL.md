@@ -6,7 +6,9 @@ description: "Verify tuke changes before reporting work complete or committing: 
 
 # tuke Verification Workflow
 
-Every claim that a change works requires **evidence executed in this session**. Do not report a code, UI, API, or infrastructure task complete — and do not run `git commit` — until you complete this workflow.
+Every claim that a code, UI, API, or infrastructure change works requires **evidence executed in this session**. Do not report a code, UI, API, or infrastructure task complete — and do not run `git commit` on non-doc changes — until you complete this workflow.
+
+> **Docs & tickets fast-path:** If `git status` / `git diff` touches **only** `.docs/**` and/or `.tickets/**`, skip `task verify` and the `verifier` subagent — run `pnpm check:lint` and commit directly.
 
 ## Steps
 

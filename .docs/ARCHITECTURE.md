@@ -442,9 +442,11 @@ These tools keep the rules honest from day one:
   lines in `git diff`.
 - **Commit & push verification gates (`.githooks/`, `.opencode/plugins/verify-gate`,
   `scripts/verify-receipt.mjs`):** `task verify` stamps a content-hashed receipt in
-  `.cache/verify-receipt.json`. Git hooks (`core.hooksPath = .githooks`) and the OpenCode
-  `verify-gate` plugin block `--no-verify` bypasses and require a matching verification receipt for
-  agent commits and pushes.
+  `.cache/verify-receipt.json` covering all non-doc/non-ticket files. Git hooks
+  (`core.hooksPath = .githooks`) and the OpenCode `verify-gate` plugin block `--no-verify`
+  bypasses and require a matching verification receipt for agent commits and pushes, while
+  changes touching **only** `.docs/**` and/or `.tickets/**` fast-path with Biome lint/format
+  checks only.
 - **Independent adversarial review (`.agents/skills/tuke-verify/SKILL.md` symlinked at
   `.opencode/skills`, `.opencode/agents/verifier.md`, `.opencode/commands/verify.md`):** a
   read-only `verifier` subagent audits diffs in fresh context against `.docs/ARCHITECTURE.md`, user

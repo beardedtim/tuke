@@ -37,7 +37,7 @@ function inspectShellCommand(
       return "Bypassing git verification hooks (--no-verify / -n / core.hooksPath) is forbidden. Run `task verify` and commit normally.";
     }
 
-    const receipt = checkVerifyReceipt(root);
+    const receipt = checkVerifyReceipt(root, { forPush: subcmd === "push" });
     if (!receipt.ok) {
       return `Cannot run \`git ${subcmd}\`: ${receipt.reason}`;
     }

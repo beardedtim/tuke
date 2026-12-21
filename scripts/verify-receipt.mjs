@@ -14,6 +14,16 @@ import { pathToFileURL } from "node:url";
 
 const RECEIPT_REL_PATH = ".cache/verify-receipt.json";
 
+export function isDocsOrTicketsPath(relPath) {
+  const normalized = relPath.replaceAll("\\", "/");
+  return (
+    normalized === ".docs" ||
+    normalized.startsWith(".docs/") ||
+    normalized === ".tickets" ||
+    normalized.startsWith(".tickets/")
+  );
+}
+
 function getHeadOid(rootDir) {
   try {
     return execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
@@ -26,9 +36,91 @@ function getHeadOid(rootDir) {
   }
 }
 
+function getUpstreamBaseRef(rootDir) {
+  for (const candidate of ["@{u}", "origin/main"]) {
+    try {
+      execFileSync("git", ["rev-parse", "--verify", "--quiet", candidate], {
+        cwd: rootDir,
+        stdio: "ignore",
+      });
+      return candidate;
+    } catch {
+      // Try next upstream candidate.
+    }
+  }
+  return null;
+}
+
+export function getWorkingTreeChangedPaths(rootDir = process.cwd()) {
+  const head = getHeadOid(rootDir);
+  const stagedRaw = execFileSync(
+    "git",
+    ["diff", "--cached", "--name-only", "-z"],
+    { cwd: rootDir, encoding: "utf8" },
+  );
+  const headDiffRaw =
+    head === "UNBORN"
+      ? ""
+      : execFileSync("git", ["diff", "--name-only", "-z", "HEAD"], {
+          cwd: rootDir,
+          encoding: "utf8",
+        });
+  const untrackedRaw = execFileSync(
+    "git",
+    ["ls-files", "-z", "--others", "--exclude-standard"],
+    { cwd: rootDir, encoding: "utf8" },
+  );
+
+  const combined = [
+    ...stagedRaw.split("\0"),
+    ...headDiffRaw.split("\0"),
+    ...untrackedRaw.split("\0"),
+  ]
+    .filter(Boolean)
+    .map((p) => p.replaceAll("\\", "/"));
+
+  return Array.from(new Set(combined)).sort();
+}
+
+export function isDocsOrTicketsOnlyChange(
+  rootDir = process.cwd(),
+  options = {},
+) {
+  const forPush = Boolean(options.forPush);
+  const dirty = getWorkingTreeChangedPaths(rootDir);
+  if (!forPush) {
+    return dirty.length > 0 && dirty.every(isDocsOrTicketsPath);
+  }
+
+  if (!dirty.every(isDocsOrTicketsPath)) {
+    return false;
+  }
+
+  const upstream = getUpstreamBaseRef(rootDir);
+  if (!upstream) {
+    return false;
+  }
+
+  const aheadRaw = execFileSync(
+    "git",
+    ["diff", "--name-only", "-z", `${upstream}...HEAD`],
+    { cwd: rootDir, encoding: "utf8" },
+  );
+  const ahead = Array.from(
+    new Set(
+      aheadRaw
+        .split("\0")
+        .filter(Boolean)
+        .map((p) => p.replaceAll("\\", "/")),
+    ),
+  );
+  return ahead.length > 0 && ahead.every(isDocsOrTicketsPath);
+}
+
 /**
- * Computes a deterministic SHA-256 fingerprint of `HEAD` plus all tracked and
- * untracked non-ignored files by content (invariant to `git add` staging).
+ * Computes a deterministic SHA-256 fingerprint of all tracked and untracked
+ * non-ignored code/config/infra files by content (invariant to `git add`
+ * staging and `.docs/` or `.tickets/` edits).
  */
 export function computeWorkingTreeHash(rootDir = process.cwd()) {
   const head = getHeadOid(rootDir);
@@ -38,11 +130,10 @@ export function computeWorkingTreeHash(rootDir = process.cwd()) {
     { cwd: rootDir, encoding: "utf8" },
   )
     .split("\0")
-    .filter(Boolean);
+    .filter((p) => Boolean(p) && !isDocsOrTicketsPath(p));
 
   const uniqueSorted = Array.from(new Set(paths)).sort();
   const treeHasher = createHash("sha256");
-  treeHasher.update(`HEAD:${head}\n`);
 
   const existingFiles = [];
   for (const relPath of uniqueSorted) {
@@ -87,7 +178,16 @@ export function writeVerifyReceipt(rootDir = process.cwd()) {
   return payload;
 }
 
-export function checkVerifyReceipt(rootDir = process.cwd()) {
+export function checkVerifyReceipt(rootDir = process.cwd(), options = {}) {
+  if (isDocsOrTicketsOnlyChange(rootDir, options)) {
+    return {
+      ok: true,
+      exempt: true,
+      reason:
+        "Only .docs/ or .tickets/ files changed; full task verify is not required.",
+    };
+  }
+
   const receiptPath = resolve(rootDir, RECEIPT_REL_PATH);
   if (!existsSync(receiptPath)) {
     return {
@@ -108,6 +208,7 @@ export function checkVerifyReceipt(rootDir = process.cwd()) {
     }
     return {
       ok: true,
+      exempt: false,
       receipt: saved,
     };
   } catch (err) {
@@ -124,6 +225,8 @@ const isMain =
 
 if (isMain) {
   const subcommand = process.argv[2] ?? "check";
+  const cliFlags = new Set(process.argv.slice(3));
+  const forPush = cliFlags.has("--for-push");
   if (subcommand === "write") {
     const payload = writeVerifyReceipt(process.cwd());
     process.stdout.write(
@@ -132,18 +235,24 @@ if (isMain) {
   } else if (subcommand === "hash") {
     const { treeHash } = computeWorkingTreeHash(process.cwd());
     process.stdout.write(`${treeHash}\n`);
+  } else if (subcommand === "is-exempt") {
+    process.exit(isDocsOrTicketsOnlyChange(process.cwd(), { forPush }) ? 0 : 1);
   } else if (subcommand === "check") {
-    const res = checkVerifyReceipt(process.cwd());
+    const res = checkVerifyReceipt(process.cwd(), { forPush });
     if (!res.ok) {
       process.stderr.write(`✗ ${res.reason}\n`);
       process.exit(1);
     }
-    process.stdout.write(
-      `✓ Verification receipt matches working tree (${res.receipt.treeHash.slice(0, 12)}).\n`,
-    );
+    if (res.exempt) {
+      process.stdout.write(`✓ ${res.reason}\n`);
+    } else {
+      process.stdout.write(
+        `✓ Verification receipt matches working tree (${res.receipt.treeHash.slice(0, 12)}).\n`,
+      );
+    }
   } else {
     process.stderr.write(
-      `Unknown subcommand "${subcommand}". Expected write | check | hash.\n`,
+      `Unknown subcommand "${subcommand}". Expected write | check | hash | is-exempt.\n`,
     );
     process.exit(1);
   }

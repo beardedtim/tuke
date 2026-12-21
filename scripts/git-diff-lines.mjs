@@ -157,12 +157,16 @@ export function collectChangedTestableFiles(rootDir, options = {}) {
     }
   } else {
     // 1. Check uncommitted changes against HEAD + untracked files
+    let hasWorkingTreeChanges = false;
     if (gitRefExists(rootDir, "HEAD")) {
       const workingDiff = execFileSync(
         "git",
         ["diff", "--unified=0", "--no-color", "HEAD"],
         { cwd: rootDir, encoding: "utf8" },
       );
+      if (workingDiff.trim().length > 0) {
+        hasWorkingTreeChanges = true;
+      }
       for (const [relPath, entry] of parseUnifiedDiffChangedLines(
         workingDiff,
       )) {
@@ -178,6 +182,10 @@ export function collectChangedTestableFiles(rootDir, options = {}) {
       .split("\0")
       .filter(Boolean);
 
+    if (untracked.length > 0) {
+      hasWorkingTreeChanges = true;
+    }
+
     for (const relPath of untracked) {
       if (!isEligibleTestableSource(relPath)) continue;
       const abs = resolve(rootDir, relPath);
@@ -192,8 +200,12 @@ export function collectChangedTestableFiles(rootDir, options = {}) {
       });
     }
 
-    // 2. If working tree has no changed source lines, inspect the latest commit (HEAD~1..HEAD)
-    if (changed.size === 0 && gitRefExists(rootDir, "HEAD~1")) {
+    // 2. Only when the working tree is clean, inspect the latest commit (HEAD~1..HEAD)
+    if (
+      !hasWorkingTreeChanges &&
+      changed.size === 0 &&
+      gitRefExists(rootDir, "HEAD~1")
+    ) {
       const commitDiff = execFileSync(
         "git",
         ["diff", "--unified=0", "--no-color", "HEAD~1", "HEAD"],

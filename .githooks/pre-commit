@@ -4,6 +4,12 @@ set -euo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
+if node scripts/verify-receipt.mjs is-exempt >/dev/null 2>&1; then
+  echo "==> pre-commit: .docs/ or .tickets/-only change; running Biome check..."
+  pnpm check:lint
+  exit 0
+fi
+
 if node scripts/verify-receipt.mjs check >/dev/null 2>&1; then
   echo "✓ pre-commit: task verify receipt matches current working tree."
   exit 0

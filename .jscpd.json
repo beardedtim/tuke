@@ -10,6 +10,7 @@
     "**/playwright-report/**",
     "**/test-results/**",
     ".docs/**",
+    ".tickets/**",
     "**/package.json",
     "**/vitest.config.ts",
     "pnpm-lock.yaml"

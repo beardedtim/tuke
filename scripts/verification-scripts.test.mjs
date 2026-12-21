@@ -13,16 +13,36 @@ import { evaluateDiffCoverage } from "./check-diff-coverage.mjs";
 import { evaluateMutationReport } from "./check-diff-mutations.mjs";
 import { resolveCanonicalFiles } from "./check-files.mjs";
 import {
+  collectChangedTestableFiles,
   isEligibleTestableSource,
   parseUnifiedDiffChangedLines,
 } from "./git-diff-lines.mjs";
 import {
   checkVerifyReceipt,
   computeWorkingTreeHash,
+  isDocsOrTicketsOnlyChange,
   writeVerifyReceipt,
 } from "./verify-receipt.mjs";
 
 const TMP_BASE = "/tmp/opencode";
+
+function commitAll(repo, message) {
+  execFileSync("git", ["add", "-A"], { cwd: repo });
+  execFileSync(
+    "git",
+    [
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-q",
+      "-m",
+      message,
+    ],
+    { cwd: repo },
+  );
+}
 
 describe("git-diff-lines", () => {
   it("parses unified=0 diff hunks and merges adjacent line ranges", () => {
@@ -62,6 +82,49 @@ describe("git-diff-lines", () => {
       isEligibleTestableSource("packages/components/index.ts"),
       false,
     );
+  });
+
+  it("does not fall back to HEAD~1..HEAD when the working tree has non-testable dirty files", () => {
+    mkdirSync(TMP_BASE, { recursive: true });
+    const repo = mkdtempSync(join(TMP_BASE, "tuke-diff-dirty-test-"));
+    try {
+      execFileSync("git", ["init", "-q"], { cwd: repo });
+      mkdirSync(join(repo, "services/api/src"), { recursive: true });
+      writeFileSync(
+        join(repo, "services/api/package.json"),
+        JSON.stringify({
+          name: "@tuke/service-api",
+          scripts: { test: "vitest run" },
+        }),
+        "utf8",
+      );
+      writeFileSync(
+        join(repo, "services/api/src/base.ts"),
+        "export const base = 1;\n",
+        "utf8",
+      );
+      commitAll(repo, "c1");
+
+      writeFileSync(
+        join(repo, "services/api/src/routes.ts"),
+        "export const route = 2;\n",
+        "utf8",
+      );
+      commitAll(repo, "c2");
+
+      // Clean working tree -> falls back to HEAD~1..HEAD (routes.ts)
+      const cleanRes = collectChangedTestableFiles(repo);
+      assert.equal(cleanRes.changed.has("services/api/src/routes.ts"), true);
+
+      // Dirty working tree with only .tickets/ file -> does NOT fall back to HEAD~1..HEAD
+      mkdirSync(join(repo, ".tickets/setup"), { recursive: true });
+      writeFileSync(join(repo, ".tickets/setup/PLAN.md"), "# Plan\n", "utf8");
+      const dirtyNonSourceRes = collectChangedTestableFiles(repo);
+      assert.equal(dirtyNonSourceRes.changed.size, 0);
+      assert.equal(dirtyNonSourceRes.byPackage.size, 0);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });
 
@@ -159,21 +222,7 @@ describe("verify-receipt", () => {
         "export const old = 1;\n",
         "utf8",
       );
-      execFileSync("git", ["add", "-A"], { cwd: repo });
-      execFileSync(
-        "git",
-        [
-          "-c",
-          "user.name=test",
-          "-c",
-          "user.email=test@example.com",
-          "commit",
-          "-q",
-          "-m",
-          "init",
-        ],
-        { cwd: repo },
-      );
+      commitAll(repo, "init");
 
       // Delete a tracked file, create a new untracked file, and create a directory symlink before staging
       rmSync(join(repo, "obsolete.ts"));
@@ -206,6 +255,94 @@ describe("verify-receipt", () => {
       writeFileSync(join(repo, "hello.ts"), "export const a = 2;\n", "utf8");
       const afterEdit = checkVerifyReceipt(repo);
       assert.equal(afterEdit.ok, false);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("exempts .docs/ and .tickets/-only changes without a receipt, preserves receipt across git commit, and blocks mixed or stacked unverified code changes", () => {
+    mkdirSync(TMP_BASE, { recursive: true });
+    const repo = mkdtempSync(join(TMP_BASE, "tuke-receipt-docs-test-"));
+    try {
+      execFileSync("git", ["init", "-q"], { cwd: repo });
+      writeFileSync(join(repo, ".gitignore"), ".cache/\n", "utf8");
+      writeFileSync(join(repo, "hello.ts"), "export const a = 1;\n", "utf8");
+      commitAll(repo, "init");
+
+      // No receipt exists yet: clean working tree is NOT exempt
+      assert.equal(isDocsOrTicketsOnlyChange(repo), false);
+      assert.equal(checkVerifyReceipt(repo).ok, false);
+
+      // Untracked/edited .tickets/ and .docs/ files ARE exempt even without a receipt
+      mkdirSync(join(repo, ".tickets/setup"), { recursive: true });
+      mkdirSync(join(repo, ".docs"), { recursive: true });
+      writeFileSync(join(repo, ".tickets/setup/PLAN.md"), "# Plan\n", "utf8");
+      writeFileSync(join(repo, ".docs/NOTES.md"), "# Notes\n", "utf8");
+      assert.equal(isDocsOrTicketsOnlyChange(repo), true);
+      const exemptCheck = checkVerifyReceipt(repo);
+      assert.equal(exemptCheck.ok, true);
+      assert.equal(exemptCheck.exempt, true);
+
+      // Mixing a code edit with .tickets/.docs edits is NOT exempt
+      writeFileSync(join(repo, "hello.ts"), "export const a = 2;\n", "utf8");
+      assert.equal(isDocsOrTicketsOnlyChange(repo), false);
+      assert.equal(checkVerifyReceipt(repo).ok, false);
+
+      // Stamping a receipt and then committing code + docs preserves receipt validity for git push
+      const stamped = writeVerifyReceipt(repo);
+      commitAll(repo, "verified code + docs");
+      assert.equal(computeWorkingTreeHash(repo).treeHash, stamped.treeHash);
+      assert.equal(checkVerifyReceipt(repo).ok, true);
+
+      // Subsequent .tickets/ commit does NOT invalidate the code receipt
+      writeFileSync(
+        join(repo, ".tickets/setup/PLAN.md"),
+        "# Updated Plan\n",
+        "utf8",
+      );
+      commitAll(repo, "docs: update ticket");
+      assert.equal(computeWorkingTreeHash(repo).treeHash, stamped.treeHash);
+      assert.equal(checkVerifyReceipt(repo).ok, true);
+
+      // Fresh clone with origin/main where unpushed commits only touch .tickets/ is exempt even without a receipt
+      rmSync(join(repo, ".cache"), { recursive: true, force: true });
+      execFileSync(
+        "git",
+        ["update-ref", "refs/remotes/origin/main", "HEAD~1"],
+        {
+          cwd: repo,
+        },
+      );
+      assert.equal(isDocsOrTicketsOnlyChange(repo, { forPush: true }), true);
+      assert.equal(checkVerifyReceipt(repo, { forPush: true }).ok, true);
+
+      // Unverified code commit ahead of origin/main + dirty .tickets/ scratch file MUST fail forPush
+      writeFileSync(join(repo, "hello.ts"), "export const a = 3;\n", "utf8");
+      commitAll(repo, "unverified code ahead of origin/main");
+      writeFileSync(
+        join(repo, ".tickets/setup/scratch.md"),
+        "# Dirty ticket scratch\n",
+        "utf8",
+      );
+      assert.equal(isDocsOrTicketsOnlyChange(repo, { forPush: true }), false);
+      assert.equal(checkVerifyReceipt(repo, { forPush: true }).ok, false);
+      rmSync(join(repo, ".tickets/setup/scratch.md"));
+      execFileSync("git", ["update-ref", "-d", "refs/remotes/origin/main"], {
+        cwd: repo,
+      });
+
+      // Unverified code commit followed by a .tickets/ commit STILL fails clean-tree receipt check
+      writeVerifyReceipt(repo);
+      writeFileSync(join(repo, "hello.ts"), "export const a = 4;\n", "utf8");
+      commitAll(repo, "unverified code");
+      writeFileSync(
+        join(repo, ".tickets/setup/PLAN.md"),
+        "# Attempted launder\n",
+        "utf8",
+      );
+      commitAll(repo, "docs on top of unverified code");
+      assert.equal(checkVerifyReceipt(repo).ok, false);
+      assert.equal(checkVerifyReceipt(repo, { forPush: true }).ok, false);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
