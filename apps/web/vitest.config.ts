@@ -7,10 +7,17 @@ export default mergeConfig(
   defineConfig({
     test: {
       include: ["src/**/*.test.{ts,tsx}"],
+      testTimeout: 5_000,
+      expect: {
+        poll: {
+          timeout: 1_200,
+        },
+      },
       browser: {
-        provider: playwright(),
+        provider: playwright({ actionTimeout: 1_200 }),
         enabled: true,
         headless: true,
+        screenshotFailures: false,
         instances: [{ browser: "chromium" }],
       },
       api: { strictPort: false },

@@ -76,6 +76,9 @@ export default defineConfig({
       },
     }),
   ],
+  optimizeDeps: {
+    include: ["wouter"],
+  },
   server: {
     proxy,
   },

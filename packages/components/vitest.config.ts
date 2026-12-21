@@ -7,11 +7,21 @@ export default defineConfig({
   test: {
     include: ["**/*.test.ts", "**/*.test.tsx"],
     exclude: ["node_modules/**", "dist/**", ".stryker-tmp/**"],
+    coverage: {
+      exclude: ["**/*.json", "**/*.test.{ts,tsx}"],
+    },
+    testTimeout: 5_000,
+    expect: {
+      poll: {
+        timeout: 1_200,
+      },
+    },
     api: { strictPort: false },
     browser: {
       enabled: true,
       headless: true,
-      provider: playwright(),
+      screenshotFailures: false,
+      provider: playwright({ actionTimeout: 1_200 }),
       instances: [{ browser: "chromium" }],
     },
   },

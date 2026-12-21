@@ -1,0 +1,62 @@
+{
+  "flex": "1",
+  "display": "flex",
+  "flexDirection": "column",
+  "overflowY": "auto",
+  "bg": "bg.panel",
+  "color": "fg",
+  "& .ProseMirror": {
+    "flex": "1",
+    "outline": "none",
+    "px": { "base": "4", "md": "7" },
+    "py": { "base": "4", "md": "6" },
+    "minHeight": "260px",
+    "maxWidth": "68ch",
+    "fontFamily": "editorial",
+    "fontSize": "1.04rem",
+    "lineHeight": "1.7",
+    "color": "fg",
+    "& > * + *": { "marginTop": "0.8em" },
+    "& h1, & h2, & h3": {
+      "fontFamily": "editorial",
+      "color": "fg",
+      "fontWeight": "600",
+      "letterSpacing": "-0.015em"
+    },
+    "& h1": { "fontSize": "1.65rem", "lineHeight": "1.25" },
+    "& h2": {
+      "fontSize": "1.32rem",
+      "lineHeight": "1.32",
+      "marginTop": "1.1em"
+    },
+    "& h3": { "fontSize": "1.12rem", "lineHeight": "1.4", "marginTop": "1em" },
+    "& ul": { "paddingInlineStart": "1.35rem", "listStyleType": "disc" },
+    "& ol": { "paddingInlineStart": "1.35rem", "listStyleType": "decimal" },
+    "& li + li": { "marginTop": "0.3em" },
+    "& blockquote": {
+      "borderInlineStartWidth": "3px",
+      "borderInlineStartColor": "ink.solid",
+      "paddingInlineStart": "4",
+      "py": "1",
+      "color": "fg.muted",
+      "fontStyle": "italic"
+    },
+    "& code": {
+      "bg": "bg.muted",
+      "px": "1.5",
+      "py": "0.5",
+      "rounded": "sm",
+      "fontFamily": "mono",
+      "fontSize": "0.88em"
+    },
+    "& strong": { "fontWeight": "600" },
+    "& em": { "fontStyle": "italic" },
+    "& p.is-editor-empty:first-of-type::before": {
+      "content": "attr(data-placeholder)",
+      "color": "fg.muted",
+      "pointerEvents": "none",
+      "float": "left",
+      "height": "0"
+    }
+  }
+}

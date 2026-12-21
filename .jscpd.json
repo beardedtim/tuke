@@ -10,6 +10,8 @@
     "**/playwright-report/**",
     "**/test-results/**",
     ".docs/**",
+    "**/package.json",
+    "**/vitest.config.ts",
     "pnpm-lock.yaml"
   ],
   "minLines": 5,

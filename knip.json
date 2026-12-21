@@ -11,6 +11,12 @@
     "packages/components": {
       "project": ["**/*.{ts,tsx}"]
     },
+    "packages/widgets": {
+      "project": ["**/*.{ts,tsx}"]
+    },
+    "packages/features": {
+      "project": ["**/*.{ts,tsx}"]
+    },
     "apps/web": {
       "project": ["src/**/*.{ts,tsx}", "e2e/**/*.ts", "*.config.ts"]
     },

@@ -2,7 +2,6 @@
 
 description: Independent adversarial verifier for tuke changes (spec fidelity, architecture nuances, test falsifiability, multimodal UI inspection, and LGTM telemetry proof)
 mode: subagent
-steps: 14
 color: "#f59e0b"
 permissions:
 

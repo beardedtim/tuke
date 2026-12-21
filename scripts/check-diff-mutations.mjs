@@ -7,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import {
@@ -100,7 +101,9 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
             mutate: mutateSpecs,
             reporters: ["json", "clear-text"],
             jsonReporter: { fileName: reportFile },
-            concurrency: 2,
+            concurrency: Math.min(8, Math.max(2, availableParallelism() - 2)),
+            timeoutMS: 2500,
+            timeoutFactor: 1.5,
             cleanTempDir: "always",
             allowEmpty: true,
           },

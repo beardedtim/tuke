@@ -1,0 +1,108 @@
+{
+  "globalCss": {
+    "html, body": {
+      "bg": "bg",
+      "color": "fg",
+      "fontFeatureSettings": "\"cv02\", \"cv03\", \"cv04\", \"cv11\""
+    },
+    "button:not(:disabled), [role='button']:not([aria-disabled='true']), a[href]": {
+      "cursor": "pointer"
+    },
+    "button:disabled, [aria-disabled='true']": {
+      "cursor": "not-allowed"
+    },
+    "::view-transition-old(root), ::view-transition-new(root)": {
+      "animationDuration": "180ms",
+      "animationTimingFunction": "cubic-bezier(0.4, 0, 0.2, 1)"
+    }
+  },
+  "theme": {
+    "tokens": {
+      "fonts": {
+        "body": {
+          "value": "ui-sans-serif, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif"
+        },
+        "heading": {
+          "value": "ui-sans-serif, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif"
+        },
+        "editorial": {
+          "value": "\"Iowan Old Style\", \"Palatino Linotype\", \"Book Antiqua\", Palatino, Georgia, serif"
+        }
+      },
+      "colors": {
+        "ink": {
+          "50": { "value": "#f2f6fb" },
+          "100": { "value": "#e3ecf6" },
+          "200": { "value": "#c7d9ed" },
+          "300": { "value": "#9fbde0" },
+          "400": { "value": "#78a0cf" },
+          "500": { "value": "#4d78ab" },
+          "600": { "value": "#345985" },
+          "700": { "value": "#254162" },
+          "800": { "value": "#1c314a" },
+          "900": { "value": "#142336" },
+          "950": { "value": "#0c1622" }
+        }
+      }
+    },
+    "semanticTokens": {
+      "colors": {
+        "bg": {
+          "DEFAULT": { "value": { "_light": "#fafaf8", "_dark": "#111419" } },
+          "subtle": { "value": { "_light": "#f2f3ef", "_dark": "#161a21" } },
+          "muted": { "value": { "_light": "#e8eae4", "_dark": "#1e242e" } },
+          "panel": { "value": { "_light": "#ffffff", "_dark": "#191e27" } }
+        },
+        "fg": {
+          "DEFAULT": { "value": { "_light": "#16191e", "_dark": "#eceff4" } },
+          "muted": { "value": { "_light": "#4e5563", "_dark": "#a3acb9" } }
+        },
+        "border": {
+          "DEFAULT": { "value": { "_light": "#dedfd9", "_dark": "#28303d" } },
+          "subtle": { "value": { "_light": "#e9eae4", "_dark": "#202733" } }
+        },
+        "ink": {
+          "solid": {
+            "value": {
+              "_light": "{colors.ink.700}",
+              "_dark": "{colors.ink.300}"
+            }
+          },
+          "contrast": {
+            "value": { "_light": "#ffffff", "_dark": "{colors.ink.950}" }
+          },
+          "fg": {
+            "value": {
+              "_light": "{colors.ink.800}",
+              "_dark": "{colors.ink.200}"
+            }
+          },
+          "muted": {
+            "value": {
+              "_light": "{colors.ink.100}",
+              "_dark": "{colors.ink.900}"
+            }
+          },
+          "subtle": {
+            "value": {
+              "_light": "{colors.ink.100}",
+              "_dark": "{colors.ink.900}"
+            }
+          },
+          "emphasized": {
+            "value": {
+              "_light": "{colors.ink.200}",
+              "_dark": "{colors.ink.800}"
+            }
+          },
+          "focusRing": {
+            "value": {
+              "_light": "{colors.ink.600}",
+              "_dark": "{colors.ink.300}"
+            }
+          }
+        }
+      }
+    }
+  }
+}

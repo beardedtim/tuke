@@ -258,7 +258,8 @@ function isUiDependency(dep) {
   return (
     UI_PACKAGES.has(dep) ||
     dep.startsWith("@chakra-ui/") ||
-    dep.startsWith("@emotion/")
+    dep.startsWith("@emotion/") ||
+    dep.startsWith("@tiptap/")
   );
 }
 
@@ -387,7 +388,7 @@ function checkContextContracts(relFile, rawSource, scanned, errors) {
     const tail = match.groups?.tail ?? "";
     const line = scanned.lineAt(match.index ?? 0);
 
-    if (!/\(\s*null\s*\)/u.test(tail)) {
+    if (!/\(\s*null\s*,?\s*\)/u.test(tail)) {
       errors.push(
         `${relFile}:${line}: "${ctxName}" must be initialized with null (` +
           "`createContext<...>(null)`), with no usable default value (.docs/ARCHITECTURE.md).",

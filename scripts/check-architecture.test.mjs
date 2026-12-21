@@ -223,4 +223,49 @@ describe("check-architecture", () => {
       },
     );
   });
+
+  it("accepts multiline createContext(null,) with trailing comma and forbids @tiptap/* in services", () => {
+    withWorkspace(
+      {
+        "packages/widgets/package.json": JSON.stringify({
+          name: "@tuke/widgets",
+          exports: { ".": "./index.ts" },
+          dependencies: {
+            react: "catalog:",
+          },
+        }),
+        "packages/widgets/index.ts": [
+          'import { createContext, use } from "react";',
+          "export interface NoteContract { readonly id: string; }",
+          "export const NoteContext = createContext<NoteContract | null>(",
+          "  null,",
+          ");",
+          "export function useNote(): NoteContract {",
+          "  const v = use(NoteContext);",
+          '  if (v === null) throw new Error("useNote must be used inside a <NoteContext> provider");',
+          "  return v;",
+          "}",
+        ].join("\n"),
+        "services/api/package.json": JSON.stringify({
+          name: "@tuke/service-api",
+          dependencies: {
+            "@tiptap/core": "catalog:",
+          },
+        }),
+      },
+      (res) => {
+        assert.equal(res.ok, false);
+        assert.ok(
+          !res.errors.some((e) =>
+            e.includes('"NoteContext" must be initialized'),
+          ),
+        );
+        assert.ok(
+          res.errors.some((e) =>
+            e.includes('must not depend on React or UI library "@tiptap/core"'),
+          ),
+        );
+      },
+    );
+  });
 });

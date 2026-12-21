@@ -1,3 +1,4 @@
+import type { SessionDetail, SessionListResponse } from "@tuke/api-contract";
 import { expect, test } from "./fixtures.ts";
 import {
   extractTraceIdFromTraceparent,
@@ -17,7 +18,7 @@ interface WebManifest {
 }
 
 test.describe("tuke full-stack verification", () => {
-  test("serves the UI, reaches ParadeDB readiness, toggles theme, passes WCAG + layout audits, and correlates traces & logs across LGTM", async ({
+  test("serves the sessions UI and /admin system health, reaches ParadeDB readiness, toggles theme, passes WCAG + layout audits, and correlates traces & logs across LGTM", async ({
     page,
     request,
     uiAudit,
@@ -43,10 +44,17 @@ test.describe("tuke full-stack verification", () => {
     });
 
     await page.goto("/");
-
     await expect(page.getByRole("heading", { name: "tuke" })).toBeVisible();
+    await uiAudit.checkAll("sessions home");
+
+    // Navigate to /admin to inspect system health (API: ok + ParadeDB Ready)
+    await page.goto("/admin");
+    await expect(
+      page.getByRole("heading", { name: "System health" }),
+    ).toBeVisible();
     await expect(page.getByText("API: ok")).toBeVisible();
-    await uiAudit.checkAll("initial theme");
+    await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+    await uiAudit.checkAll("admin initial theme");
 
     // 3. Verify TukeStyleProvider / next-themes color-mode toggle mutates <html> class
     const html = page.locator("html");
@@ -57,7 +65,7 @@ test.describe("tuke full-stack verification", () => {
     const initialClass = (await html.getAttribute("class")) ?? "";
     await themeToggle.click();
     await expect(html).not.toHaveAttribute("class", initialClass);
-    await uiAudit.checkAll("toggled theme");
+    await uiAudit.checkAll("admin toggled theme");
 
     // 4. Verify distributed trace propagation from tuke-web -> tuke-api in Tempo
     expect(
@@ -87,6 +95,108 @@ test.describe("tuke full-stack verification", () => {
     expect(exceptionLogs).toEqual([]);
   });
 
+  test("orders session history most-recent-first, streams named SSE replies, opens & edits TipTap workspace notes to the right of chat, and persists edits", async ({
+    page,
+    request,
+    uiAudit,
+  }, testInfo) => {
+    const isMobile = (page.viewportSize()?.width ?? 1280) < 1024;
+
+    const initialListRes = await request.get("/api/sessions");
+    expect(initialListRes.status()).toBe(200);
+    const initialList = (await initialListRes.json()) as SessionListResponse;
+    expect(initialList.sessions.length).toBeGreaterThanOrEqual(3);
+    for (let i = 0; i < initialList.sessions.length - 1; i++) {
+      expect(
+        (initialList.sessions[i]?.lastUsedAt ?? "") >=
+          (initialList.sessions[i + 1]?.lastUsedAt ?? ""),
+      ).toBe(true);
+    }
+
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "tuke" })).toBeVisible();
+
+    if (isMobile) {
+      await page.getByRole("button", { name: "Sessions" }).click();
+    }
+
+    const nav = page.getByRole("navigation", { name: "Recent sessions" });
+    await expect(nav).toBeVisible();
+    const firstSessionBtn = nav.locator("button").first();
+    await expect(firstSessionBtn).toContainText(
+      initialList.sessions[0]?.title ?? "",
+    );
+
+    const urlBeforeCreate = page.url();
+    await page.getByRole("button", { name: "New session" }).click();
+    await expect(page).not.toHaveURL(urlBeforeCreate);
+    await expect(page).toHaveURL(/\/sessions\/ses-/u);
+    const sessionId = page.url().split("/sessions/")[1] ?? "";
+    expect(sessionId.length).toBeGreaterThan(0);
+
+    let rawSseContentType: string | undefined;
+    page.on("response", (res) => {
+      if (/\/api\/sessions\/[^/]+\/messages$/u.test(res.url())) {
+        rawSseContentType = res.headers()["content-type"];
+      }
+    });
+
+    const prompt = `Draft a study note on Psalm 23 (${testInfo.project.name})`;
+    const composer = page.getByRole("textbox", { name: "Message tuke" });
+    await composer.fill(prompt);
+    await page.getByRole("button", { name: "Send" }).click();
+
+    const openNoteChip = page.getByRole("button", {
+      name: /Open note: Study Note:/u,
+    });
+    await expect(openNoteChip).toBeVisible();
+    expect(rawSseContentType).toContain("text/event-stream");
+
+    if (isMobile) {
+      await openNoteChip.click();
+    } else {
+      const navBox = await nav.boundingBox();
+      const mainBox = await page.locator("main").boundingBox();
+      const workspaceBox = await page
+        .getByRole("complementary", { name: "Workspace" })
+        .boundingBox();
+      expect(navBox).not.toBeNull();
+      expect(mainBox).not.toBeNull();
+      expect(workspaceBox).not.toBeNull();
+      expect((navBox?.x ?? 0) + (navBox?.width ?? 0)).toBeLessThanOrEqual(
+        (mainBox?.x ?? 0) + 2,
+      );
+      expect((mainBox?.x ?? 0) + (mainBox?.width ?? 0)).toBeLessThanOrEqual(
+        (workspaceBox?.x ?? 0) + 2,
+      );
+    }
+
+    const noteBody = page.getByRole("textbox", { name: "Note body" });
+    await expect(noteBody).toBeVisible();
+    await expect(noteBody).toContainText("Practice & Prayer");
+
+    const customEdit = `Personal takeaway (${testInfo.project.name}).`;
+    await noteBody.click();
+    await page.keyboard.type(` ${customEdit}`);
+
+    await expect
+      .poll(
+        async () => {
+          const detailRes = await request.get(`/api/sessions/${sessionId}`);
+          const detail = (await detailRes.json()) as SessionDetail;
+          return detail.workspaceItems[0]?.contentHtml ?? "";
+        },
+        { timeout: 5_000 },
+      )
+      .toContain(customEdit);
+
+    await uiAudit.checkAll("active workspace note editor");
+
+    const updatedListRes = await request.get("/api/sessions");
+    const updatedList = (await updatedListRes.json()) as SessionListResponse;
+    expect(updatedList.sessions[0]?.id).toBe(sessionId);
+  });
+
   test("registers the production PWA manifest, icon assets, and Workbox service worker", async ({
     page,
     request,
@@ -107,7 +217,7 @@ test.describe("tuke full-stack verification", () => {
     const appleIconRes = await request.get("/apple-touch-icon.png");
     expect(appleIconRes.status()).toBe(200);
 
-    await page.goto("/");
+    await page.goto("/admin");
     await expect(page.getByText("API: ok")).toBeVisible();
 
     const swScriptUrl = await page.evaluate(async () => {

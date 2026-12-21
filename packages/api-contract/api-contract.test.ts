@@ -1,6 +1,25 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { Api, HealthResponse } from "./index";
+import { Sse } from "effect/encoding";
+import {
+  Api,
+  AssistantStreamError,
+  CreateNotePayload,
+  CreateSessionPayload,
+  EmptyMessageError,
+  HealthResponse,
+  SendMessagePayload,
+  SessionDetail,
+  SessionListResponse,
+  SessionMessage,
+  SessionMessageRole,
+  SessionNotFoundError,
+  SessionStreamEvent,
+  SessionSummary,
+  UpdateNotePayload,
+  WorkspaceItemNotFoundError,
+  WorkspaceNoteItem,
+} from "./index";
 
 describe("@tuke/api-contract", () => {
   it.effect.prop(
@@ -16,17 +35,203 @@ describe("@tuke/api-contract", () => {
   );
 
   it.effect(
-    "rejects invalid HealthResponse payloads in the error channel",
+    "validates required fields and rejects malformed payloads across all session & note schemas",
     () =>
       Effect.gen(function* () {
-        const error = yield* Schema.decodeUnknownEffect(HealthResponse)({
-          status: "degraded",
-        }).pipe(Effect.flip);
-        assert.strictEqual(error._tag, "SchemaError");
+        assert.strictEqual(
+          yield* Schema.decodeUnknownEffect(SessionMessageRole)("user"),
+          "user",
+        );
+        assert.strictEqual(
+          yield* Schema.decodeUnknownEffect(SessionMessageRole)("assistant"),
+          "assistant",
+        );
+        const badRole = yield* Schema.decodeUnknownEffect(SessionMessageRole)(
+          "system",
+        ).pipe(Effect.flip);
+        assert.strictEqual(badRole._tag, "SchemaError");
+
+        for (const schema of [
+          WorkspaceNoteItem,
+          SessionMessage,
+          SessionSummary,
+          SessionDetail,
+          SessionListResponse,
+          SendMessagePayload,
+        ]) {
+          const err = yield* Schema.decodeUnknownEffect(schema)({}).pipe(
+            Effect.flip,
+          );
+          assert.strictEqual(err._tag, "SchemaError");
+        }
+
+        for (const [schema, badInput] of [
+          [CreateSessionPayload, { title: 42 }],
+          [CreateNotePayload, { title: 42 }],
+          [UpdateNotePayload, { contentHtml: 42 }],
+        ] as const) {
+          const err = yield* Schema.decodeUnknownEffect(schema)(badInput).pipe(
+            Effect.flip,
+          );
+          assert.strictEqual(err._tag, "SchemaError");
+        }
       }),
   );
 
-  it("declares the system health and readiness endpoints on Api", () => {
+  it.effect(
+    "encodes and decodes all 7 named SessionStreamEvent variants and rejects missing event fields",
+    () =>
+      Effect.gen(function* () {
+        const note: WorkspaceNoteItem = {
+          kind: "note",
+          id: "note-1",
+          title: "John 15 Reflection",
+          contentHtml: "<h2>Abiding</h2><p>Remain in me.</p>",
+          updatedAt: "2026-12-20T12:00:00.000Z",
+        };
+        const msg: SessionMessage = {
+          id: "msg-1",
+          role: "assistant",
+          content: "Remain in the vine.",
+          createdAt: "2026-12-20T12:00:00.000Z",
+          openedItemIds: ["note-1"],
+        };
+        const summary: SessionSummary = {
+          id: "ses-1",
+          title: "John 15",
+          preview: "Remain in the vine.",
+          lastUsedAt: "2026-12-20T12:00:00.000Z",
+          workspaceItemCount: 1,
+        };
+
+        const allEvents: ReadonlyArray<SessionStreamEvent> = [
+          {
+            event: "turn.started",
+            data: {
+              userMessage: { ...msg, role: "user" },
+              assistantMessageId: "msg-1",
+              createdAt: "2026-12-20T12:00:00.000Z",
+            },
+          },
+          { event: "turn.status", data: { label: "Drafting..." } },
+          {
+            event: "message.delta",
+            data: { messageId: "msg-1", delta: "Hello" },
+          },
+          {
+            event: "workspace.opened",
+            data: { messageId: "msg-1", item: note },
+          },
+          {
+            event: "workspace.updated",
+            data: { messageId: "msg-1", item: note },
+          },
+          { event: "session.updated", data: { session: summary } },
+          { event: "turn.completed", data: { message: msg } },
+        ];
+
+        for (const ev of allEvents) {
+          const encoded = yield* Schema.encodeEffect(SessionStreamEvent)(ev);
+          assert.strictEqual(encoded.event, ev.event);
+          const sseFrame = Sse.encoder.write({
+            _tag: "Event",
+            id: encoded.id,
+            event: encoded.event,
+            data: encoded.data,
+          });
+          assert.include(sseFrame, `event: ${ev.event}\n`);
+          const decoded =
+            yield* Schema.decodeUnknownEffect(SessionStreamEvent)(encoded);
+          assert.deepStrictEqual(decoded, ev);
+
+          const badPayload = yield* Schema.decodeUnknownEffect(
+            SessionStreamEvent,
+          )({
+            event: ev.event,
+            data: "{}",
+          }).pipe(Effect.flip);
+          assert.strictEqual(badPayload._tag, "SchemaError");
+        }
+      }),
+  );
+
+  it.effect(
+    "rejects invalid HealthResponse and unknown SSE event names in the error channel",
+    () =>
+      Effect.gen(function* () {
+        const healthErr = yield* Schema.decodeUnknownEffect(HealthResponse)({
+          status: "degraded",
+        }).pipe(Effect.flip);
+        assert.strictEqual(healthErr._tag, "SchemaError");
+
+        const sseErr = yield* Schema.decodeUnknownEffect(SessionStreamEvent)({
+          event: "unknown.event",
+          data: "{}",
+        }).pipe(Effect.flip);
+        assert.strictEqual(sseErr._tag, "SchemaError");
+      }),
+  );
+
+  it.effect(
+    "constructs typed tagged errors with expected tags, fields, and HTTP statuses",
+    () =>
+      Effect.gen(function* () {
+        assert.strictEqual(
+          SessionNotFoundError.ast.annotations?.httpApiStatus,
+          404,
+        );
+        assert.strictEqual(
+          WorkspaceItemNotFoundError.ast.annotations?.httpApiStatus,
+          404,
+        );
+        assert.strictEqual(
+          EmptyMessageError.ast.annotations?.httpApiStatus,
+          400,
+        );
+
+        for (const errSchema of [
+          SessionNotFoundError,
+          WorkspaceItemNotFoundError,
+          EmptyMessageError,
+          AssistantStreamError,
+        ]) {
+          const invalidErr = yield* Schema.decodeUnknownEffect(errSchema)(
+            {},
+          ).pipe(Effect.flip);
+          assert.strictEqual(invalidErr._tag, "SchemaError");
+        }
+
+        const notFound = yield* new SessionNotFoundError({
+          sessionId: "ses-404",
+          message: "Missing session",
+        }).pipe(Effect.flip);
+        assert.strictEqual(notFound._tag, "SessionNotFoundError");
+        assert.strictEqual(notFound.sessionId, "ses-404");
+
+        const noteNotFound = yield* new WorkspaceItemNotFoundError({
+          sessionId: "ses-1",
+          itemId: "note-404",
+          message: "Missing note",
+        }).pipe(Effect.flip);
+        assert.strictEqual(noteNotFound._tag, "WorkspaceItemNotFoundError");
+        assert.strictEqual(noteNotFound.itemId, "note-404");
+
+        const emptyMsg = yield* new EmptyMessageError({
+          message: "Prompt cannot be blank",
+        }).pipe(Effect.flip);
+        assert.strictEqual(emptyMsg._tag, "EmptyMessageError");
+        assert.strictEqual(emptyMsg.message, "Prompt cannot be blank");
+
+        const streamErr = yield* new AssistantStreamError({
+          message: "Interrupted",
+        }).pipe(Effect.flip);
+        assert.strictEqual(streamErr._tag, "AssistantStreamError");
+        assert.strictEqual(streamErr.message, "Interrupted");
+      }),
+  );
+
+  it("declares the tuke-api identifier, system endpoints, and /api/sessions endpoints with schemas", () => {
+    assert.strictEqual(Api.identifier, "tuke-api");
     const systemGroup = Api.groups.system;
     assert.isDefined(systemGroup);
     assert.strictEqual(
@@ -34,5 +239,32 @@ describe("@tuke/api-contract", () => {
       "/.well-known/healthy",
     );
     assert.strictEqual(systemGroup.endpoints.ready.path, "/.well-known/ready");
+
+    const sessionsGroup = Api.groups.sessions;
+    assert.isDefined(sessionsGroup);
+    assert.strictEqual(sessionsGroup.endpoints.list.path, "/api/sessions");
+    assert.isTrue(sessionsGroup.endpoints.list.success.size > 0);
+    assert.strictEqual(sessionsGroup.endpoints.create.path, "/api/sessions");
+    assert.isTrue(sessionsGroup.endpoints.create.success.size > 0);
+    assert.strictEqual(
+      sessionsGroup.endpoints.get.path,
+      "/api/sessions/:sessionId",
+    );
+    assert.isTrue(sessionsGroup.endpoints.get.error.size > 0);
+    assert.strictEqual(
+      sessionsGroup.endpoints.sendMessage.path,
+      "/api/sessions/:sessionId/messages",
+    );
+    assert.strictEqual(sessionsGroup.endpoints.sendMessage.error.size, 2);
+    assert.strictEqual(
+      sessionsGroup.endpoints.createNote.path,
+      "/api/sessions/:sessionId/notes",
+    );
+    assert.strictEqual(sessionsGroup.endpoints.createNote.error.size, 1);
+    assert.strictEqual(
+      sessionsGroup.endpoints.updateNote.path,
+      "/api/sessions/:sessionId/notes/:noteId",
+    );
+    assert.strictEqual(sessionsGroup.endpoints.updateNote.error.size, 2);
   });
 });

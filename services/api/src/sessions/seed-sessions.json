@@ -1,0 +1,105 @@
+[
+  {
+    "id": "ses-sermon-mount",
+    "title": "Sermon on the Mount: Salt & Light",
+    "isDefaultTitle": false,
+    "lastUsedAt": "2026-12-20T14:40:00.000Z",
+    "activeWorkspaceItemId": "note-matt-5",
+    "workspaceItems": [
+      {
+        "kind": "note",
+        "id": "note-matt-5",
+        "title": "Matthew 5:13-16 Study Notes",
+        "contentHtml": "<h2>Salt of the Earth &amp; Light of the World</h2><blockquote><p>You are the salt of the earth... You are the light of the world. A town built on a hill cannot be hidden.</p></blockquote><h3>Observations</h3><ul><li>Jesus speaks in indicative identity (<strong>you are</strong>) before imperative action (<strong>let your light shine</strong>).</li><li>Salt preserves and seasons quietly; light reveals publicly without drawing glory to the lamp itself.</li></ul><h3>Practice This Week</h3><p>Notice one ordinary conversation each day where patience can season the room rather than win an argument.</p>",
+        "updatedAt": "2026-12-20T14:40:00.000Z"
+      },
+      {
+        "kind": "note",
+        "id": "note-hospitality",
+        "title": "Weekly Practice: Quiet Hospitality",
+        "contentHtml": "<h2>Quiet Hospitality Check-in</h2><ol><li>Prepare Wednesday dinner with unhurried margin for neighbors.</li><li>Keep phones put away during shared meals.</li><li>Close the evening with thanksgiving for specific people by name.</li></ol>",
+        "updatedAt": "2026-12-20T14:25:00.000Z"
+      }
+    ],
+    "messages": [
+      {
+        "id": "msg-seed-1",
+        "role": "user",
+        "content": "Help me study Matthew 5:13-16 and turn it into a concrete practice for this week.",
+        "createdAt": "2026-12-20T14:38:00.000Z",
+        "openedItemIds": []
+      },
+      {
+        "id": "msg-seed-2",
+        "role": "assistant",
+        "content": "In Matthew 5:13-16, Jesus anchors discipleship in what his listeners already are together before telling them what to do. I opened two editable notes in your workspace: one capturing the passage structure and one outlining a quiet hospitality practice you can refine.",
+        "createdAt": "2026-12-20T14:40:00.000Z",
+        "openedItemIds": ["note-matt-5", "note-hospitality"]
+      }
+    ]
+  },
+  {
+    "id": "ses-john-15",
+    "title": "Abiding in the Vine (John 15)",
+    "isDefaultTitle": false,
+    "lastUsedAt": "2026-12-19T19:15:00.000Z",
+    "activeWorkspaceItemId": "note-john-15",
+    "workspaceItems": [
+      {
+        "kind": "note",
+        "id": "note-john-15",
+        "title": "Word Study: Remain (Meno)",
+        "contentHtml": "<h2>John 15:1-11: Remaining in Christ</h2><p>The Greek verb <em>meno</em> (remain, abide, stay) appears eleven times in verses 1-11. Fruitfulness is framed not as frantic output, but as sustained attachment to the vine.</p><h3>Questions for Reflection</h3><ul><li>Where am I confusing hurry with faithfulness?</li><li>What pruning has recently made room for deeper attention to Christ?</li></ul>",
+        "updatedAt": "2026-12-19T19:15:00.000Z"
+      }
+    ],
+    "messages": [
+      {
+        "id": "msg-seed-3",
+        "role": "user",
+        "content": "What stands out in the repetition of 'remain' in John 15:1-11?",
+        "createdAt": "2026-12-19T19:13:00.000Z",
+        "openedItemIds": []
+      },
+      {
+        "id": "msg-seed-4",
+        "role": "assistant",
+        "content": "John 15 repeats 'remain' (meno) eleven times in eleven verses, contrasting anxious self-production with steady attachment to the vine. I placed a word-study note in the workspace so you can add your own reflection notes beside the text.",
+        "createdAt": "2026-12-19T19:15:00.000Z",
+        "openedItemIds": ["note-john-15"]
+      }
+    ]
+  },
+  {
+    "id": "ses-morning-rhythm",
+    "title": "Morning Prayer & Rule of Life",
+    "isDefaultTitle": false,
+    "lastUsedAt": "2026-12-17T07:30:00.000Z",
+    "activeWorkspaceItemId": null,
+    "workspaceItems": [
+      {
+        "kind": "note",
+        "id": "note-morning-rhythm",
+        "title": "Morning Rule Draft",
+        "contentHtml": "<h2>Twenty-Minute Morning Rhythm</h2><ul><li><strong>Silence (3 min):</strong> Stillness before opening any news or messages.</li><li><strong>Scripture (10 min):</strong> Slow reading of one Psalm and one Gospel paragraph.</li><li><strong>Intercession (7 min):</strong> Praying for family, church, and today's work.</li></ul>",
+        "updatedAt": "2026-12-17T07:30:00.000Z"
+      }
+    ],
+    "messages": [
+      {
+        "id": "msg-seed-5",
+        "role": "user",
+        "content": "Draft a realistic 20-minute morning prayer rhythm I can keep on workdays.",
+        "createdAt": "2026-12-17T07:28:00.000Z",
+        "openedItemIds": []
+      },
+      {
+        "id": "msg-seed-6",
+        "role": "assistant",
+        "content": "A sustainable rule of life starts small enough to keep on your busiest Tuesday. I drafted a twenty-minute morning rhythm note that you can reopen in the workspace anytime to adjust the durations.",
+        "createdAt": "2026-12-17T07:30:00.000Z",
+        "openedItemIds": ["note-morning-rhythm"]
+      }
+    ]
+  }
+]

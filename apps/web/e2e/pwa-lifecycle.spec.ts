@@ -12,10 +12,9 @@ test.describe("PWA update & offline lifecycle", () => {
     const originalSw = readFileSync(distSwPath, "utf8");
 
     try {
-      await page.goto("/");
+      await page.goto("/admin");
       await expect(page.getByText("API: ok")).toBeVisible();
 
-      // Ensure v1 service worker is active and controlling this client
       const isControlled = await page.evaluate(async () => {
         await navigator.serviceWorker.ready;
         return navigator.serviceWorker.controller !== null;
@@ -25,14 +24,12 @@ test.describe("PWA update & offline lifecycle", () => {
         await expect(page.getByText("API: ok")).toBeVisible();
       }
 
-      // Publish a byte-updated sw.js on disk, simulating a newly deployed PWA build
       writeFileSync(
         distSwPath,
         `${originalSw}\n/* tuke-e2e-sw-v2-${Date.now()} */\n`,
         "utf8",
       );
 
-      // Trigger PwaUpdatePrompt's automatic `online` update check
       await page.evaluate(() => {
         window.dispatchEvent(new Event("online"));
       });
@@ -44,10 +41,8 @@ test.describe("PWA update & offline lifecycle", () => {
       const reloadButton = page.getByRole("button", { name: "Reload" });
       await expect(reloadButton).toBeVisible();
 
-      // Verify toast portal passes WCAG & mobile viewport ergonomics
       await uiAudit.checkAll("pwa update toast");
 
-      // Clicking Reload sends SKIP_WAITING to the waiting worker and reloads the page
       const reloaded = page.waitForEvent("load");
       await reloadButton.click();
       await reloaded;
@@ -64,7 +59,7 @@ test.describe("PWA update & offline lifecycle", () => {
     page,
     uiAudit,
   }) => {
-    await page.goto("/");
+    await page.goto("/admin");
     await expect(page.getByText("API: ok")).toBeVisible();
 
     const hasController = await page.evaluate(async () => {

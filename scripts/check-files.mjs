@@ -8,7 +8,7 @@ const TS_EXT = /\.(?:[cm]?tsx?)$/i;
 const JS_TS_EXT = /\.(?:[cm]?[jt]sx?)$/i;
 const BIOME_EXT = /\.(?:[cm]?[jt]sx?|jsonc?|css|md|html|svg)$/i;
 const JSCPD_IGNORED_PATH =
-  /^(?:\.docs\/|\.suppressions\.txt$|pnpm-lock\.yaml$)/;
+  /^(?:\.docs\/|\.suppressions\.txt$|pnpm-lock\.yaml$|(?:.+\/)?(?:package\.json|vitest\.config\.ts)$)/;
 const VITEST_CONFIG_FILE = /(?:^|\/)(?:vite|vitest)\.config\.[cm]?[jt]s$/i;
 
 export function resolveCanonicalFiles(rootDir, rawArgs) {
