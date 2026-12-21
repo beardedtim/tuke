@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { handlePreToolUse } from "./agy-pre-tool-hook.mjs";
 import {
   evaluateDiffCoverage,
   persistCoverageArtifact,
@@ -30,6 +31,15 @@ import {
   isEligibleTestableSource,
   parseUnifiedDiffChangedLines,
 } from "./git-diff-lines.mjs";
+import {
+  AGENT_GIT_EMAIL,
+  AGENT_GIT_IDENT,
+  AGENT_GIT_NAME,
+  checkAgentGitIdentity,
+  formatAgentGitExportPrefix,
+  hasGitInvocation,
+  injectAgentGitEnv,
+} from "./git-identity.mjs";
 import {
   getProofArtifactsDir,
   getProofDir,
@@ -1552,5 +1562,191 @@ describe("github actions verify workflow", () => {
       commitAll(repo, "big mixed diff");
       assert.equal(runDetect({ BEFORE_SHA: preBigSha }), "docs_only=false");
     });
+  });
+});
+
+describe("git-identity and agy-pre-tool-hook", () => {
+  const baseNonAgentEnv = {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+  };
+
+  it("enforces agent git author and committer identity only inside agent sessions", () => {
+    withSimpleRepo("tuke-git-id-", (repo) => {
+      execFileSync("git", ["config", "user.name", "Personal User"], {
+        cwd: repo,
+      });
+      execFileSync("git", ["config", "user.email", "personal@example.com"], {
+        cwd: repo,
+      });
+
+      const human = checkAgentGitIdentity(repo, { env: baseNonAgentEnv });
+      assert.equal(human.ok, true);
+      assert.equal(human.skipped, true);
+
+      const agentTriggers = [
+        { ANTIGRAVITY_AGENT: "1" },
+        { TUKE_AGENT_SESSION: "1" },
+        { OPENCODE_SESSION_ID: "ses_123" },
+        { ANTIGRAVITY_CONVERSATION_ID: "conv_123" },
+      ];
+      for (const trigger of agentTriggers) {
+        const mismatch = checkAgentGitIdentity(repo, {
+          env: { ...baseNonAgentEnv, ...trigger },
+          homeDir: "/home/agent",
+        });
+        assert.equal(mismatch.ok, false);
+        assert.equal(mismatch.skipped, false);
+        assert.match(
+          mismatch.reason,
+          /beardedtim-agent <coding-agent@mck-p\.com>/u,
+        );
+        assert.match(mismatch.reason, /GIT_AUTHOR_NAME='beardedtim-agent'/u);
+      }
+
+      // Partial mismatch (author right, committer wrong) still fails
+      const committerMismatch = checkAgentGitIdentity(repo, {
+        env: {
+          ...baseNonAgentEnv,
+          ANTIGRAVITY_AGENT: "1",
+          GIT_AUTHOR_NAME: AGENT_GIT_NAME,
+          GIT_AUTHOR_EMAIL: AGENT_GIT_EMAIL,
+        },
+      });
+      assert.equal(committerMismatch.ok, false);
+      assert.match(committerMismatch.reason, /GIT_COMMITTER_IDENT=/u);
+
+      // Spoofed email suffix fails exact boundary check
+      const spoofed = checkAgentGitIdentity(repo, {
+        env: {
+          ...baseNonAgentEnv,
+          ANTIGRAVITY_AGENT: "1",
+          GIT_AUTHOR_NAME: AGENT_GIT_NAME,
+          GIT_AUTHOR_EMAIL: `${AGENT_GIT_EMAIL}.evil`,
+          GIT_COMMITTER_NAME: AGENT_GIT_NAME,
+          GIT_COMMITTER_EMAIL: `${AGENT_GIT_EMAIL}.evil`,
+        },
+      });
+      assert.equal(spoofed.ok, false);
+
+      // Matching agent identity passes
+      const matching = checkAgentGitIdentity(repo, {
+        env: {
+          ...baseNonAgentEnv,
+          ANTIGRAVITY_AGENT: "1",
+          GIT_AUTHOR_NAME: AGENT_GIT_NAME,
+          GIT_AUTHOR_EMAIL: AGENT_GIT_EMAIL,
+          GIT_COMMITTER_NAME: AGENT_GIT_NAME,
+          GIT_COMMITTER_EMAIL: AGENT_GIT_EMAIL,
+        },
+      });
+      assert.equal(matching.ok, true);
+      assert.equal(matching.skipped, false);
+      assert.ok(matching.authorIdent.startsWith(`${AGENT_GIT_IDENT} `));
+      assert.ok(matching.committerIdent.startsWith(`${AGENT_GIT_IDENT} `));
+    });
+  });
+
+  it("rewrites only git run_command payloads via PreToolUse overwrite and stays idempotent", () => {
+    const nonGitCommands = [
+      "pnpm test",
+      "ls -la .gitignore .githooks",
+      "echo digital github legit",
+    ];
+    for (const cmd of nonGitCommands) {
+      assert.equal(hasGitInvocation(cmd), false);
+      assert.deepEqual(
+        handlePreToolUse(
+          { toolCall: { name: "run_command", args: { CommandLine: cmd } } },
+          { homeDir: "/home/tester" },
+        ),
+        { decision: "allow" },
+      );
+    }
+
+    assert.deepEqual(
+      handlePreToolUse({
+        toolCall: { name: "read_file", args: { Path: "/tmp/a.txt" } },
+      }),
+      { decision: "allow" },
+    );
+
+    const gitCommands = [
+      "git status",
+      "cd sub && git commit -m 'msg'",
+      "/usr/bin/git push origin main",
+      "git commit -m \"$(cat <<'EOF'\nhello\nEOF\n)\"",
+    ];
+    const expectedPrefix = formatAgentGitExportPrefix("/home/test's dir");
+    assert.ok(
+      expectedPrefix.includes(
+        "GIT_SSH_COMMAND='ssh -i /home/test'\\''s dir/.ssh/id_ed25519_machine -o IdentitiesOnly=yes'",
+      ),
+    );
+
+    for (const cmd of gitCommands) {
+      const res = handlePreToolUse(
+        { toolCall: { name: "run_command", args: { CommandLine: cmd } } },
+        { homeDir: "/home/test's dir" },
+      );
+      assert.equal(res.decision, "allow");
+      assert.equal(res.overwrite?.CommandLine, `${expectedPrefix}\n${cmd}`);
+
+      // Running the hook again on an already-prefixed command is a no-op
+      const second = injectAgentGitEnv(
+        res.overwrite.CommandLine,
+        "/home/test's dir",
+      );
+      assert.equal(second.rewritten, false);
+    }
+  });
+
+  it("executes .agents/hooks.json command end-to-end and wires pre-commit/pre-push before is-exempt", () => {
+    const hooksConfig = JSON.parse(readFileSync(".agents/hooks.json", "utf8"));
+    const hookCmd = hooksConfig["git-identity"].PreToolUse[0].hooks[0].command;
+    assert.equal(hookCmd, "node ../scripts/agy-pre-tool-hook.mjs");
+
+    const stdout = execFileSync("sh", ["-c", hookCmd], {
+      cwd: ".agents",
+      input: JSON.stringify({
+        hookEventName: "PreToolUse",
+        toolCall: {
+          id: "call_1",
+          name: "run_command",
+          args: { CommandLine: "git push -u origin main" },
+        },
+      }),
+      encoding: "utf8",
+    });
+    const parsed = JSON.parse(stdout);
+    assert.equal(parsed.decision, "allow");
+    assert.match(
+      parsed.overwrite.CommandLine,
+      /^export GIT_AUTHOR_NAME='beardedtim-agent'.*GIT_SSH_COMMAND='ssh -i .*id_ed25519_machine -o IdentitiesOnly=yes'\ngit push -u origin main$/u,
+    );
+
+    // Malformed stdin fails open with {"decision":"allow"}
+    const fallbackOut = execFileSync("sh", ["-c", hookCmd], {
+      cwd: ".agents",
+      input: "{not-json",
+      encoding: "utf8",
+    });
+    assert.deepEqual(JSON.parse(fallbackOut), { decision: "allow" });
+
+    // Both git hooks invoke git-identity check before is-exempt
+    for (const hookName of ["pre-commit", "pre-push"]) {
+      const hookSrc = readFileSync(`.githooks/${hookName}`, "utf8");
+      const idIdx = hookSrc.indexOf(
+        `node scripts/git-identity.mjs check --hook=${hookName}`,
+      );
+      const exemptIdx = hookSrc.indexOf("scripts/verify-receipt.mjs is-exempt");
+      assert.ok(idIdx >= 0, `${hookName} missing git-identity check`);
+      assert.ok(
+        idIdx < exemptIdx,
+        `${hookName} must enforce git-identity before docs-only exemption`,
+      );
+    }
   });
 });

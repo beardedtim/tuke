@@ -17,9 +17,9 @@ Design principle (from `writing-for-agents` + `/retro`): keep `AGENTS.md` tiny (
 
 ### Changes to Make
 
-- [ ] **`.githooks/pre-commit` & `.githooks/pre-push`:** When running in an agent session (`TUKE_AGENT_SESSION=1`, `ANTIGRAVITY_AGENT=1`, `OPENCODE_SESSION_ID`, or `ANTIGRAVITY_CONVERSATION_ID`), verify `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT` use `beardedtim-agent <coding-agent@mck-p.com>` (failing fast with exact remediation if mismatched).
-- [ ] **`.agents/hooks.json` (`PreToolUse` on `run_command`):** Add an Antigravity hook script (e.g. `scripts/agy-pre-tool-hook.mjs`) that mirrors `.opencode/plugins/git-identity/index.ts` by injecting `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, and `GIT_SSH_COMMAND` via `PreToolUse` `overwrite` when `CommandLine` runs `git` commands (or exports them consistently).
-- [ ] **Unit tests (`scripts/verification-scripts.test.mjs`):** Test the agent git-identity check and `PreToolUse` payload rewrite.
+- [x] **`.githooks/pre-commit` & `.githooks/pre-push`:** When running in an agent session (`TUKE_AGENT_SESSION=1`, `ANTIGRAVITY_AGENT=1`, `OPENCODE_SESSION_ID`, or `ANTIGRAVITY_CONVERSATION_ID`), verify `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT` use `beardedtim-agent <coding-agent@mck-p.com>` (failing fast with exact remediation if mismatched).
+- [x] **`.agents/hooks.json` (`PreToolUse` on `run_command`):** Add an Antigravity hook script (e.g. `scripts/agy-pre-tool-hook.mjs`) that mirrors `.opencode/plugins/git-identity/index.ts` by injecting `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, and `GIT_SSH_COMMAND` via `PreToolUse` `overwrite` when `CommandLine` runs `git` commands (or exports them consistently).
+- [x] **Unit tests (`scripts/verification-scripts.test.mjs`):** Test the agent git-identity check and `PreToolUse` payload rewrite.
 
 ---
 
