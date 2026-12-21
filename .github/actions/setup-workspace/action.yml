@@ -1,0 +1,28 @@
+name: Setup workspace
+description: Install pinned pnpm, Node.js 24, frozen workspace dependencies, and optional Playwright Chromium.
+
+inputs:
+  install-playwright:
+    description: Install Playwright Chromium and system dependencies.
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Setup pnpm
+      uses: pnpm/action-setup@v6
+
+    - name: Setup Node.js 24
+      uses: actions/setup-node@v4
+      with:
+        node-version: "24"
+        cache: "pnpm"
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Install Playwright Chromium
+      if: inputs.install-playwright == 'true'
+      shell: bash
+      run: pnpm --filter @tuke/app-web exec playwright install --with-deps chromium

@@ -1,12 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
-import { join } from "node:path";
-import process from "node:process";
 import {
-  collectChangedTestableFiles,
-  runIfCliMain,
-} from "./git-diff-lines.mjs";
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { availableParallelism } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import process from "node:process";
+import { pathToFileURL } from "node:url";
+import { collectChangedTestableFiles } from "./git-diff-lines.mjs";
 import {
   persistProofArtifactCopy,
   prepareProofRunDirs,
@@ -18,6 +23,295 @@ const DEFAULT_MIN_MUTATION_PCT = 80;
 const DETECTED_STATUSES = new Set(["Killed"]);
 const UNDETECTED_STATUSES = new Set(["Survived", "NoCoverage", "Timeout"]);
 const ERROR_STATUSES = new Set(["CompileError", "RuntimeError"]);
+const VITEST_CONFIG_CANDIDATES = [
+  "vitest.config.ts",
+  "vitest.config.mts",
+  "vitest.config.mjs",
+  "vitest.config.js",
+];
+
+function normalizeRepoPath(rawPath) {
+  return String(rawPath ?? "")
+    .trim()
+    .replaceAll("\\", "/")
+    .replace(/^\.\//u, "")
+    .replace(/\/+$/u, "");
+}
+
+function parseShardSpec(raw) {
+  const match = /^([1-9][0-9]*)\/([1-9][0-9]*)$/u.exec(
+    String(raw ?? "").trim(),
+  );
+  if (!match) {
+    throw new Error(
+      `Invalid --shard value "${raw}". Expected "<index>/<total>" with 1 <= index <= total.`,
+    );
+  }
+  const index = Number(match[1]);
+  const total = Number(match[2]);
+  if (!Number.isInteger(index) || !Number.isInteger(total) || index > total) {
+    throw new Error(
+      `Invalid --shard value "${raw}". Expected 1 <= index <= total.`,
+    );
+  }
+  return { index, total };
+}
+
+export function parseMutationCliArgs(argv, env = process.env) {
+  const args = argv[0] === "--" ? argv.slice(1) : [...argv];
+  let baseRef;
+  const files = [];
+  let shard;
+  let reportOutDir;
+  let mergeReportsDir;
+  let incremental = env.TUKE_STRYKER_NO_INCREMENTAL !== "1";
+
+  const pushFiles = (raw) => {
+    for (const part of String(raw ?? "").split(",")) {
+      const normalized = normalizeRepoPath(part);
+      if (normalized) files.push(normalized);
+    }
+  };
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--") {
+      for (let j = i + 1; j < args.length; j++) pushFiles(args[j]);
+      break;
+    }
+    if (arg === "--base" && args[i + 1]) {
+      baseRef = args[++i].trim() || undefined;
+    } else if (arg.startsWith("--base=")) {
+      baseRef = arg.slice("--base=".length).trim() || undefined;
+    } else if (arg === "--files" && args[i + 1]) {
+      pushFiles(args[++i]);
+    } else if (arg.startsWith("--files=")) {
+      pushFiles(arg.slice("--files=".length));
+    } else if (arg === "--shard" && args[i + 1]) {
+      shard = parseShardSpec(args[++i]);
+    } else if (arg.startsWith("--shard=")) {
+      shard = parseShardSpec(arg.slice("--shard=".length));
+    } else if (arg === "--report-out" && args[i + 1]) {
+      reportOutDir = args[++i].trim() || undefined;
+    } else if (arg.startsWith("--report-out=")) {
+      reportOutDir = arg.slice("--report-out=".length).trim() || undefined;
+    } else if (arg === "--merge-reports" && args[i + 1]) {
+      mergeReportsDir = args[++i].trim() || undefined;
+    } else if (arg.startsWith("--merge-reports=")) {
+      mergeReportsDir =
+        arg.slice("--merge-reports=".length).trim() || undefined;
+    } else if (arg === "--incremental") {
+      incremental = true;
+    } else if (arg === "--no-incremental") {
+      incremental = false;
+    } else if (arg.startsWith("-")) {
+      throw new Error(`Unknown option "${arg}".`);
+    } else {
+      pushFiles(arg);
+    }
+  }
+
+  return {
+    ...(baseRef ? { baseRef } : {}),
+    ...(files.length > 0 ? { files } : {}),
+    ...(shard ? { shard } : {}),
+    ...(reportOutDir ? { reportOutDir } : {}),
+    ...(mergeReportsDir ? { mergeReportsDir } : {}),
+    incremental,
+  };
+}
+
+export function resolveStrykerConcurrency(
+  env = process.env,
+  cpus = availableParallelism(),
+) {
+  const overrideRaw = env.TUKE_STRYKER_CONCURRENCY;
+  if (typeof overrideRaw === "string" && /^[1-9][0-9]*$/u.test(overrideRaw)) {
+    return Number(overrideRaw);
+  }
+  if (env.CI === "true") {
+    return Math.max(2, cpus);
+  }
+  return Math.min(12, Math.max(2, cpus - 2));
+}
+
+export function detectNodeVitestPool(rootDir, pkgDir) {
+  for (const name of VITEST_CONFIG_CANDIDATES) {
+    const configPath = join(rootDir, pkgDir, name);
+    if (!existsSync(configPath)) continue;
+    const text = readFileSync(configPath, "utf8");
+    return /\bbrowser\s*:/u.test(text) ? undefined : "vmThreads";
+  }
+  return undefined;
+}
+
+export function filterByPackageFiles(byPackage, requestedFiles) {
+  const normalized = requestedFiles.map(normalizeRepoPath).filter(Boolean);
+  if (normalized.length === 0) return byPackage;
+  const filtered = new Map();
+  for (const [pkgDir, group] of byPackage) {
+    const files = new Map();
+    for (const [relPath, fileInfo] of group.files) {
+      const cleanRel = normalizeRepoPath(relPath);
+      const matched = normalized.some(
+        (req) => cleanRel === req || cleanRel.startsWith(`${req}/`),
+      );
+      if (matched) files.set(relPath, fileInfo);
+    }
+    if (files.size > 0) {
+      filtered.set(pkgDir, { pkg: group.pkg, files });
+    }
+  }
+  return filtered;
+}
+
+export function partitionByPackageShard(byPackage, shardIndex, shardTotal) {
+  const items = [];
+  for (const [pkgDir, group] of byPackage) {
+    for (const [relPath, fileInfo] of group.files) {
+      items.push({
+        pkgDir,
+        pkg: group.pkg,
+        relPath,
+        fileInfo,
+        weight: fileInfo.lines.size,
+      });
+    }
+  }
+  items.sort(
+    (a, b) => b.weight - a.weight || a.relPath.localeCompare(b.relPath),
+  );
+
+  const buckets = Array.from({ length: shardTotal }, () => ({
+    weight: 0,
+    items: [],
+  }));
+  for (const item of items) {
+    let best = 0;
+    for (let i = 1; i < buckets.length; i++) {
+      if (buckets[i].weight < buckets[best].weight) best = i;
+    }
+    buckets[best].weight += item.weight;
+    buckets[best].items.push(item);
+  }
+
+  const chosen = buckets[shardIndex - 1]?.items ?? [];
+  const sharded = new Map();
+  for (const item of chosen) {
+    let group = sharded.get(item.pkgDir);
+    if (!group) {
+      group = { pkg: item.pkg, files: new Map() };
+      sharded.set(item.pkgDir, group);
+    }
+    group.files.set(item.relPath, item.fileInfo);
+  }
+  return sharded;
+}
+
+function collectMutationReportFiles(dirPath) {
+  if (!existsSync(dirPath)) return [];
+  const found = [];
+  for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
+    const full = join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      found.push(...collectMutationReportFiles(full));
+    } else if (entry.isFile() && entry.name.endsWith(".mutation.json")) {
+      found.push(full);
+    }
+  }
+  return found.sort();
+}
+
+function finalizeMutationOutcome({
+  detected,
+  undetected,
+  survivors,
+  errors,
+  minScorePct,
+  enforceThreshold,
+  summaryPrefix,
+  failLabel,
+}) {
+  const total = detected + undetected;
+  const scorePct = total === 0 ? 100 : (detected / total) * 100;
+  const ok = enforceThreshold
+    ? errors.length === 0 && (total === 0 || scorePct >= minScorePct)
+    : errors.length === 0;
+  const thresholdNote = enforceThreshold
+    ? `min ${minScorePct}%, ${errors.length} error(s)`
+    : `${errors.length} error(s); threshold enforced at --merge-reports`;
+
+  process.stdout.write(
+    `\n${summaryPrefix}: ${detected}/${total} mutants killed (${scorePct.toFixed(1)}%, ${thresholdNote}).\n`,
+  );
+  if (!ok) {
+    for (const survivor of survivors) {
+      process.stderr.write(`  ✗ ${survivor}\n`);
+    }
+    for (const error of errors) {
+      process.stderr.write(`  ✗ ${error}\n`);
+    }
+    process.stderr.write(
+      `\n${failLabel}. Fix mutant errors and strengthen your test assertions so surviving/timed-out mutants fail.\n`,
+    );
+  }
+  return { ok, total, scorePct };
+}
+
+function createMutationTotals() {
+  return {
+    detected: 0,
+    undetected: 0,
+    survivors: [],
+    errors: [],
+    mutants: [],
+  };
+}
+
+function recordPkgEval(totals, report, pkgDir, minScorePct) {
+  const pkgEval = evaluateMutationReport(report, pkgDir, minScorePct);
+  totals.detected += pkgEval.detected;
+  totals.undetected += pkgEval.undetected;
+  totals.survivors.push(...pkgEval.survivors);
+  totals.errors.push(...pkgEval.errors);
+  totals.mutants.push(...pkgEval.mutants);
+}
+
+export function mergeMutationReports(
+  rootDir,
+  reportsDir,
+  minScorePct = DEFAULT_MIN_MUTATION_PCT,
+) {
+  const absDir = resolve(rootDir, reportsDir);
+  const files = collectMutationReportFiles(absDir);
+  const totals = createMutationTotals();
+
+  for (const file of files) {
+    const payload = JSON.parse(readFileSync(file, "utf8"));
+    const pkgDir = payload.pkgDir;
+    const report = payload.report;
+    if (typeof pkgDir !== "string" || !report) {
+      throw new Error(`Invalid shard mutation report file: ${file}`);
+    }
+    recordPkgEval(totals, report, pkgDir, minScorePct);
+  }
+
+  const { ok, total, scorePct } = finalizeMutationOutcome({
+    ...totals,
+    minScorePct,
+    enforceThreshold: true,
+    summaryPrefix: `Merged mutation summary (${files.length} report(s))`,
+    failLabel: "Merged mutation check failed",
+  });
+
+  return {
+    ok,
+    reportCount: files.length,
+    ...totals,
+    total,
+    scorePct,
+  };
+}
 
 function sliceSourceRange(source, location) {
   if (typeof source !== "string" || !location?.start || !location?.end) {
@@ -132,15 +426,38 @@ export function persistMutationArtifact(reportFile, artifactsDir, pkgDir) {
 
 export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
   const minScorePct = options.minScorePct ?? DEFAULT_MIN_MUTATION_PCT;
-  const { byPackage, resolvedBase } = collectChangedTestableFiles(
+  const shard = options.shard;
+  const requestedFiles = options.files ?? [];
+  const reportOutDir = options.reportOutDir;
+  const incremental =
+    options.incremental ?? process.env.TUKE_STRYKER_NO_INCREMENTAL !== "1";
+  const isScopedRun = requestedFiles.length > 0 || Boolean(shard);
+
+  let { byPackage, resolvedBase } = collectChangedTestableFiles(
     rootDir,
     options,
   );
   const baseLabel = resolvedBase ?? "none";
 
+  if (requestedFiles.length > 0) {
+    byPackage = filterByPackageFiles(byPackage, requestedFiles);
+  }
+  if (shard) {
+    byPackage = partitionByPackageShard(byPackage, shard.index, shard.total);
+  }
+
+  if (reportOutDir) {
+    mkdirSync(resolve(rootDir, reportOutDir), { recursive: true });
+  }
+
   if (byPackage.size === 0) {
+    const scopeNote = shard
+      ? ` (shard ${shard.index}/${shard.total})`
+      : requestedFiles.length > 0
+        ? ` (files: ${requestedFiles.join(", ")})`
+        : "";
     process.stdout.write(
-      `Diff mutations (base: ${baseLabel}): no changed testable source lines found — skipping.\n`,
+      `Diff mutations (base: ${baseLabel})${scopeNote}: no changed testable source lines found — skipping.\n`,
     );
     return {
       ok: true,
@@ -157,11 +474,8 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
     () => computeWorkingTreeHash(rootDir).treeHash,
     "tuke-stryker-",
   );
-  let totalDetected = 0;
-  let totalUndetected = 0;
-  const allSurvivors = [];
-  const allErrors = [];
-  const allMutants = [];
+  const concurrency = resolveStrykerConcurrency();
+  const totals = createMutationTotals();
   const reportPaths = [];
 
   try {
@@ -177,34 +491,44 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
       const slug = sanitizeProofSlug(pkgDir);
       const reportFile = join(tempRoot, `${slug}-mutation.json`);
       const configFile = join(tempRoot, `${slug}-stryker.config.json`);
+      const vitestPool = detectNodeVitestPool(rootDir, pkgDir);
+      const strykerConfig = {
+        testRunner: "vitest",
+        plugins: ["@stryker-mutator/vitest-runner"],
+        mutate: mutateSpecs,
+        reporters: ["json", "clear-text"],
+        jsonReporter: { fileName: reportFile },
+        concurrency,
+        timeoutMS: 5000,
+        timeoutFactor: 2,
+        cleanTempDir: "always",
+        allowEmpty: true,
+        ...(vitestPool ? { vitest: { pool: vitestPool } } : {}),
+      };
 
-      writeFileSync(
-        configFile,
-        JSON.stringify(
-          {
-            testRunner: "vitest",
-            plugins: ["@stryker-mutator/vitest-runner"],
-            mutate: mutateSpecs,
-            reporters: ["json", "clear-text"],
-            jsonReporter: { fileName: reportFile },
-            concurrency: Math.min(8, Math.max(2, availableParallelism() - 2)),
-            timeoutMS: 5000,
-            timeoutFactor: 2,
-            cleanTempDir: "always",
-            allowEmpty: true,
-          },
-          null,
-          2,
-        ),
-        "utf8",
-      );
+      if (incremental) {
+        const incName = shard
+          ? `${slug}-shard-${shard.index}-of-${shard.total}.json`
+          : `${slug}.json`;
+        const incFile = join(rootDir, ".cache", "stryker-incremental", incName);
+        mkdirSync(dirname(incFile), { recursive: true });
+        strykerConfig.incremental = true;
+        strykerConfig.incrementalFile = incFile;
+      }
 
+      writeFileSync(configFile, JSON.stringify(strykerConfig, null, 2), "utf8");
+
+      const poolLabel = vitestPool ? `, pool=${vitestPool}` : "";
+      const incLabel = incremental ? ", incremental" : "";
+      const shardLabel = shard ? ` [shard ${shard.index}/${shard.total}]` : "";
       process.stdout.write(
-        `\n> Running Stryker diff mutations in ${pkgDir} (${mutateSpecs.join(", ")})...\n`,
+        `\n> Running Stryker diff mutations${shardLabel} in ${pkgDir} (concurrency=${concurrency}${poolLabel}${incLabel}; ${mutateSpecs.join(", ")})...\n`,
       );
 
       const strykerTmpDir = join(rootDir, pkgDir, ".stryker-tmp");
-      rmSync(strykerTmpDir, { recursive: true, force: true });
+      if (!isScopedRun) {
+        rmSync(strykerTmpDir, { recursive: true, force: true });
+      }
       let res;
       try {
         res = spawnSync(
@@ -216,16 +540,20 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
           },
         );
       } finally {
-        rmSync(strykerTmpDir, { recursive: true, force: true });
+        if (!isScopedRun) {
+          rmSync(strykerTmpDir, { recursive: true, force: true });
+        }
       }
 
-      const savedArtifact = persistMutationArtifact(
-        reportFile,
-        artifactsDir,
-        pkgDir,
-      );
-      if (savedArtifact) {
-        reportPaths.push(savedArtifact.relPath);
+      if (!shard) {
+        const savedArtifact = persistMutationArtifact(
+          reportFile,
+          artifactsDir,
+          pkgDir,
+        );
+        if (savedArtifact) {
+          reportPaths.push(savedArtifact.relPath);
+        }
       }
 
       if (res.status !== 0) {
@@ -234,63 +562,71 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
           skipped: false,
           resolvedBase,
           reportPaths,
-          mutants: allMutants,
+          mutants: totals.mutants,
         };
       }
 
       if (existsSync(reportFile)) {
         const report = JSON.parse(readFileSync(reportFile, "utf8"));
-        const pkgEval = evaluateMutationReport(report, pkgDir, minScorePct);
-        totalDetected += pkgEval.detected;
-        totalUndetected += pkgEval.undetected;
-        allSurvivors.push(...pkgEval.survivors);
-        allErrors.push(...pkgEval.errors);
-        allMutants.push(...pkgEval.mutants);
+        if (reportOutDir) {
+          const outFile = join(
+            resolve(rootDir, reportOutDir),
+            `${slug}.mutation.json`,
+          );
+          mkdirSync(dirname(outFile), { recursive: true });
+          writeFileSync(outFile, JSON.stringify({ pkgDir, report }), "utf8");
+        }
+        recordPkgEval(totals, report, pkgDir, minScorePct);
       }
     }
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
 
-  const grandTotal = totalDetected + totalUndetected;
-  const overallScore =
-    grandTotal === 0 ? 100 : (totalDetected / grandTotal) * 100;
-  const ok =
-    allErrors.length === 0 && (grandTotal === 0 || overallScore >= minScorePct);
-
-  process.stdout.write(
-    `\nDiff mutation summary (base: ${baseLabel}): ${totalDetected}/${grandTotal} mutants killed (${overallScore.toFixed(1)}%, min ${minScorePct}%, ${allErrors.length} error(s)).\n`,
-  );
+  const summaryPrefix = shard
+    ? `Diff mutation summary [shard ${shard.index}/${shard.total}] (base: ${baseLabel})`
+    : `Diff mutation summary (base: ${baseLabel})`;
+  const {
+    ok,
+    total: grandTotal,
+    scorePct: overallScore,
+  } = finalizeMutationOutcome({
+    ...totals,
+    minScorePct,
+    enforceThreshold: !shard,
+    summaryPrefix,
+    failLabel: "Diff mutation check failed",
+  });
   if (reportPaths.length > 0) {
     process.stdout.write(
       `Saved raw Stryker mutation report(s): ${reportPaths.join(", ")}\n`,
     );
   }
 
-  if (!ok) {
-    for (const survivor of allSurvivors) {
-      process.stderr.write(`  ✗ ${survivor}\n`);
-    }
-    for (const error of allErrors) {
-      process.stderr.write(`  ✗ ${error}\n`);
-    }
-    process.stderr.write(
-      "\nDiff mutation check failed. Fix mutant errors and strengthen your test assertions so surviving/timed-out mutants fail.\n",
-    );
-  }
-
   return {
     ok,
     skipped: false,
-    detected: totalDetected,
+    detected: totals.detected,
     total: grandTotal,
     scorePct: overallScore,
-    survivors: allSurvivors,
-    errors: allErrors,
-    mutants: allMutants,
+    survivors: totals.survivors,
+    errors: totals.errors,
+    mutants: totals.mutants,
     reportPaths,
     resolvedBase,
   };
 }
 
-runIfCliMain(import.meta.url, runDiffMutationCheck);
+const isMain =
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+
+if (isMain) {
+  const cli = parseMutationCliArgs(process.argv.slice(2));
+  const result = cli.mergeReportsDir
+    ? mergeMutationReports(process.cwd(), cli.mergeReportsDir)
+    : runDiffMutationCheck(process.cwd(), cli);
+  if (!result.ok) {
+    process.exit(1);
+  }
+}
