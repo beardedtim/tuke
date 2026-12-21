@@ -7,3 +7,11 @@ export class PromptLoadError extends Schema.TaggedError<PromptLoadError>()(
     filePath: Schema.optional(Schema.String),
   },
 ) {}
+
+export class PromptComposeError extends Schema.TaggedError<PromptComposeError>()(
+  "PromptComposeError",
+  {
+    message: Schema.String,
+    promptId: Schema.optional(Schema.String),
+  },
+) {}
