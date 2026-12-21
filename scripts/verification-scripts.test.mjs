@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { handlePostToolUse } from "./agy-post-tool-hook.mjs";
 import {
   handlePreToolUse,
   VERIFIER_WRITE_DENY_REASON,
@@ -1970,5 +1971,84 @@ describe("git-identity and agy-pre-tool-hook", () => {
         `${hookName} must enforce git-identity before docs-only exemption`,
       );
     }
+  });
+
+  it("wires PostToolUse inner-loop checks and mirrors chakra-ui MCP in .agents/mcp_config.json", () => {
+    const hooksConfig = JSON.parse(readFileSync(".agents/hooks.json", "utf8"));
+    const postGroup =
+      hooksConfig["verify-gate-and-git-identity"].PostToolUse[0];
+    assert.equal(postGroup.matcher, "edit_file|write_file");
+    assert.equal(
+      postGroup.hooks[0].command,
+      "node ../scripts/agy-post-tool-hook.mjs",
+    );
+
+    const mcpConfig = JSON.parse(
+      readFileSync(".agents/mcp_config.json", "utf8"),
+    );
+    assert.deepEqual(mcpConfig.mcpServers["chakra-ui"], {
+      command: "pnpm",
+      args: ["dlx", "@chakra-ui/react-mcp"],
+    });
+
+    // PostToolUse skips errored edits, non-edit tools, and ignored paths
+    assert.deepEqual(
+      handlePostToolUse({
+        error: "edit failed",
+        toolCall: {
+          name: "edit_file",
+          args: { Path: "scripts/git-identity.mjs" },
+        },
+      }),
+      {},
+    );
+    assert.deepEqual(
+      handlePostToolUse({
+        toolCall: {
+          name: "read_file",
+          args: { Path: "scripts/git-identity.mjs" },
+        },
+      }),
+      {},
+    );
+    assert.deepEqual(
+      handlePostToolUse({
+        cwd: process.cwd(),
+        toolCall: {
+          name: "write_file",
+          args: { Path: ".docs/HARNESS_UPDATES.md" },
+        },
+      }),
+      {},
+    );
+
+    // Passing check leaves result untouched; failing check surfaces diagnostics via overwriteResult
+    assert.deepEqual(
+      handlePostToolUse(
+        {
+          cwd: process.cwd(),
+          toolCall: {
+            name: "edit_file",
+            args: { Path: "scripts/git-identity.mjs" },
+          },
+        },
+        { runChecks: () => [] },
+      ),
+      {},
+    );
+    const failed = handlePostToolUse(
+      {
+        cwd: process.cwd(),
+        toolCall: {
+          name: "edit_file",
+          args: { Path: "scripts/git-identity.mjs" },
+        },
+      },
+      { runChecks: () => ["[biome] formatting error"] },
+    );
+    assert.match(
+      failed.overwriteResult,
+      /Edit applied to scripts\/git-identity\.mjs.*\[biome\] formatting error/su,
+    );
   });
 });

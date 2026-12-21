@@ -95,5 +95,5 @@ Design principle (from `writing-for-agents` + `/retro`): keep `AGENTS.md` tiny (
 
 ### Changes to Make
 
-- [ ] **`.agents/hooks.json` (`PostToolUse` on `edit_file` / `write_file`) or `.docs/VERIFICATION.md` inner-loop guidance:** Run fast file-scoped checks (`pnpm check:files -- <path>`) or surface lint/arch/type issues early without blocking multi-file refactors.
-- [ ] **`.agents/mcp_config.json`:** Mirror the `@chakra-ui/react-mcp` local MCP server from `opencode.json` so Antigravity sessions have identical live Chakra UI v3 component/token docs.
+- [x] **`.agents/hooks.json` (`PostToolUse` on `edit_file` / `write_file`) or `.docs/VERIFICATION.md` inner-loop guidance:** Run fast file-scoped checks (`pnpm check:files -- <path>`) or surface lint/arch/type issues early without blocking multi-file refactors.
+- [x] **`.agents/mcp_config.json`:** Mirror the `@chakra-ui/react-mcp` local MCP server from `opencode.json` so Antigravity sessions have identical live Chakra UI v3 component/token docs.

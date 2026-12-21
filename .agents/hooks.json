@@ -11,6 +11,18 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ../scripts/agy-post-tool-hook.mjs",
+            "timeout": 15
+          }
+        ]
+      }
     ]
   }
 }

@@ -15,7 +15,7 @@ const FILE_WRITE_TOOLS = new Set(["edit_file", "write_file"]);
 export const VERIFIER_WRITE_DENY_REASON =
   "Verifier sessions are read-only and may not edit or write repository files.";
 
-function resolveHookRootDir(payload, options) {
+export function resolveHookRootDir(payload, options = {}) {
   if (typeof options.rootDir === "string" && options.rootDir.length > 0) {
     return options.rootDir;
   }
@@ -27,6 +27,22 @@ function resolveHookRootDir(payload, options) {
     return firstWorkspace;
   }
   return resolve(process.cwd(), "..");
+}
+
+export function runHookCli(handler, fallbackResult) {
+  let payload = null;
+  try {
+    const raw = readFileSync(0, "utf8").trim();
+    if (raw.length > 0) {
+      payload = JSON.parse(raw);
+    }
+  } catch {
+    process.stdout.write(`${JSON.stringify(fallbackResult)}\n`);
+    process.exit(0);
+  }
+
+  const result = handler(payload);
+  process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 
 function resolveConversationId(payload) {
@@ -140,17 +156,5 @@ const isMainModule =
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 
 if (isMainModule) {
-  let payload = null;
-  try {
-    const raw = readFileSync(0, "utf8").trim();
-    if (raw.length > 0) {
-      payload = JSON.parse(raw);
-    }
-  } catch {
-    process.stdout.write(`${JSON.stringify({ decision: "allow" })}\n`);
-    process.exit(0);
-  }
-
-  const result = handlePreToolUse(payload);
-  process.stdout.write(`${JSON.stringify(result)}\n`);
+  runHookCli(handlePreToolUse, { decision: "allow" });
 }
