@@ -441,12 +441,25 @@ These tools keep the rules honest from day one:
   statement (≥90%) and branch (≥80%) coverage plus Stryker mutation testing (≥80% killed) on changed
   lines in `git diff`.
 - **Commit & push verification gates (`.githooks/`, `.opencode/plugins/verify-gate`,
-  `scripts/verify-receipt.mjs`):** `task verify` stamps a content-hashed receipt in
-  `.cache/verify-receipt.json` covering all non-doc/non-ticket files. Git hooks
-  (`core.hooksPath = .githooks`) and the OpenCode `verify-gate` plugin block `--no-verify`
-  bypasses and require a matching verification receipt for agent commits and pushes, while
-  changes touching **only** `.docs/**` and/or `.tickets/**` fast-path with Biome lint/format
-  checks only.
+  `scripts/verify-gate-guard.mjs`, `scripts/run-verify.mjs`, `scripts/verify-receipt.mjs`):**
+  `task verify` runs `scripts/run-verify.mjs`, which executes all mechanical gates in order, verifies
+  the working tree did not drift during the run, and stamps a `schemaVersion: 2` content-hashed
+  receipt in `.cache/verify-receipt.json` covering all non-doc/non-ticket files (`treeHash` excludes
+  `HEAD`, so receipts and attestations remain valid across `git add` and `git commit`). Agent commits
+  and pushes also require a separate-session `verifier` `PASS` attestation recorded via
+  `pnpm verify:attest` (`verifier.sessionId !== committerSessionId`). Git hooks
+  (`core.hooksPath = .githooks`) and the hardened `verify-gate` plugin (forwarding
+  `event.sessionID`) block `--no-verify` / `-n` / `core.hooksPath` bypasses, nested shell wrappers,
+  forged session env vars, and direct receipt edits, while changes touching **only** `.docs/**`
+  and/or `.tickets/**` fast-path with Biome lint/format checks only.
+- **Clean-room GitHub Actions CI (`.github/workflows/verify.yml`):** mirrors the local toolchain
+  (Node `24`, `pnpm/action-setup@v6` reading `packageManager`, Go-Task v3, `fetch-depth: 0`
+  checkouts, and pinned `compose.services.yaml` containers) on every pull request and push to
+  `main`. Changes touching **only** `.docs/**` or `.tickets/**` fast-path through `pnpm check:lint`;
+  all other changes run full `task verify` with `CI=true` and PR `TUKE_DIFF_BASE=origin/<base_ref>`
+  branch-diff enforcement, confirm the stamped receipt v2 via
+  `pnpm verify:receipt:check -- --mechanical-only`, dump Docker logs on failure, upload receipt and
+  Playwright artifacts, and tear down volumes cleanly.
 - **Independent adversarial review (`.agents/skills/tuke-verify/SKILL.md` symlinked at
   `.opencode/skills`, `.opencode/agents/verifier.md`, `.opencode/commands/verify.md`):** a
   read-only `verifier` subagent audits diffs in fresh context against `.docs/ARCHITECTURE.md`, user

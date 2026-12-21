@@ -1,6 +1,6 @@
 services:
   db:
-    image: paradedb/paradedb:latest
+    image: paradedb/paradedb:0.28.2
     environment:
       POSTGRES_USER: tuke
       POSTGRES_PASSWORD: tuke
@@ -28,7 +28,7 @@ services:
       retries: 10
 
   lgtm:
-    image: grafana/otel-lgtm:latest
+    image: grafana/otel-lgtm:0.42.0
     ports:
       - "3000:3000"
     expose:
@@ -36,9 +36,19 @@ services:
       - "4318"
     volumes:
       - lgtm_data:/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "/otel-lgtm/docker/healthcheck.sh && curl -fsS http://127.0.0.1:3000/api/health >/dev/null",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
 
   alloy:
-    image: grafana/alloy:latest
+    image: grafana/alloy:v1.22.0
     command:
       - run
       - --server.http.listen-addr=0.0.0.0:12345
@@ -52,8 +62,20 @@ services:
     volumes:
       - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro
       - alloy_data:/var/lib/alloy/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "exec 3<>/dev/tcp/127.0.0.1/12345 && printf 'GET /-/ready HTTP/1.0\\r\\nHost: 127.0.0.1\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     depends_on:
-      - lgtm
+      lgtm:
+        condition: service_healthy
 
 volumes:
   db_data:

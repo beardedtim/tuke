@@ -11,7 +11,7 @@ const NON_UNIT_TEST_SUBDIR = /\/(?:test|e2e)\//u;
 const PURE_BARREL_ENTRY =
   /^packages\/(?:components|widgets|features)\/index\.ts$/u;
 const BOOTSTRAP_ENTRY =
-  /^(?:services\/[^/]+\/src\/(?:main|db|observability)\.ts|apps\/[^/]+\/src\/(?:main\.tsx|faro\.ts))$/u;
+  /^(?:services\/[^/]+\/src\/main\.ts|apps\/[^/]+\/src\/main\.tsx)$/u;
 
 export function isEligibleTestableSource(relPath) {
   if (!SOURCE_EXT.test(relPath)) return false;
@@ -126,9 +126,75 @@ function gitRefExists(rootDir, ref) {
   }
 }
 
+function gitRevParse(rootDir, ref) {
+  try {
+    return execFileSync("git", ["rev-parse", "--verify", "--quiet", ref], {
+      cwd: rootDir,
+      encoding: "utf8",
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
+function gitMergeBase(rootDir, left, right) {
+  try {
+    return execFileSync("git", ["merge-base", left, right], {
+      cwd: rootDir,
+      encoding: "utf8",
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
+function diffWorkingTreeAgainst(rootDir, baseRef, recordFileEntry) {
+  const diff = execFileSync(
+    "git",
+    ["diff", "--unified=0", "--no-color", baseRef],
+    { cwd: rootDir, encoding: "utf8" },
+  );
+  for (const [relPath, entry] of parseUnifiedDiffChangedLines(diff)) {
+    recordFileEntry(relPath, entry);
+  }
+  return diff.trim().length > 0;
+}
+
+function addUntrackedFiles(rootDir, recordFileEntry) {
+  const untracked = execFileSync(
+    "git",
+    ["ls-files", "-z", "--others", "--exclude-standard"],
+    { cwd: rootDir, encoding: "utf8" },
+  )
+    .split("\0")
+    .filter(Boolean);
+
+  for (const relPath of untracked) {
+    if (!isEligibleTestableSource(relPath)) continue;
+    const abs = resolve(rootDir, relPath);
+    if (!existsSync(abs)) continue;
+    const lineCount = readFileSync(abs, "utf8").split(/\r?\n/u).length;
+    if (lineCount <= 0) continue;
+    const lines = new Set();
+    for (let ln = 1; ln <= lineCount; ln++) lines.add(ln);
+    recordFileEntry(relPath, {
+      lines,
+      ranges: [{ start: 1, end: lineCount }],
+    });
+  }
+
+  return untracked.length > 0;
+}
+
 export function collectChangedTestableFiles(rootDir, options = {}) {
-  const explicitBase = options.baseRef;
+  const rawExplicitBase =
+    options.baseRef !== undefined
+      ? options.baseRef
+      : process.env.TUKE_DIFF_BASE;
+  const explicitBase =
+    typeof rawExplicitBase === "string" ? rawExplicitBase.trim() : "";
   const changed = new Map();
+  let resolvedBase = null;
 
   const recordFileEntry = (relPath, entry) => {
     if (!isEligibleTestableSource(relPath)) return;
@@ -147,72 +213,54 @@ export function collectChangedTestableFiles(rootDir, options = {}) {
   };
 
   if (explicitBase) {
-    const diff = execFileSync(
-      "git",
-      ["diff", "--unified=0", "--no-color", explicitBase],
-      { cwd: rootDir, encoding: "utf8" },
-    );
-    for (const [relPath, entry] of parseUnifiedDiffChangedLines(diff)) {
-      recordFileEntry(relPath, entry);
-    }
+    const mergeBase = gitRefExists(rootDir, "HEAD")
+      ? gitMergeBase(rootDir, "HEAD", explicitBase)
+      : null;
+    resolvedBase = mergeBase ?? explicitBase;
+    diffWorkingTreeAgainst(rootDir, resolvedBase, recordFileEntry);
+    addUntrackedFiles(rootDir, recordFileEntry);
   } else {
-    // 1. Check uncommitted changes against HEAD + untracked files
-    let hasWorkingTreeChanges = false;
-    if (gitRefExists(rootDir, "HEAD")) {
-      const workingDiff = execFileSync(
-        "git",
-        ["diff", "--unified=0", "--no-color", "HEAD"],
-        { cwd: rootDir, encoding: "utf8" },
-      );
-      if (workingDiff.trim().length > 0) {
+    const defaultRef = gitRefExists(rootDir, "origin/main")
+      ? "origin/main"
+      : gitRefExists(rootDir, "main")
+        ? "main"
+        : null;
+    const headSha = gitRevParse(rootDir, "HEAD");
+    const mergeBase =
+      defaultRef && headSha ? gitMergeBase(rootDir, "HEAD", defaultRef) : null;
+
+    if (mergeBase && headSha && mergeBase !== headSha) {
+      resolvedBase = mergeBase;
+      diffWorkingTreeAgainst(rootDir, mergeBase, recordFileEntry);
+      addUntrackedFiles(rootDir, recordFileEntry);
+    } else {
+      let hasWorkingTreeChanges = false;
+      if (headSha) {
+        resolvedBase = "HEAD";
+        if (diffWorkingTreeAgainst(rootDir, "HEAD", recordFileEntry)) {
+          hasWorkingTreeChanges = true;
+        }
+      }
+      if (addUntrackedFiles(rootDir, recordFileEntry)) {
         hasWorkingTreeChanges = true;
       }
-      for (const [relPath, entry] of parseUnifiedDiffChangedLines(
-        workingDiff,
-      )) {
-        recordFileEntry(relPath, entry);
-      }
-    }
 
-    const untracked = execFileSync(
-      "git",
-      ["ls-files", "-z", "--others", "--exclude-standard"],
-      { cwd: rootDir, encoding: "utf8" },
-    )
-      .split("\0")
-      .filter(Boolean);
-
-    if (untracked.length > 0) {
-      hasWorkingTreeChanges = true;
-    }
-
-    for (const relPath of untracked) {
-      if (!isEligibleTestableSource(relPath)) continue;
-      const abs = resolve(rootDir, relPath);
-      if (!existsSync(abs)) continue;
-      const lineCount = readFileSync(abs, "utf8").split(/\r?\n/u).length;
-      if (lineCount <= 0) continue;
-      const lines = new Set();
-      for (let ln = 1; ln <= lineCount; ln++) lines.add(ln);
-      recordFileEntry(relPath, {
-        lines,
-        ranges: [{ start: 1, end: lineCount }],
-      });
-    }
-
-    // 2. Only when the working tree is clean, inspect the latest commit (HEAD~1..HEAD)
-    if (
-      !hasWorkingTreeChanges &&
-      changed.size === 0 &&
-      gitRefExists(rootDir, "HEAD~1")
-    ) {
-      const commitDiff = execFileSync(
-        "git",
-        ["diff", "--unified=0", "--no-color", "HEAD~1", "HEAD"],
-        { cwd: rootDir, encoding: "utf8" },
-      );
-      for (const [relPath, entry] of parseUnifiedDiffChangedLines(commitDiff)) {
-        recordFileEntry(relPath, entry);
+      if (
+        !hasWorkingTreeChanges &&
+        changed.size === 0 &&
+        gitRefExists(rootDir, "HEAD~1")
+      ) {
+        resolvedBase = "HEAD~1..HEAD";
+        const commitDiff = execFileSync(
+          "git",
+          ["diff", "--unified=0", "--no-color", "HEAD~1", "HEAD"],
+          { cwd: rootDir, encoding: "utf8" },
+        );
+        for (const [relPath, entry] of parseUnifiedDiffChangedLines(
+          commitDiff,
+        )) {
+          recordFileEntry(relPath, entry);
+        }
       }
     }
   }
@@ -235,7 +283,7 @@ export function collectChangedTestableFiles(rootDir, options = {}) {
     });
   }
 
-  return { changed, byPackage };
+  return { changed, byPackage, resolvedBase };
 }
 
 export function runIfCliMain(importMetaUrl, runner) {

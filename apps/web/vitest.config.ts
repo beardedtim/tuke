@@ -7,6 +7,18 @@ export default mergeConfig(
   defineConfig({
     test: {
       include: ["src/**/*.test.{ts,tsx}"],
+      exclude: ["node_modules/**", "dist/**", ".stryker-tmp/**"],
+      coverage: {
+        exclude: [
+          "**/*.json",
+          "**/*.test.{ts,tsx}",
+          "**/*.spec.ts",
+          "test/**",
+          "e2e/**",
+          "dist/**",
+          ".stryker-tmp/**",
+        ],
+      },
       testTimeout: 5_000,
       expect: {
         poll: {

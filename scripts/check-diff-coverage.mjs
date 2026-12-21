@@ -28,6 +28,46 @@ function rangeIntersectsLines(loc, changedLines) {
   return false;
 }
 
+function countEstimatedStatementLines(content, lines) {
+  const fileLines = content.split(/\r?\n/u);
+  let inBlockComment = false;
+  let count = 0;
+
+  for (let i = 0; i < fileLines.length; i++) {
+    let rest = fileLines[i].trim();
+    let isCommentOnly = false;
+
+    while (true) {
+      if (inBlockComment) {
+        const endIdx = rest.indexOf("*/");
+        if (endIdx === -1) {
+          isCommentOnly = true;
+          break;
+        }
+        inBlockComment = false;
+        rest = rest.slice(endIdx + 2).trim();
+        continue;
+      }
+      if (rest.startsWith("/*")) {
+        const endIdx = rest.indexOf("*/", 2);
+        if (endIdx === -1) {
+          inBlockComment = true;
+          isCommentOnly = true;
+          break;
+        }
+        rest = rest.slice(endIdx + 2).trim();
+        continue;
+      }
+      break;
+    }
+
+    if (isCommentOnly || rest.length === 0 || rest.startsWith("//")) continue;
+    if (lines.has(i + 1)) count++;
+  }
+
+  return count;
+}
+
 export function evaluateDiffCoverage(
   coverageByAbsPath,
   changedFilesByAbsPath,
@@ -42,13 +82,19 @@ export function evaluateDiffCoverage(
   let totalBranches = 0;
   let coveredBranches = 0;
   const uncoveredDetails = [];
+  const unexecutedFiles = [];
 
   for (const [absPath, info] of changedFilesByAbsPath) {
     const fileCov = coverageByAbsPath[absPath];
     if (!fileCov) {
-      totalStatements += info.lines.size;
+      unexecutedFiles.push(info.relPath);
+      const estimatedLines =
+        typeof info.content === "string"
+          ? countEstimatedStatementLines(info.content, info.lines)
+          : info.lines.size;
+      totalStatements += estimatedLines;
       uncoveredDetails.push(
-        `${info.relPath}: file was not executed by any test (${info.lines.size} changed line(s) uncovered)`,
+        `${info.relPath}: file was not executed by any test (${estimatedLines} changed statement line(s) uncovered)`,
       );
       continue;
     }
@@ -96,6 +142,7 @@ export function evaluateDiffCoverage(
     totalBranches === 0 ? 100 : (coveredBranches / totalBranches) * 100;
 
   const ok =
+    unexecutedFiles.length === 0 &&
     (totalStatements === 0 || statementPct >= minStatementPct) &&
     (totalBranches === 0 || branchPct >= minBranchPct);
 
@@ -110,16 +157,21 @@ export function evaluateDiffCoverage(
     branchPct,
     minBranchPct,
     uncoveredDetails,
+    unexecutedFiles,
   };
 }
 
 export function runDiffCoverageCheck(rootDir = process.cwd(), options = {}) {
-  const { byPackage } = collectChangedTestableFiles(rootDir, options);
+  const { byPackage, resolvedBase } = collectChangedTestableFiles(
+    rootDir,
+    options,
+  );
+  const baseLabel = resolvedBase ?? "none";
   if (byPackage.size === 0) {
     process.stdout.write(
-      "Diff coverage: no changed testable source lines found — skipping.\n",
+      `Diff coverage (base: ${baseLabel}): no changed testable source lines found — skipping.\n`,
     );
-    return { ok: true };
+    return { ok: true, resolvedBase };
   }
 
   mkdirSync(TMP_BASE, { recursive: true });
@@ -158,12 +210,13 @@ export function runDiffCoverageCheck(rootDir = process.cwd(), options = {}) {
       }
 
       for (const [relPath, entry] of group.files) {
-        changedByAbsPath.set(resolve(rootDir, relPath), {
-          relPath: relative(rootDir, resolve(rootDir, relPath)).replaceAll(
-            "\\",
-            "/",
-          ),
+        const absPath = resolve(rootDir, relPath);
+        changedByAbsPath.set(absPath, {
+          relPath: relative(rootDir, absPath).replaceAll("\\", "/"),
           lines: entry.lines,
+          content: existsSync(absPath)
+            ? readFileSync(absPath, "utf8")
+            : undefined,
         });
       }
     }
@@ -178,7 +231,7 @@ export function runDiffCoverageCheck(rootDir = process.cwd(), options = {}) {
   );
 
   process.stdout.write(
-    `\nDiff coverage summary: statements ${summary.coveredStatements}/${summary.totalStatements} (${summary.statementPct.toFixed(1)}%, min ${summary.minStatementPct}%), branches ${summary.coveredBranches}/${summary.totalBranches} (${summary.branchPct.toFixed(1)}%, min ${summary.minBranchPct}%).\n`,
+    `\nDiff coverage summary (base: ${baseLabel}): statements ${summary.coveredStatements}/${summary.totalStatements} (${summary.statementPct.toFixed(1)}%, min ${summary.minStatementPct}%), branches ${summary.coveredBranches}/${summary.totalBranches} (${summary.branchPct.toFixed(1)}%, min ${summary.minBranchPct}%).\n`,
   );
 
   if (!summary.ok) {
@@ -190,7 +243,7 @@ export function runDiffCoverageCheck(rootDir = process.cwd(), options = {}) {
     );
   }
 
-  return summary;
+  return { ...summary, resolvedBase };
 }
 
 runIfCliMain(import.meta.url, runDiffCoverageCheck);

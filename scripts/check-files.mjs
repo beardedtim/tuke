@@ -6,6 +6,8 @@ import { pathToFileURL } from "node:url";
 
 const TS_EXT = /\.(?:[cm]?tsx?)$/i;
 const JS_TS_EXT = /\.(?:[cm]?[jt]sx?)$/i;
+const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+const TSCONFIG_FILE = /(?:^|\/)tsconfig(?:\.[^/]+)?\.json$/i;
 const BIOME_EXT = /\.(?:[cm]?[jt]sx?|jsonc?|css|md|html|svg)$/i;
 const JSCPD_IGNORED_PATH =
   /^(?:\.docs\/|\.tickets\/|\.suppressions\.txt$|pnpm-lock\.yaml$|(?:.+\/)?(?:package\.json|vitest\.config\.ts)$)/;
@@ -63,16 +65,31 @@ function discoverWorkspacePackages(root) {
   return packages;
 }
 
-export function runCheckFiles(
-  root = process.cwd(),
-  rawArgs = process.argv.slice(2),
+export function computeTransitiveDependents(
+  workspacePackages,
+  seedPackageNames,
 ) {
-  const files = resolveCanonicalFiles(root, rawArgs);
-  if (files.length === 0) {
-    return true;
+  const seeds = new Set(seedPackageNames);
+  const visited = new Set(seeds);
+  const queue = Array.from(seeds);
+  const dependents = [];
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    for (const pkg of workspacePackages) {
+      if (visited.has(pkg.name)) continue;
+      if (!pkg.deps.has(current)) continue;
+      visited.add(pkg.name);
+      dependents.push(pkg);
+      queue.push(pkg.name);
+    }
   }
 
-  const workspacePackages = discoverWorkspacePackages(root);
+  return dependents;
+}
+
+export function planFileChecks(workspacePackages, canonicalFiles) {
+  if (canonicalFiles.length === 0) return [];
 
   function findOwningPackage(relFile) {
     return workspacePackages.find(
@@ -82,7 +99,7 @@ export function runCheckFiles(
 
   const checks = [];
 
-  const biomeFiles = files.filter((file) => BIOME_EXT.test(file));
+  const biomeFiles = canonicalFiles.filter((file) => BIOME_EXT.test(file));
   if (biomeFiles.length > 0) {
     checks.push({
       label: "biome check",
@@ -105,7 +122,7 @@ export function runCheckFiles(
   });
 
   if (
-    files.some(
+    canonicalFiles.some(
       (file) => file.startsWith("scripts/") || file === ".suppressions.txt",
     )
   ) {
@@ -120,9 +137,10 @@ export function runCheckFiles(
   const knipDirs = new Set();
   const relatedTestsByDir = new Map();
   const fullTestDirs = new Set();
-  const editedPkgNames = new Set();
+  const editedTypecheckPkgNames = new Set();
+  const sharedSourcePkgNames = new Set();
 
-  for (const file of files) {
+  for (const file of canonicalFiles) {
     const pkg = findOwningPackage(file);
     if (!pkg) continue;
 
@@ -131,11 +149,24 @@ export function runCheckFiles(
     }
 
     if (
-      (TS_EXT.test(file) || file.endsWith("/tsconfig.json")) &&
-      pkg.hasCheckTypes
+      TS_EXT.test(file) ||
+      TSCONFIG_FILE.test(file) ||
+      file.endsWith("/package.json")
     ) {
-      typecheckDirs.add(pkg.dir);
-      editedPkgNames.add(pkg.name);
+      if (pkg.hasCheckTypes) {
+        typecheckDirs.add(pkg.dir);
+      }
+      editedTypecheckPkgNames.add(pkg.name);
+    }
+
+    if (
+      pkg.dir.startsWith("packages/") &&
+      (file.endsWith("/package.json") ||
+        (JS_TS_EXT.test(file) &&
+          !TEST_FILE.test(file) &&
+          !VITEST_CONFIG_FILE.test(file)))
+    ) {
+      sharedSourcePkgNames.add(pkg.name);
     }
 
     if (VITEST_CONFIG_FILE.test(file) && pkg.hasTest) {
@@ -156,14 +187,24 @@ export function runCheckFiles(
     }
   }
 
-  // Also typecheck downstream workspace packages that depend on an edited package
-  if (editedPkgNames.size > 0) {
-    for (const pkg of workspacePackages) {
-      if (!pkg.hasCheckTypes) continue;
-      for (const editedName of editedPkgNames) {
-        if (pkg.deps.has(editedName)) {
-          typecheckDirs.add(pkg.dir);
-        }
+  if (editedTypecheckPkgNames.size > 0) {
+    for (const dep of computeTransitiveDependents(
+      workspacePackages,
+      editedTypecheckPkgNames,
+    )) {
+      if (dep.hasCheckTypes) {
+        typecheckDirs.add(dep.dir);
+      }
+    }
+  }
+
+  if (sharedSourcePkgNames.size > 0) {
+    for (const dep of computeTransitiveDependents(
+      workspacePackages,
+      sharedSourcePkgNames,
+    )) {
+      if (dep.hasTest) {
+        fullTestDirs.add(dep.dir);
       }
     }
   }
@@ -184,12 +225,14 @@ export function runCheckFiles(
     });
   }
 
-  const jscpdFiles = files.filter((file) => !JSCPD_IGNORED_PATH.test(file));
+  const jscpdFiles = canonicalFiles.filter(
+    (file) => !JSCPD_IGNORED_PATH.test(file),
+  );
   if (jscpdFiles.length > 0) {
     checks.push({
       label: "jscpd",
       cmd: "pnpm",
-      args: ["exec", "jscpd", "--config", ".jscpd.json", "--", ...jscpdFiles],
+      args: ["exec", "jscpd", "--config", ".jscpd.json"],
     });
   }
 
@@ -218,6 +261,21 @@ export function runCheckFiles(
       ],
     });
   }
+
+  return checks;
+}
+
+export function runCheckFiles(
+  root = process.cwd(),
+  rawArgs = process.argv.slice(2),
+) {
+  const files = resolveCanonicalFiles(root, rawArgs);
+  if (files.length === 0) {
+    return true;
+  }
+
+  const workspacePackages = discoverWorkspacePackages(root);
+  const checks = planFileChecks(workspacePackages, files);
 
   let failed = false;
 

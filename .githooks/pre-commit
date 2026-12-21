@@ -10,15 +10,18 @@ if node scripts/verify-receipt.mjs is-exempt >/dev/null 2>&1; then
   exit 0
 fi
 
-if node scripts/verify-receipt.mjs check >/dev/null 2>&1; then
-  echo "✓ pre-commit: task verify receipt matches current working tree."
-  exit 0
+if [[ "${TUKE_AGENT_SESSION:-}" == "1" || -n "${OPENCODE_SESSION_ID:-}" ]]; then
+  if node scripts/verify-receipt.mjs check; then
+    echo "✓ pre-commit: task verify receipt v2 and verifier attestation match current working tree."
+    exit 0
+  fi
+  echo "✗ pre-commit: coding agent commits require a fresh 'task verify' receipt v2 and separate-session verifier PASS attestation." >&2
+  exit 1
 fi
 
-if [[ "${TUKE_AGENT_SESSION:-}" == "1" || -n "${OPENCODE_SESSION_ID:-}" ]]; then
-  echo "✗ pre-commit: coding agent commits require a fresh 'task verify' receipt." >&2
-  echo "  Run 'task verify' first, then commit without modifying files afterward." >&2
-  exit 1
+if node scripts/verify-receipt.mjs check --mechanical-only >/dev/null 2>&1; then
+  echo "✓ pre-commit: mechanical task verify receipt v2 matches current working tree."
+  exit 0
 fi
 
 echo "==> pre-commit: no matching 'task verify' receipt found; running fast local checks (code-check + diff coverage)..."

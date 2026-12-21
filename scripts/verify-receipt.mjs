@@ -13,6 +13,8 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 const RECEIPT_REL_PATH = ".cache/verify-receipt.json";
+const RECEIPT_SCHEMA_VERSION = 2;
+const REQUIRED_STEPS = ["codeCheck", "coverage", "mutations", "e2e"];
 
 export function isDocsOrTicketsPath(relPath) {
   const normalized = relPath.replaceAll("\\", "/");
@@ -166,16 +168,143 @@ export function computeWorkingTreeHash(rootDir = process.cwd()) {
   };
 }
 
-export function writeVerifyReceipt(rootDir = process.cwd()) {
-  const snapshot = computeWorkingTreeHash(rootDir);
+function hasPassingMechanicalSteps(saved) {
+  return REQUIRED_STEPS.every((step) => saved?.steps?.[step]?.ok === true);
+}
+
+function readFlagValue(args, flag) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === flag && args[i + 1] !== undefined) {
+      return args[i + 1];
+    }
+    if (arg.startsWith(`${flag}=`)) {
+      return arg.slice(flag.length + 1);
+    }
+  }
+  return undefined;
+}
+
+export function writeVerifyReceipt(rootDir = process.cwd(), metadata = {}) {
+  const snapshot = metadata.snapshot ?? computeWorkingTreeHash(rootDir);
   const receiptPath = resolve(rootDir, RECEIPT_REL_PATH);
   mkdirSync(dirname(receiptPath), { recursive: true });
+
+  let existingVerifier = null;
+  if (existsSync(receiptPath)) {
+    try {
+      const existing = JSON.parse(readFileSync(receiptPath, "utf8"));
+      if (existing?.verifier?.treeHash === snapshot.treeHash) {
+        existingVerifier = existing.verifier;
+      }
+    } catch {
+      existingVerifier = null;
+    }
+  }
+
+  const defaultSteps = {
+    codeCheck: { ok: true, durationMs: 0 },
+    coverage: { ok: true, durationMs: 0, statementPct: 100, branchPct: 100 },
+    mutations: {
+      ok: true,
+      durationMs: 0,
+      scorePct: 100,
+      detected: 0,
+      total: 0,
+    },
+    e2e: { ok: true, durationMs: 0 },
+  };
+
   const payload = {
-    ...snapshot,
+    schemaVersion: RECEIPT_SCHEMA_VERSION,
+    head: snapshot.head,
+    fileCount: snapshot.fileCount,
+    treeHash: snapshot.treeHash,
+    baseRef: metadata.baseRef ?? null,
     verifiedAt: new Date().toISOString(),
+    runnerSessionId:
+      metadata.runnerSessionId !== undefined
+        ? metadata.runnerSessionId
+        : (process.env.OPENCODE_SESSION_ID ?? null),
+    steps: metadata.steps ?? defaultSteps,
+    verifier: existingVerifier,
   };
   writeFileSync(receiptPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
   return payload;
+}
+
+export function attestVerifyReceipt(rootDir = process.cwd(), options = {}) {
+  const verdict = String(options.verdict ?? "")
+    .trim()
+    .toUpperCase();
+  if (verdict !== "PASS" && verdict !== "FAIL") {
+    return {
+      ok: false,
+      reason: `Invalid --verdict "${options.verdict ?? ""}". Expected PASS or FAIL.`,
+    };
+  }
+
+  const summary = String(options.summary ?? "").trim();
+  const rawSessionId =
+    options.sessionId !== undefined
+      ? options.sessionId
+      : process.env.OPENCODE_SESSION_ID;
+  const sessionId = typeof rawSessionId === "string" ? rawSessionId.trim() : "";
+  if (!sessionId) {
+    return {
+      ok: false,
+      reason:
+        "OPENCODE_SESSION_ID must be set to record a verifier attestation.",
+    };
+  }
+
+  const receiptPath = resolve(rootDir, RECEIPT_REL_PATH);
+  if (!existsSync(receiptPath)) {
+    return {
+      ok: false,
+      reason: `No verification receipt found at ${RECEIPT_REL_PATH}. Run \`task verify\` before attesting.`,
+    };
+  }
+
+  try {
+    const saved = JSON.parse(readFileSync(receiptPath, "utf8"));
+    const current = computeWorkingTreeHash(rootDir);
+    if (
+      saved.schemaVersion !== RECEIPT_SCHEMA_VERSION ||
+      !hasPassingMechanicalSteps(saved)
+    ) {
+      return {
+        ok: false,
+        reason:
+          "Existing verification receipt is not a passing schemaVersion 2 mechanical receipt. Run `task verify` first.",
+      };
+    }
+    if (saved.treeHash !== current.treeHash) {
+      return {
+        ok: false,
+        reason:
+          "Working tree has changed since the last `task verify` run. Re-run `task verify` before attesting.",
+      };
+    }
+
+    const updated = {
+      ...saved,
+      verifier: {
+        status: verdict,
+        treeHash: current.treeHash,
+        sessionId,
+        summary,
+        attestedAt: new Date().toISOString(),
+      },
+    };
+    writeFileSync(receiptPath, `${JSON.stringify(updated, null, 2)}\n`, "utf8");
+    return { ok: true, receipt: updated };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: `Invalid verification receipt (${err.message}). Re-run \`task verify\`.`,
+    };
+  }
 }
 
 export function checkVerifyReceipt(rootDir = process.cwd(), options = {}) {
@@ -198,6 +327,20 @@ export function checkVerifyReceipt(rootDir = process.cwd(), options = {}) {
 
   try {
     const saved = JSON.parse(readFileSync(receiptPath, "utf8"));
+    if (saved.schemaVersion !== RECEIPT_SCHEMA_VERSION) {
+      return {
+        ok: false,
+        reason: `Verification receipt at ${RECEIPT_REL_PATH} uses unsupported schemaVersion (${saved.schemaVersion ?? "legacy"}). Re-run \`task verify\`.`,
+      };
+    }
+    if (!hasPassingMechanicalSteps(saved)) {
+      return {
+        ok: false,
+        reason:
+          "Verification receipt is missing passing mechanical steps. Re-run `task verify`.",
+      };
+    }
+
     const current = computeWorkingTreeHash(rootDir);
     if (saved.treeHash !== current.treeHash) {
       return {
@@ -206,9 +349,56 @@ export function checkVerifyReceipt(rootDir = process.cwd(), options = {}) {
           "Working tree has changed since the last `task verify` run. Re-run `task verify` before committing or pushing.",
       };
     }
+
+    const rawCommitter =
+      options.committerSessionId !== undefined
+        ? options.committerSessionId
+        : process.env.OPENCODE_SESSION_ID;
+    const committerSessionId =
+      typeof rawCommitter === "string" && rawCommitter.trim()
+        ? rawCommitter.trim()
+        : null;
+
+    const agentMode =
+      !options.mechanicalOnly &&
+      process.env.CI !== "true" &&
+      (Boolean(options.agentMode) ||
+        process.env.TUKE_AGENT_SESSION === "1" ||
+        Boolean(committerSessionId));
+
+    if (agentMode) {
+      const verifier = saved.verifier;
+      if (
+        verifier?.status !== "PASS" ||
+        verifier.treeHash !== current.treeHash
+      ) {
+        return {
+          ok: false,
+          reason: `Verifier PASS attestation is missing or not PASS (status: ${verifier?.status ?? "none"}). Spawn the \`verifier\` subagent to review and run \`pnpm verify:attest\`.`,
+        };
+      }
+      const verifierSessionId =
+        typeof verifier.sessionId === "string" ? verifier.sessionId.trim() : "";
+      if (!verifierSessionId) {
+        return {
+          ok: false,
+          reason:
+            "Verifier attestation is missing sessionId. Re-run the `verifier` subagent so it attests with `OPENCODE_SESSION_ID`.",
+        };
+      }
+      if (committerSessionId && verifierSessionId === committerSessionId) {
+        return {
+          ok: false,
+          reason:
+            "Self-attestation is forbidden: verifier session must differ from the committing session.",
+        };
+      }
+    }
+
     return {
       ok: true,
       exempt: false,
+      agentMode,
       receipt: saved,
     };
   } catch (err) {
@@ -225,34 +415,50 @@ const isMain =
 
 if (isMain) {
   const subcommand = process.argv[2] ?? "check";
-  const cliFlags = new Set(process.argv.slice(3));
+  const restArgs = process.argv.slice(3).filter((arg) => arg !== "--");
+  const cliFlags = new Set(restArgs);
   const forPush = cliFlags.has("--for-push");
-  if (subcommand === "write") {
-    const payload = writeVerifyReceipt(process.cwd());
-    process.stdout.write(
-      `Verification receipt written (${payload.treeHash.slice(0, 12)} at ${payload.verifiedAt}).\n`,
-    );
-  } else if (subcommand === "hash") {
+  const mechanicalOnly = cliFlags.has("--mechanical-only");
+
+  if (subcommand === "hash") {
     const { treeHash } = computeWorkingTreeHash(process.cwd());
     process.stdout.write(`${treeHash}\n`);
   } else if (subcommand === "is-exempt") {
     process.exit(isDocsOrTicketsOnlyChange(process.cwd(), { forPush }) ? 0 : 1);
+  } else if (subcommand === "attest") {
+    const verdict = readFlagValue(restArgs, "--verdict");
+    const summary = readFlagValue(restArgs, "--summary") ?? "";
+    const res = attestVerifyReceipt(process.cwd(), { verdict, summary });
+    if (!res.ok) {
+      process.stderr.write(`✗ ${res.reason}\n`);
+      process.exit(1);
+    }
+    process.stdout.write(
+      `✓ Verifier attestation recorded (${res.receipt.verifier.status}, ${res.receipt.treeHash.slice(0, 12)}).\n`,
+    );
   } else if (subcommand === "check") {
-    const res = checkVerifyReceipt(process.cwd(), { forPush });
+    const res = checkVerifyReceipt(process.cwd(), {
+      forPush,
+      mechanicalOnly,
+    });
     if (!res.ok) {
       process.stderr.write(`✗ ${res.reason}\n`);
       process.exit(1);
     }
     if (res.exempt) {
       process.stdout.write(`✓ ${res.reason}\n`);
+    } else if (res.agentMode) {
+      process.stdout.write(
+        `✓ Verification receipt v2 and verifier PASS attestation match working tree (${res.receipt.treeHash.slice(0, 12)}).\n`,
+      );
     } else {
       process.stdout.write(
-        `✓ Verification receipt matches working tree (${res.receipt.treeHash.slice(0, 12)}).\n`,
+        `✓ Mechanical verification receipt v2 matches working tree (${res.receipt.treeHash.slice(0, 12)}).\n`,
       );
     }
   } else {
     process.stderr.write(
-      `Unknown subcommand "${subcommand}". Expected write | check | hash | is-exempt.\n`,
+      `Unknown subcommand "${subcommand}". Expected check | attest | hash | is-exempt.\n`,
     );
     process.exit(1);
   }

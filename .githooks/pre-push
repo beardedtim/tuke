@@ -4,8 +4,22 @@ set -euo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
-if node scripts/verify-receipt.mjs check --for-push >/dev/null 2>&1; then
-  echo "✓ pre-push: task verify receipt matches current working tree (or docs/tickets-only push)."
+if node scripts/verify-receipt.mjs is-exempt --for-push >/dev/null 2>&1; then
+  echo "✓ pre-push: .docs/ or .tickets/-only push; skipping full task verify."
+  exit 0
+fi
+
+if [[ "${TUKE_AGENT_SESSION:-}" == "1" || -n "${OPENCODE_SESSION_ID:-}" ]]; then
+  if node scripts/verify-receipt.mjs check --for-push; then
+    echo "✓ pre-push: task verify receipt v2 and verifier attestation match current working tree."
+    exit 0
+  fi
+  echo "✗ pre-push: coding agent pushes require a fresh 'task verify' receipt v2 and separate-session verifier PASS attestation." >&2
+  exit 1
+fi
+
+if node scripts/verify-receipt.mjs check --for-push --mechanical-only >/dev/null 2>&1; then
+  echo "✓ pre-push: mechanical task verify receipt v2 matches current working tree."
   exit 0
 fi
 

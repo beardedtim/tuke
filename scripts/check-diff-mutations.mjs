@@ -16,8 +16,9 @@ import {
 } from "./git-diff-lines.mjs";
 
 const DEFAULT_MIN_MUTATION_PCT = 80;
-const DETECTED_STATUSES = new Set(["Killed", "Timeout"]);
-const UNDETECTED_STATUSES = new Set(["Survived", "NoCoverage"]);
+const DETECTED_STATUSES = new Set(["Killed"]);
+const UNDETECTED_STATUSES = new Set(["Survived", "NoCoverage", "Timeout"]);
+const ERROR_STATUSES = new Set(["CompileError", "RuntimeError"]);
 const TMP_BASE = "/tmp/opencode";
 
 export function evaluateMutationReport(
@@ -28,21 +29,23 @@ export function evaluateMutationReport(
   let detected = 0;
   let undetected = 0;
   const survivors = [];
+  const errors = [];
 
   for (const [fileName, fileResult] of Object.entries(report.files ?? {})) {
     const cleanRel = fileName.startsWith(`${pkgDir}/`)
       ? fileName
       : `${pkgDir}/${fileName}`;
     for (const mutant of fileResult.mutants ?? []) {
+      const line = mutant.location?.start?.line ?? "?";
+      const col = mutant.location?.start?.column ?? "?";
+      const formatted = `${cleanRel}:${line}:${col} [${mutant.status} / ${mutant.mutatorName}] replaced with \`${mutant.replacement}\``;
       if (DETECTED_STATUSES.has(mutant.status)) {
         detected++;
       } else if (UNDETECTED_STATUSES.has(mutant.status)) {
         undetected++;
-        const line = mutant.location?.start?.line ?? "?";
-        const col = mutant.location?.start?.column ?? "?";
-        survivors.push(
-          `${cleanRel}:${line}:${col} [${mutant.status} / ${mutant.mutatorName}] replaced with \`${mutant.replacement}\``,
-        );
+        survivors.push(formatted);
+      } else if (ERROR_STATUSES.has(mutant.status)) {
+        errors.push(formatted);
       }
     }
   }
@@ -51,25 +54,30 @@ export function evaluateMutationReport(
   const scorePct = total === 0 ? 100 : (detected / total) * 100;
 
   return {
-    ok: total === 0 || scorePct >= minScorePct,
+    ok: errors.length === 0 && (total === 0 || scorePct >= minScorePct),
     detected,
     undetected,
     total,
     scorePct,
     minScorePct,
     survivors,
+    errors,
   };
 }
 
 export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
   const minScorePct = options.minScorePct ?? DEFAULT_MIN_MUTATION_PCT;
-  const { byPackage } = collectChangedTestableFiles(rootDir, options);
+  const { byPackage, resolvedBase } = collectChangedTestableFiles(
+    rootDir,
+    options,
+  );
+  const baseLabel = resolvedBase ?? "none";
 
   if (byPackage.size === 0) {
     process.stdout.write(
-      "Diff mutations: no changed testable source lines found — skipping.\n",
+      `Diff mutations (base: ${baseLabel}): no changed testable source lines found — skipping.\n`,
     );
-    return { ok: true };
+    return { ok: true, resolvedBase };
   }
 
   mkdirSync(TMP_BASE, { recursive: true });
@@ -77,6 +85,7 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
   let totalDetected = 0;
   let totalUndetected = 0;
   const allSurvivors = [];
+  const allErrors = [];
 
   try {
     for (const [pkgDir, group] of byPackage) {
@@ -102,8 +111,8 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
             reporters: ["json", "clear-text"],
             jsonReporter: { fileName: reportFile },
             concurrency: Math.min(8, Math.max(2, availableParallelism() - 2)),
-            timeoutMS: 2500,
-            timeoutFactor: 1.5,
+            timeoutMS: 5000,
+            timeoutFactor: 2,
             cleanTempDir: "always",
             allowEmpty: true,
           },
@@ -117,17 +126,24 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
         `\n> Running Stryker diff mutations in ${pkgDir} (${mutateSpecs.join(", ")})...\n`,
       );
 
-      const res = spawnSync(
-        "pnpm",
-        ["--dir", pkgDir, "run", "test:mutate", configFile],
-        {
-          cwd: rootDir,
-          stdio: "inherit",
-        },
-      );
+      const strykerTmpDir = join(rootDir, pkgDir, ".stryker-tmp");
+      rmSync(strykerTmpDir, { recursive: true, force: true });
+      let res;
+      try {
+        res = spawnSync(
+          "pnpm",
+          ["--dir", pkgDir, "run", "test:mutate", configFile],
+          {
+            cwd: rootDir,
+            stdio: "inherit",
+          },
+        );
+      } finally {
+        rmSync(strykerTmpDir, { recursive: true, force: true });
+      }
 
       if (res.status !== 0) {
-        return { ok: false };
+        return { ok: false, resolvedBase };
       }
 
       if (existsSync(reportFile)) {
@@ -136,6 +152,7 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
         totalDetected += pkgEval.detected;
         totalUndetected += pkgEval.undetected;
         allSurvivors.push(...pkgEval.survivors);
+        allErrors.push(...pkgEval.errors);
       }
     }
   } finally {
@@ -145,18 +162,22 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
   const grandTotal = totalDetected + totalUndetected;
   const overallScore =
     grandTotal === 0 ? 100 : (totalDetected / grandTotal) * 100;
-  const ok = grandTotal === 0 || overallScore >= minScorePct;
+  const ok =
+    allErrors.length === 0 && (grandTotal === 0 || overallScore >= minScorePct);
 
   process.stdout.write(
-    `\nDiff mutation summary: ${totalDetected}/${grandTotal} mutants killed (${overallScore.toFixed(1)}%, min ${minScorePct}%).\n`,
+    `\nDiff mutation summary (base: ${baseLabel}): ${totalDetected}/${grandTotal} mutants killed (${overallScore.toFixed(1)}%, min ${minScorePct}%, ${allErrors.length} error(s)).\n`,
   );
 
   if (!ok) {
     for (const survivor of allSurvivors) {
       process.stderr.write(`  ✗ ${survivor}\n`);
     }
+    for (const error of allErrors) {
+      process.stderr.write(`  ✗ ${error}\n`);
+    }
     process.stderr.write(
-      "\nDiff mutation check failed. Strengthen your test assertions so surviving mutants fail.\n",
+      "\nDiff mutation check failed. Fix mutant errors and strengthen your test assertions so surviving/timed-out mutants fail.\n",
     );
   }
 
@@ -166,6 +187,8 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
     total: grandTotal,
     scorePct: overallScore,
     survivors: allSurvivors,
+    errors: allErrors,
+    resolvedBase,
   };
 }
 

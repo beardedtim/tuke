@@ -114,13 +114,9 @@ tasks:
       - pnpm test:e2e
 
   verify:
-    desc: Run all static checks, diff coverage, diff mutation tests, E2E + observability checks, and stamp verification receipt
+    desc: Run all static checks, diff coverage, diff mutation tests, E2E + observability checks, and stamp verification receipt v2
     cmds:
-      - task: code-check
-      - task: check:coverage
-      - task: check:mutations
-      - task: verify:e2e
-      - pnpm verify:receipt:write
+      - node scripts/run-verify.mjs {{.CLI_ARGS}}
 
   fmt:
     desc: Format files with Biome

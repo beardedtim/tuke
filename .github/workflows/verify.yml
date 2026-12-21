@@ -1,0 +1,125 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "pnpm"
+
+      - name: Setup Task
+        uses: arduino/setup-task@v2
+        with:
+          version: "3.x"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Detect docs/tickets-only changes
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          ZERO_SHA="0000000000000000000000000000000000000000"
+          DOCS_ONLY="false"
+          DIFF_ARGS=()
+          if [[ "$EVENT_NAME" == "pull_request" && -n "$BASE_REF" ]]; then
+            DIFF_ARGS=("origin/${BASE_REF}...HEAD")
+          elif [[ "$EVENT_NAME" == "push" && -n "$BEFORE_SHA" && "$BEFORE_SHA" != "$ZERO_SHA" ]] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            DIFF_ARGS=("${BEFORE_SHA}..HEAD")
+          fi
+
+          if (( ${#DIFF_ARGS[@]} > 0 )); then
+            COUNT=0
+            NON_DOC=0
+            while IFS= read -r -d '' file; do
+              COUNT=$((COUNT + 1))
+              if [[ "$file" != .docs/* && "$file" != .tickets/* ]]; then
+                NON_DOC=1
+              fi
+            done < <(git diff --no-renames --name-only -z "${DIFF_ARGS[@]}")
+            if (( COUNT > 0 && NON_DOC == 0 )); then
+              DOCS_ONLY="true"
+            fi
+          fi
+
+          echo "docs_only=${DOCS_ONLY}" >> "$GITHUB_OUTPUT"
+          if [[ "$DOCS_ONLY" == "true" ]]; then
+            echo "Only .docs/ or .tickets/ files changed; using fast lint path."
+          else
+            echo "Code/UI/API/infra changes detected (or full diff required); running full task verify."
+          fi
+
+      - name: Run Biome check (docs/tickets fast-path)
+        if: steps.changes.outputs.docs_only == 'true'
+        run: pnpm check:lint
+
+      - name: Install Playwright Chromium
+        if: steps.changes.outputs.docs_only != 'true'
+        run: pnpm --filter @tuke/app-web exec playwright install --with-deps chromium
+
+      - name: Seed web environment file
+        if: steps.changes.outputs.docs_only != 'true'
+        run: cp apps/web/.env.example apps/web/.env
+
+      - name: Run full verification suite
+        if: steps.changes.outputs.docs_only != 'true'
+        env:
+          CI: "true"
+          TUKE_DIFF_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+        run: task verify
+
+      - name: Verify stamped mechanical receipt
+        if: steps.changes.outputs.docs_only != 'true'
+        env:
+          CI: "true"
+        run: pnpm verify:receipt:check -- --mechanical-only
+
+      - name: Collect Docker service diagnostics on failure
+        if: ${{ failure() }}
+        run: |
+          docker compose -f compose.services.yaml ps || true
+          docker compose -f compose.services.yaml logs --no-color --tail=200 || true
+
+      - name: Upload verification artifacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-artifacts
+          path: |
+            .cache/verify-receipt.json
+            apps/web/playwright-report/
+            apps/web/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Tear down Docker backing services
+        if: ${{ always() }}
+        run: docker compose -f compose.services.yaml down -v

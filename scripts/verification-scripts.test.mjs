@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -11,13 +12,19 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { evaluateDiffCoverage } from "./check-diff-coverage.mjs";
 import { evaluateMutationReport } from "./check-diff-mutations.mjs";
-import { resolveCanonicalFiles } from "./check-files.mjs";
+import {
+  computeTransitiveDependents,
+  planFileChecks,
+  resolveCanonicalFiles,
+} from "./check-files.mjs";
 import {
   collectChangedTestableFiles,
   isEligibleTestableSource,
   parseUnifiedDiffChangedLines,
 } from "./git-diff-lines.mjs";
+import { inspectAgentShellCommand } from "./verify-gate-guard.mjs";
 import {
+  attestVerifyReceipt,
   checkVerifyReceipt,
   computeWorkingTreeHash,
   isDocsOrTicketsOnlyChange,
@@ -44,6 +51,19 @@ function commitAll(repo, message) {
   );
 }
 
+function initApiRepo(repo, branch = "main") {
+  execFileSync("git", ["init", "-q", "-b", branch], { cwd: repo });
+  mkdirSync(join(repo, "services/api/src"), { recursive: true });
+  writeFileSync(
+    join(repo, "services/api/package.json"),
+    JSON.stringify({
+      name: "@tuke/service-api",
+      scripts: { test: "vitest run" },
+    }),
+    "utf8",
+  );
+}
+
 describe("git-diff-lines", () => {
   it("parses unified=0 diff hunks and merges adjacent line ranges", () => {
     const sampleDiff = [
@@ -67,6 +87,12 @@ describe("git-diff-lines", () => {
 
   it("filters eligible testable source files accurately", () => {
     assert.equal(isEligibleTestableSource("services/api/src/routes.ts"), true);
+    assert.equal(isEligibleTestableSource("apps/web/src/faro.ts"), true);
+    assert.equal(isEligibleTestableSource("services/api/src/db.ts"), true);
+    assert.equal(
+      isEligibleTestableSource("services/api/src/observability.ts"),
+      true,
+    );
     assert.equal(
       isEligibleTestableSource("packages/api-contract/index.ts"),
       true,
@@ -78,26 +104,87 @@ describe("git-diff-lines", () => {
       false,
     );
     assert.equal(isEligibleTestableSource("services/api/src/main.ts"), false);
+    assert.equal(isEligibleTestableSource("apps/web/src/main.tsx"), false);
     assert.equal(
       isEligibleTestableSource("packages/components/index.ts"),
       false,
     );
   });
 
-  it("does not fall back to HEAD~1..HEAD when the working tree has non-testable dirty files", () => {
+  it("captures all commits, uncommitted edits, and untracked files on a feature branch via merge-base", () => {
+    mkdirSync(TMP_BASE, { recursive: true });
+    const repo = mkdtempSync(join(TMP_BASE, "tuke-diff-branch-test-"));
+    const prevEnv = process.env.TUKE_DIFF_BASE;
+    try {
+      delete process.env.TUKE_DIFF_BASE;
+      initApiRepo(repo, "main");
+      writeFileSync(
+        join(repo, "services/api/src/base.ts"),
+        "export const base = 0;\n",
+        "utf8",
+      );
+      commitAll(repo, "base on main");
+      const mainSha = execFileSync("git", ["rev-parse", "main"], {
+        cwd: repo,
+        encoding: "utf8",
+      }).trim();
+
+      execFileSync("git", ["checkout", "-q", "-b", "feat/test"], { cwd: repo });
+      writeFileSync(
+        join(repo, "services/api/src/a.ts"),
+        "export const a = 1;\n",
+        "utf8",
+      );
+      commitAll(repo, "commit 1");
+      writeFileSync(
+        join(repo, "services/api/src/b.ts"),
+        "export const b = 2;\n",
+        "utf8",
+      );
+      commitAll(repo, "commit 2");
+      writeFileSync(
+        join(repo, "services/api/src/c.ts"),
+        "export const c = 3;\n",
+        "utf8",
+      );
+      execFileSync("git", ["add", "services/api/src/c.ts"], { cwd: repo });
+      writeFileSync(
+        join(repo, "services/api/src/d.ts"),
+        "export const d = 4;\n",
+        "utf8",
+      );
+
+      const res = collectChangedTestableFiles(repo);
+      assert.equal(res.resolvedBase, mainSha);
+      assert.equal(res.changed.has("services/api/src/a.ts"), true);
+      assert.equal(res.changed.has("services/api/src/b.ts"), true);
+      assert.equal(res.changed.has("services/api/src/c.ts"), true);
+      assert.equal(res.changed.has("services/api/src/d.ts"), true);
+      assert.equal(res.changed.has("services/api/src/base.ts"), false);
+
+      // Explicit base ref (via TUKE_DIFF_BASE env) also includes untracked files
+      process.env.TUKE_DIFF_BASE = "main";
+      const envRes = collectChangedTestableFiles(repo);
+      assert.equal(envRes.resolvedBase, mainSha);
+      assert.equal(envRes.changed.has("services/api/src/a.ts"), true);
+      assert.equal(envRes.changed.has("services/api/src/d.ts"), true);
+
+      // Explicit empty string baseRef is ignored and falls back to automatic detection
+      const emptyBaseRes = collectChangedTestableFiles(repo, { baseRef: "" });
+      assert.equal(emptyBaseRes.resolvedBase, mainSha);
+      assert.equal(emptyBaseRes.changed.has("services/api/src/a.ts"), true);
+    } finally {
+      if (prevEnv === undefined) delete process.env.TUKE_DIFF_BASE;
+      else process.env.TUKE_DIFF_BASE = prevEnv;
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("handles direct-on-main dirty diffs and clean-tree HEAD~1..HEAD fallback without origin", () => {
     mkdirSync(TMP_BASE, { recursive: true });
     const repo = mkdtempSync(join(TMP_BASE, "tuke-diff-dirty-test-"));
     try {
-      execFileSync("git", ["init", "-q"], { cwd: repo });
-      mkdirSync(join(repo, "services/api/src"), { recursive: true });
-      writeFileSync(
-        join(repo, "services/api/package.json"),
-        JSON.stringify({
-          name: "@tuke/service-api",
-          scripts: { test: "vitest run" },
-        }),
-        "utf8",
-      );
+      initApiRepo(repo, "main");
       writeFileSync(
         join(repo, "services/api/src/base.ts"),
         "export const base = 1;\n",
@@ -112,16 +199,44 @@ describe("git-diff-lines", () => {
       );
       commitAll(repo, "c2");
 
-      // Clean working tree -> falls back to HEAD~1..HEAD (routes.ts)
+      // Clean working tree on main -> falls back to HEAD~1..HEAD (routes.ts)
       const cleanRes = collectChangedTestableFiles(repo);
+      assert.equal(cleanRes.resolvedBase, "HEAD~1..HEAD");
       assert.equal(cleanRes.changed.has("services/api/src/routes.ts"), true);
 
-      // Dirty working tree with only .tickets/ file -> does NOT fall back to HEAD~1..HEAD
+      // Dirty working tree with only .tickets/ file -> diffs against HEAD and does NOT fall back to HEAD~1..HEAD
       mkdirSync(join(repo, ".tickets/setup"), { recursive: true });
       writeFileSync(join(repo, ".tickets/setup/PLAN.md"), "# Plan\n", "utf8");
       const dirtyNonSourceRes = collectChangedTestableFiles(repo);
+      assert.equal(dirtyNonSourceRes.resolvedBase, "HEAD");
       assert.equal(dirtyNonSourceRes.changed.size, 0);
       assert.equal(dirtyNonSourceRes.byPackage.size, 0);
+
+      // Dirty working tree with testable source edit + untracked file -> captures both
+      writeFileSync(
+        join(repo, "services/api/src/base.ts"),
+        "export const base = 99;\n",
+        "utf8",
+      );
+      writeFileSync(
+        join(repo, "services/api/src/extra.ts"),
+        "export const extra = 1;\n",
+        "utf8",
+      );
+      const dirtySourceRes = collectChangedTestableFiles(repo);
+      assert.equal(dirtySourceRes.resolvedBase, "HEAD");
+      assert.equal(
+        dirtySourceRes.changed.has("services/api/src/base.ts"),
+        true,
+      );
+      assert.equal(
+        dirtySourceRes.changed.has("services/api/src/extra.ts"),
+        true,
+      );
+      assert.equal(
+        dirtySourceRes.changed.has("services/api/src/routes.ts"),
+        false,
+      );
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
@@ -162,6 +277,7 @@ describe("evaluateDiffCoverage", () => {
     );
     assert.equal(passOnlyLine10.ok, true);
     assert.equal(passOnlyLine10.statementPct, 100);
+    assert.deepEqual(passOnlyLine10.unexecutedFiles, []);
 
     const failLine20 = evaluateDiffCoverage(
       coverage,
@@ -176,6 +292,53 @@ describe("evaluateDiffCoverage", () => {
     assert.equal(failLine20.statementPct, 50);
     assert.equal(failLine20.branchPct, 50);
     assert.ok(failLine20.uncoveredDetails.length >= 2);
+  });
+
+  it("marks unexecuted files, forces ok=false, and excludes blank/comment lines when content is supplied", () => {
+    const absFile = "/repo/services/api/src/untested.ts";
+    const sampleContent = [
+      "// pure single-line comment",
+      "",
+      "/*",
+      " * multi-line block comment",
+      " */",
+      "/* inline block */ export const value = 1;",
+      "export const other = value + 1;",
+    ].join("\n");
+
+    const withContent = evaluateDiffCoverage(
+      {},
+      new Map([
+        [
+          absFile,
+          {
+            relPath: "services/api/src/untested.ts",
+            lines: new Set([1, 2, 3, 4, 5, 6, 7]),
+            content: sampleContent,
+          },
+        ],
+      ]),
+    );
+    assert.equal(withContent.ok, false);
+    assert.deepEqual(withContent.unexecutedFiles, [
+      "services/api/src/untested.ts",
+    ]);
+    assert.equal(withContent.totalStatements, 2);
+
+    const withoutContent = evaluateDiffCoverage(
+      {},
+      new Map([
+        [
+          absFile,
+          {
+            relPath: "services/api/src/untested.ts",
+            lines: new Set([1, 2, 3]),
+          },
+        ],
+      ]),
+    );
+    assert.equal(withoutContent.ok, false);
+    assert.equal(withoutContent.totalStatements, 3);
   });
 });
 
@@ -206,11 +369,108 @@ describe("evaluateMutationReport", () => {
     assert.equal(res.ok, false);
     assert.equal(res.scorePct, 50);
     assert.equal(res.survivors.length, 1);
+    assert.deepEqual(res.errors, []);
     assert.ok(res.survivors[0].includes("services/api/src/routes.ts:18:12"));
+  });
+
+  it("does not count Timeout as Killed and fails on CompileError or RuntimeError even at 100% score", () => {
+    const timeoutReport = {
+      files: {
+        "src/routes.ts": {
+          mutants: [
+            {
+              status: "Killed",
+              mutatorName: "BooleanLiteral",
+              replacement: "false",
+              location: { start: { line: 5, column: 4 } },
+            },
+            {
+              status: "Timeout",
+              mutatorName: "ConditionalExpression",
+              replacement: "true",
+              location: { start: { line: 9, column: 8 } },
+            },
+          ],
+        },
+      },
+    };
+
+    const timeoutRes = evaluateMutationReport(
+      timeoutReport,
+      "services/api",
+      80,
+    );
+    assert.equal(timeoutRes.ok, false);
+    assert.equal(timeoutRes.detected, 1);
+    assert.equal(timeoutRes.undetected, 1);
+    assert.equal(timeoutRes.scorePct, 50);
+    assert.equal(timeoutRes.survivors.length, 1);
+    assert.ok(timeoutRes.survivors[0].includes("[Timeout /"));
+
+    for (const errorStatus of ["CompileError", "RuntimeError"]) {
+      const errorReport = {
+        files: {
+          "src/routes.ts": {
+            mutants: [
+              {
+                status: "Killed",
+                mutatorName: "StringLiteral",
+                replacement: '""',
+                location: { start: { line: 2, column: 1 } },
+              },
+              {
+                status: errorStatus,
+                mutatorName: "BlockStatement",
+                replacement: "{}",
+                location: { start: { line: 12, column: 3 } },
+              },
+            ],
+          },
+        },
+      };
+      const errorRes = evaluateMutationReport(errorReport, "services/api", 80);
+      assert.equal(errorRes.scorePct, 100);
+      assert.equal(errorRes.ok, false);
+      assert.equal(errorRes.errors.length, 1);
+      assert.ok(errorRes.errors[0].includes(`[${errorStatus} /`));
+    }
   });
 });
 
+function withSimpleRepo(prefix, fn) {
+  mkdirSync(TMP_BASE, { recursive: true });
+  const repo = mkdtempSync(join(TMP_BASE, prefix));
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    writeFileSync(join(repo, ".gitignore"), ".cache/\n", "utf8");
+    writeFileSync(join(repo, "app.ts"), "export const v = 1;\n", "utf8");
+    commitAll(repo, "init");
+    return fn(repo);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+}
+
 describe("verify-receipt", () => {
+  function withCleanEnv(fn) {
+    const prev = {
+      OPENCODE_SESSION_ID: process.env.OPENCODE_SESSION_ID,
+      TUKE_AGENT_SESSION: process.env.TUKE_AGENT_SESSION,
+      CI: process.env.CI,
+    };
+    delete process.env.OPENCODE_SESSION_ID;
+    delete process.env.TUKE_AGENT_SESSION;
+    delete process.env.CI;
+    try {
+      return fn();
+    } finally {
+      for (const [key, val] of Object.entries(prev)) {
+        if (val === undefined) delete process.env[key];
+        else process.env[key] = val;
+      }
+    }
+  }
+
   it("produces identical hashes before and after git add (including deleted files), and invalidates on file edit", () => {
     mkdirSync(TMP_BASE, { recursive: true });
     const repo = mkdtempSync(join(TMP_BASE, "tuke-receipt-test-"));
@@ -237,30 +497,34 @@ describe("verify-receipt", () => {
       writeFileSync(join(repo, "hello.ts"), "export const a = 1;\n", "utf8");
 
       const written = writeVerifyReceipt(repo);
-      assert.equal(checkVerifyReceipt(repo).ok, true);
+      assert.equal(written.schemaVersion, 2);
+      assert.equal(checkVerifyReceipt(repo, { mechanicalOnly: true }).ok, true);
 
       // Staging additions and deletions with `git add -A` must NOT invalidate the receipt
       execFileSync("git", ["add", "-A"], { cwd: repo });
       assert.equal(computeWorkingTreeHash(repo).treeHash, written.treeHash);
-      assert.equal(checkVerifyReceipt(repo).ok, true);
+      assert.equal(checkVerifyReceipt(repo, { mechanicalOnly: true }).ok, true);
 
       // Retargeting a tracked symlink MUST invalidate the receipt
       rmSync(join(repo, ".opencode/skills"));
       symlinkSync("../.agents/other-skills", join(repo, ".opencode/skills"));
-      assert.equal(checkVerifyReceipt(repo).ok, false);
+      assert.equal(
+        checkVerifyReceipt(repo, { mechanicalOnly: true }).ok,
+        false,
+      );
 
       // Re-stamp and confirm editing a regular file ALSO invalidates the receipt
       writeVerifyReceipt(repo);
-      assert.equal(checkVerifyReceipt(repo).ok, true);
+      assert.equal(checkVerifyReceipt(repo, { mechanicalOnly: true }).ok, true);
       writeFileSync(join(repo, "hello.ts"), "export const a = 2;\n", "utf8");
-      const afterEdit = checkVerifyReceipt(repo);
+      const afterEdit = checkVerifyReceipt(repo, { mechanicalOnly: true });
       assert.equal(afterEdit.ok, false);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
   });
 
-  it("exempts .docs/ and .tickets/-only changes without a receipt, preserves receipt across git commit, and blocks mixed or stacked unverified code changes", () => {
+  it("exempts .docs/ and .tickets/-only changes without a receipt, preserves receipt and verifier attestation across git commit, and blocks mixed or stacked unverified code changes", () => {
     mkdirSync(TMP_BASE, { recursive: true });
     const repo = mkdtempSync(join(TMP_BASE, "tuke-receipt-docs-test-"));
     try {
@@ -271,7 +535,10 @@ describe("verify-receipt", () => {
 
       // No receipt exists yet: clean working tree is NOT exempt
       assert.equal(isDocsOrTicketsOnlyChange(repo), false);
-      assert.equal(checkVerifyReceipt(repo).ok, false);
+      assert.equal(
+        checkVerifyReceipt(repo, { mechanicalOnly: true }).ok,
+        false,
+      );
 
       // Untracked/edited .tickets/ and .docs/ files ARE exempt even without a receipt
       mkdirSync(join(repo, ".tickets/setup"), { recursive: true });
@@ -286,13 +553,31 @@ describe("verify-receipt", () => {
       // Mixing a code edit with .tickets/.docs edits is NOT exempt
       writeFileSync(join(repo, "hello.ts"), "export const a = 2;\n", "utf8");
       assert.equal(isDocsOrTicketsOnlyChange(repo), false);
-      assert.equal(checkVerifyReceipt(repo).ok, false);
+      assert.equal(
+        checkVerifyReceipt(repo, { mechanicalOnly: true }).ok,
+        false,
+      );
 
-      // Stamping a receipt and then committing code + docs preserves receipt validity for git push
+      // Stamping a receipt + verifier attestation and then committing code + docs preserves both for git push
       const stamped = writeVerifyReceipt(repo);
+      assert.equal(
+        attestVerifyReceipt(repo, {
+          verdict: "PASS",
+          summary: "verified",
+          sessionId: "ses_verifier",
+        }).ok,
+        true,
+      );
       commitAll(repo, "verified code + docs");
       assert.equal(computeWorkingTreeHash(repo).treeHash, stamped.treeHash);
-      assert.equal(checkVerifyReceipt(repo).ok, true);
+      assert.equal(
+        checkVerifyReceipt(repo, {
+          forPush: true,
+          agentMode: true,
+          committerSessionId: "ses_coder",
+        }).ok,
+        true,
+      );
 
       // Subsequent .tickets/ commit does NOT invalidate the code receipt
       writeFileSync(
@@ -302,7 +587,13 @@ describe("verify-receipt", () => {
       );
       commitAll(repo, "docs: update ticket");
       assert.equal(computeWorkingTreeHash(repo).treeHash, stamped.treeHash);
-      assert.equal(checkVerifyReceipt(repo).ok, true);
+      assert.equal(
+        checkVerifyReceipt(repo, {
+          agentMode: true,
+          committerSessionId: "ses_coder",
+        }).ok,
+        true,
+      );
 
       // Fresh clone with origin/main where unpushed commits only touch .tickets/ is exempt even without a receipt
       rmSync(join(repo, ".cache"), { recursive: true, force: true });
@@ -341,15 +632,431 @@ describe("verify-receipt", () => {
         "utf8",
       );
       commitAll(repo, "docs on top of unverified code");
-      assert.equal(checkVerifyReceipt(repo).ok, false);
-      assert.equal(checkVerifyReceipt(repo, { forPush: true }).ok, false);
+      assert.equal(
+        checkVerifyReceipt(repo, { mechanicalOnly: true }).ok,
+        false,
+      );
+      assert.equal(
+        checkVerifyReceipt(repo, { forPush: true, mechanicalOnly: true }).ok,
+        false,
+      );
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
   });
+
+  it("enforces separate-session verifier attestation, blocks FAIL and self-attestation, and allows mechanical-only/CI", () => {
+    withSimpleRepo("tuke-attest-test-", (repo) => {
+      writeVerifyReceipt(repo);
+
+      withCleanEnv(() => {
+        // Without agent env flags, mechanical check succeeds
+        assert.equal(checkVerifyReceipt(repo).ok, true);
+        // With mechanicalOnly, succeeds even without verifier
+        assert.equal(
+          checkVerifyReceipt(repo, { mechanicalOnly: true }).ok,
+          true,
+        );
+        // With CI=true, skips verifier requirement even if committerSessionId is passed
+        process.env.CI = "true";
+        assert.equal(
+          checkVerifyReceipt(repo, { committerSessionId: "ses_coder" }).ok,
+          true,
+        );
+        delete process.env.CI;
+
+        // Agent mode without attestation fails
+        assert.equal(
+          checkVerifyReceipt(repo, {
+            agentMode: true,
+            committerSessionId: "ses_coder",
+          }).ok,
+          false,
+        );
+
+        // Self-attestation by ses_coder fails when ses_coder tries to commit
+        const selfAttest = attestVerifyReceipt(repo, {
+          verdict: "PASS",
+          summary: "self",
+          sessionId: "ses_coder",
+        });
+        assert.equal(selfAttest.ok, true);
+        const selfCheck = checkVerifyReceipt(repo, {
+          committerSessionId: "ses_coder",
+        });
+        assert.equal(selfCheck.ok, false);
+        assert.ok(selfCheck.reason.includes("Self-attestation"));
+
+        // FAIL verdict blocks commit even from a distinct session
+        const failAttest = attestVerifyReceipt(repo, {
+          verdict: "FAIL",
+          summary: "found bug",
+          sessionId: "ses_verifier",
+        });
+        assert.equal(failAttest.ok, true);
+        assert.equal(
+          checkVerifyReceipt(repo, { committerSessionId: "ses_coder" }).ok,
+          false,
+        );
+
+        // PASS attestation from distinct ses_verifier allows ses_coder to commit
+        const passAttest = attestVerifyReceipt(repo, {
+          verdict: "PASS",
+          summary: "looks good",
+          sessionId: "ses_verifier",
+        });
+        assert.equal(passAttest.ok, true);
+        assert.equal(
+          checkVerifyReceipt(repo, { committerSessionId: "ses_coder" }).ok,
+          true,
+        );
+
+        // Invalid verdict and missing sessionId are rejected by attestVerifyReceipt
+        assert.equal(
+          attestVerifyReceipt(repo, {
+            verdict: "MAYBE",
+            summary: "bad",
+            sessionId: "ses_verifier",
+          }).ok,
+          false,
+        );
+        assert.equal(
+          attestVerifyReceipt(repo, {
+            verdict: "PASS",
+            summary: "no session",
+            sessionId: "",
+          }).ok,
+          false,
+        );
+
+        // Stale tree edit invalidates both attest and check
+        writeFileSync(join(repo, "app.ts"), "export const v = 2;\n", "utf8");
+        assert.equal(
+          attestVerifyReceipt(repo, {
+            verdict: "PASS",
+            summary: "stale",
+            sessionId: "ses_verifier",
+          }).ok,
+          false,
+        );
+        assert.equal(
+          checkVerifyReceipt(repo, { committerSessionId: "ses_coder" }).ok,
+          false,
+        );
+      });
+    });
+  });
+
+  it("rejects legacy schemaVersion 1 receipts and missing passing mechanical steps", () => {
+    withSimpleRepo("tuke-schema-test-", (repo) => {
+      const { treeHash } = computeWorkingTreeHash(repo);
+      mkdirSync(join(repo, ".cache"), { recursive: true });
+      writeFileSync(
+        join(repo, ".cache/verify-receipt.json"),
+        JSON.stringify({ schemaVersion: 1, treeHash }),
+        "utf8",
+      );
+      assert.equal(
+        checkVerifyReceipt(repo, { mechanicalOnly: true }).ok,
+        false,
+      );
+      assert.equal(
+        attestVerifyReceipt(repo, {
+          verdict: "PASS",
+          summary: "legacy",
+          sessionId: "ses_verifier",
+        }).ok,
+        false,
+      );
+
+      writeFileSync(
+        join(repo, ".cache/verify-receipt.json"),
+        JSON.stringify({
+          schemaVersion: 2,
+          treeHash,
+          steps: {
+            codeCheck: { ok: true },
+            coverage: { ok: false },
+            mutations: { ok: true },
+            e2e: { ok: true },
+          },
+        }),
+        "utf8",
+      );
+      assert.equal(
+        checkVerifyReceipt(repo, { mechanicalOnly: true }).ok,
+        false,
+      );
+    });
+  });
 });
 
-describe("check-files canonicalization", () => {
+describe("verify-gate-guard", () => {
+  it("blocks shell wrappers, hook bypasses, env forgery, receipt tampering, and self-attestation while allowing valid commands", () => {
+    withSimpleRepo("tuke-gate-guard-test-", (repo) => {
+      // Harmless commands pass even without a receipt
+      assert.equal(inspectAgentShellCommand(repo, "git status"), undefined);
+      assert.equal(
+        inspectAgentShellCommand(repo, 'git log --grep="git commit" -n 5'),
+        undefined,
+      );
+      assert.equal(
+        inspectAgentShellCommand(repo, "cat .cache/verify-receipt.json"),
+        undefined,
+      );
+
+      // Wrapper & bypass commands are blocked
+      assert.ok(
+        inspectAgentShellCommand(repo, "/usr/bin/git commit -m x", {
+          committerSessionId: "ses_coder",
+        }),
+      );
+      assert.ok(
+        inspectAgentShellCommand(
+          repo,
+          "command git --git-dir=.git commit -m x",
+          {
+            committerSessionId: "ses_coder",
+          },
+        ),
+      );
+      assert.ok(
+        inspectAgentShellCommand(repo, "bash -c 'git commit --no-verif -m x'", {
+          committerSessionId: "ses_coder",
+        }),
+      );
+      assert.ok(
+        inspectAgentShellCommand(
+          repo,
+          "OPENCODE_SESSION_ID=ses_other pnpm verify:attest --verdict PASS",
+          { committerSessionId: "ses_coder" },
+        ),
+      );
+      assert.ok(
+        inspectAgentShellCommand(repo, "tee .cache/verify-receipt.json", {
+          committerSessionId: "ses_coder",
+        }),
+      );
+      assert.ok(
+        inspectAgentShellCommand(
+          repo,
+          "echo '{}' > .cache/verify-receipt.json",
+          { committerSessionId: "ses_coder" },
+        ),
+      );
+      // Export session forgery across statements (;, &&, newline) is blocked
+      for (const cmd of [
+        'export OPENCODE_SESSION_ID=ses_fake; pnpm verify:attest -- --verdict PASS --summary "self"',
+        'export OPENCODE_SESSION_ID=ses_fake && pnpm verify:attest -- --verdict PASS --summary "self"',
+        "export OPENCODE_SESSION_ID=ses_fake\nnode scripts/verify-receipt.mjs attest --verdict PASS",
+        '$(git commit --no-verify -m "x")',
+        "`git push --no-verify`",
+      ]) {
+        assert.ok(
+          inspectAgentShellCommand(repo, cmd, {
+            committerSessionId: "ses_coder",
+          }),
+          `expected block for: ${cmd}`,
+        );
+      }
+
+      // Self-attested receipt is blocked via event.sessionID
+      writeVerifyReceipt(repo);
+      attestVerifyReceipt(repo, {
+        verdict: "PASS",
+        summary: "self",
+        sessionId: "ses_coder",
+      });
+      const selfBlocked = inspectAgentShellCommand(
+        repo,
+        'git commit -m "ship"',
+        { committerSessionId: "ses_coder" },
+      );
+      assert.ok(selfBlocked);
+      assert.ok(selfBlocked.includes("Self-attestation"));
+
+      // Distinct verifier PASS attestation allows valid commits, but still blocks quoted/attached bypass flags
+      attestVerifyReceipt(repo, {
+        verdict: "PASS",
+        summary: "verified",
+        sessionId: "ses_verifier",
+      });
+      assert.equal(
+        inspectAgentShellCommand(repo, 'git commit -m "ship"', {
+          committerSessionId: "ses_coder",
+        }),
+        undefined,
+      );
+      assert.equal(
+        inspectAgentShellCommand(
+          repo,
+          'git commit -m "document --no-verify and core.hooksPath; -n"',
+          { committerSessionId: "ses_coder" },
+        ),
+        undefined,
+      );
+      assert.equal(
+        inspectAgentShellCommand(repo, 'git commit -m"note"', {
+          committerSessionId: "ses_coder",
+        }),
+        undefined,
+      );
+      for (const bypassCmd of [
+        'git commit "--no-verify" -m "msg"',
+        "git commit '--no-verif' -m \"msg\"",
+        'git commit "-n" -m "msg"',
+        'git push "--no-verify"',
+        'git -c "core.hooksPath=/dev/null" commit -m "msg"',
+        'git commit -anm"fix"',
+      ]) {
+        assert.ok(
+          inspectAgentShellCommand(repo, bypassCmd, {
+            committerSessionId: "ses_coder",
+          }),
+          `expected bypass block for: ${bypassCmd}`,
+        );
+      }
+      // Attached -C"repo" still parses as a commit (blocked without receipt, allowed with valid attested receipt)
+      assert.equal(
+        inspectAgentShellCommand(repo, 'git -C"repo" commit -m x', {
+          committerSessionId: "ses_coder",
+        }),
+        undefined,
+      );
+      rmSync(join(repo, ".cache/verify-receipt.json"));
+      assert.ok(
+        inspectAgentShellCommand(repo, 'git -C"repo" commit -m x', {
+          committerSessionId: "ses_coder",
+        }),
+      );
+    });
+  });
+});
+
+describe("check-files planning & canonicalization", () => {
+  const sampleWorkspace = [
+    {
+      name: "@tuke/api-contract",
+      dir: "packages/api-contract",
+      deps: new Set(),
+      hasCheckTypes: true,
+      hasTest: true,
+      hasTestRelated: true,
+    },
+    {
+      name: "@tuke/components",
+      dir: "packages/components",
+      deps: new Set(),
+      hasCheckTypes: true,
+      hasTest: true,
+      hasTestRelated: true,
+    },
+    {
+      name: "@tuke/widgets",
+      dir: "packages/widgets",
+      deps: new Set(["@tuke/components"]),
+      hasCheckTypes: true,
+      hasTest: true,
+      hasTestRelated: true,
+    },
+    {
+      name: "@tuke/features",
+      dir: "packages/features",
+      deps: new Set(["@tuke/components", "@tuke/widgets"]),
+      hasCheckTypes: true,
+      hasTest: true,
+      hasTestRelated: true,
+    },
+    {
+      name: "@tuke/app-web",
+      dir: "apps/web",
+      deps: new Set([
+        "@tuke/api-contract",
+        "@tuke/components",
+        "@tuke/features",
+      ]),
+      hasCheckTypes: true,
+      hasTest: true,
+      hasTestRelated: true,
+    },
+    {
+      name: "@tuke/service-api",
+      dir: "services/api",
+      deps: new Set(["@tuke/api-contract"]),
+      hasCheckTypes: true,
+      hasTest: true,
+      hasTestRelated: true,
+    },
+  ];
+
+  it("computes transitive reverse dependents via BFS and terminates on cycles", () => {
+    const cyclic = [
+      { name: "a", dir: "packages/a", deps: new Set(["c"]) },
+      { name: "b", dir: "packages/b", deps: new Set(["a"]) },
+      { name: "c", dir: "packages/c", deps: new Set(["b"]) },
+    ];
+    assert.deepEqual(
+      computeTransitiveDependents(cyclic, ["a"]).map((p) => p.name),
+      ["b", "c"],
+    );
+    assert.deepEqual(
+      computeTransitiveDependents(sampleWorkspace, ["@tuke/components"]).map(
+        (p) => p.name,
+      ),
+      ["@tuke/widgets", "@tuke/features", "@tuke/app-web"],
+    );
+  });
+
+  it("plans transitive typechecks, downstream tests, and full-repo jscpd for shared source edits", () => {
+    const checks = planFileChecks(sampleWorkspace, [
+      "packages/components/icons/Icons.tsx",
+    ]);
+    const labels = checks.map((c) => c.label);
+    for (const dir of [
+      "packages/components",
+      "packages/widgets",
+      "packages/features",
+      "apps/web",
+    ]) {
+      assert.equal(labels.includes(`check:types (${dir})`), true);
+    }
+    for (const dir of ["packages/widgets", "packages/features", "apps/web"]) {
+      assert.equal(labels.includes(`vitest (${dir})`), true);
+    }
+    assert.equal(labels.includes("vitest related (packages/components)"), true);
+    const jscpd = checks.find((c) => c.label === "jscpd");
+    assert.deepEqual(jscpd?.args, ["exec", "jscpd", "--config", ".jscpd.json"]);
+  });
+
+  it("keeps test-only edits local without scheduling downstream full test suites", () => {
+    const checks = planFileChecks(sampleWorkspace, [
+      "packages/components/icons/Icons.test.tsx",
+    ]);
+    const labels = checks.map((c) => c.label);
+    assert.equal(labels.includes("vitest related (packages/components)"), true);
+    assert.equal(labels.includes("vitest (packages/widgets)"), false);
+    assert.equal(labels.includes("vitest (packages/features)"), false);
+    assert.equal(labels.includes("vitest (apps/web)"), false);
+    assert.equal(labels.includes("check:types (packages/components)"), true);
+    assert.equal(labels.includes("check:types (apps/web)"), true);
+  });
+
+  it("propagates api-contract edits to both apps/web and services/api", () => {
+    const checks = planFileChecks(sampleWorkspace, [
+      "packages/api-contract/index.ts",
+    ]);
+    const labels = checks.map((c) => c.label);
+    assert.equal(labels.includes("check:types (packages/api-contract)"), true);
+    assert.equal(labels.includes("check:types (apps/web)"), true);
+    assert.equal(labels.includes("check:types (services/api)"), true);
+    assert.equal(labels.includes("vitest (apps/web)"), true);
+    assert.equal(labels.includes("vitest (services/api)"), true);
+    assert.equal(
+      labels.includes("vitest related (packages/api-contract)"),
+      true,
+    );
+  });
+
   it("resolves symlinked skill paths to their canonical .agents/skills paths and rejects outside symlinks", () => {
     mkdirSync(TMP_BASE, { recursive: true });
     const repo = mkdtempSync(join(TMP_BASE, "tuke-check-files-"));
@@ -379,5 +1086,113 @@ describe("check-files canonicalization", () => {
       rmSync(repo, { recursive: true, force: true });
       rmSync(outside, { recursive: true, force: true });
     }
+  });
+});
+
+describe("github actions verify workflow", () => {
+  it("pins the clean-room CI toolchain, ordering, docs fast-path, and receipt check", () => {
+    const workflow = readFileSync(".github/workflows/verify.yml", "utf8");
+    const pnpmSetupIdx = workflow.indexOf("pnpm/action-setup@v6");
+    const nodeSetupIdx = workflow.indexOf("actions/setup-node@v4");
+
+    assert.ok(pnpmSetupIdx > 0, "expected pnpm/action-setup@v6");
+    assert.ok(nodeSetupIdx > 0, "expected actions/setup-node@v4");
+    assert.ok(
+      pnpmSetupIdx < nodeSetupIdx,
+      "pnpm/action-setup@v6 must run before actions/setup-node@v4",
+    );
+    assert.ok(workflow.includes("fetch-depth: 0"));
+    assert.ok(workflow.includes('node-version: "24"'));
+    assert.ok(workflow.includes("pnpm install --frozen-lockfile"));
+    assert.ok(workflow.includes(".docs/"));
+    assert.ok(workflow.includes(".tickets/"));
+    assert.ok(
+      workflow.includes(
+        "pnpm --filter @tuke/app-web exec playwright install --with-deps chromium",
+      ),
+    );
+    assert.ok(workflow.includes("TUKE_DIFF_BASE"));
+    assert.ok(workflow.includes("run: task verify"));
+    assert.ok(
+      workflow.includes("pnpm verify:receipt:check -- --mechanical-only"),
+    );
+    assert.ok(
+      workflow.includes("docker compose -f compose.services.yaml logs"),
+    );
+    assert.ok(
+      workflow.includes("docker compose -f compose.services.yaml down -v"),
+    );
+    assert.ok(!workflow.includes("corepack enable"));
+    assert.ok(workflow.includes("--no-renames"));
+    assert.ok(!workflow.includes("grep -Evq"));
+  });
+
+  it("executes the workflow docs-only detection safely across large diffs, renames, and zero/empty pushes", () => {
+    const workflow = readFileSync(".github/workflows/verify.yml", "utf8");
+    const stepMatch =
+      /- name: Detect docs\/tickets-only changes[\s\S]*?run: \|\n(?<body>[\s\S]*?)\n\n {6}- name:/u.exec(
+        workflow,
+      );
+    assert.ok(stepMatch?.groups?.body, "could not extract detect step script");
+    const script = stepMatch.groups.body.replace(/^ {10}/gmu, "");
+
+    withSimpleRepo("tuke-ci-detect-", (repo) => {
+      const runDetect = (envOverrides) => {
+        mkdirSync(join(repo, ".cache"), { recursive: true });
+        const outFile = join(repo, ".cache/github-output");
+        writeFileSync(outFile, "", "utf8");
+        execFileSync("bash", ["-c", script], {
+          cwd: repo,
+          env: {
+            ...process.env,
+            GITHUB_OUTPUT: outFile,
+            EVENT_NAME: "push",
+            BASE_REF: "",
+            BEFORE_SHA: "",
+            ...envOverrides,
+          },
+        });
+        return readFileSync(outFile, "utf8").trim();
+      };
+
+      const baseSha = execFileSync("git", ["rev-parse", "HEAD"], {
+        cwd: repo,
+        encoding: "utf8",
+      }).trim();
+
+      // Empty diff and zero-SHA initial push fail closed (docs_only=false)
+      assert.equal(runDetect({ BEFORE_SHA: baseSha }), "docs_only=false");
+      assert.equal(
+        runDetect({ BEFORE_SHA: "0".repeat(40) }),
+        "docs_only=false",
+      );
+
+      // Docs-only commit passes fast-path
+      mkdirSync(join(repo, ".docs"), { recursive: true });
+      writeFileSync(join(repo, ".docs/note.md"), "# note\n", "utf8");
+      commitAll(repo, "docs only");
+      const docsSha = execFileSync("git", ["rev-parse", "HEAD"], {
+        cwd: repo,
+        encoding: "utf8",
+      }).trim();
+      assert.equal(runDetect({ BEFORE_SHA: baseSha }), "docs_only=true");
+
+      // Rename from source into .docs/ MUST NOT fast-path (requires --no-renames)
+      execFileSync("git", ["mv", "app.ts", ".docs/moved.md"], { cwd: repo });
+      commitAll(repo, "rename source into docs");
+      assert.equal(runDetect({ BEFORE_SHA: docsSha }), "docs_only=false");
+
+      // Large (>64KB) diff with a single code file + many docs files MUST stay docs_only=false
+      const preBigSha = execFileSync("git", ["rev-parse", "HEAD"], {
+        cwd: repo,
+        encoding: "utf8",
+      }).trim();
+      writeFileSync(join(repo, "src-trigger.ts"), "export const x = 1;\n");
+      for (let i = 0; i < 4000; i++) {
+        writeFileSync(join(repo, `.docs/file-${i}.md`), "x\n");
+      }
+      commitAll(repo, "big mixed diff");
+      assert.equal(runDetect({ BEFORE_SHA: preBigSha }), "docs_only=false");
+    });
   });
 });
