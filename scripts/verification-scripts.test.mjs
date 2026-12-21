@@ -10,7 +10,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { handlePreToolUse } from "./agy-pre-tool-hook.mjs";
+import {
+  handlePreToolUse,
+  VERIFIER_WRITE_DENY_REASON,
+} from "./agy-pre-tool-hook.mjs";
 import {
   evaluateDiffCoverage,
   persistCoverageArtifact,
@@ -1825,6 +1828,69 @@ describe("git-identity and agy-pre-tool-hook", () => {
       });
       assert.equal(noVerifyCommit.decision, "deny");
       assert.match(noVerifyCommit.reason, /Bypassing git verification hooks/u);
+
+      // Read-only verifier guard denies edit_file/write_file during active verification pass
+      writeVerifyReceipt(repo, {
+        runnerSessionId: "ses_builder",
+      });
+      for (const writeTool of ["edit_file", "write_file"]) {
+        assert.deepEqual(
+          handlePreToolUse({
+            cwd: repo,
+            conversationId: "ses_verifier",
+            toolCall: { name: writeTool, args: { Path: join(repo, "app.ts") } },
+          }),
+          { decision: "deny", reason: VERIFIER_WRITE_DENY_REASON },
+        );
+        // Builder session itself is allowed to write
+        assert.deepEqual(
+          handlePreToolUse({
+            cwd: repo,
+            conversationId: "ses_builder",
+            toolCall: { name: writeTool, args: { Path: join(repo, "app.ts") } },
+          }),
+          { decision: "allow" },
+        );
+      }
+
+      // After verifier attests PASS, verifier remains read-only while a new builder session is allowed
+      attestVerifyReceipt(repo, {
+        sessionId: "ses_verifier",
+        verdict: "PASS",
+        summary: "Verified",
+      });
+      assert.deepEqual(
+        handlePreToolUse({
+          cwd: repo,
+          conversationId: "ses_verifier",
+          toolCall: { name: "edit_file", args: { Path: join(repo, "app.ts") } },
+        }),
+        { decision: "deny", reason: VERIFIER_WRITE_DENY_REASON },
+      );
+      assert.deepEqual(
+        handlePreToolUse({
+          cwd: repo,
+          conversationId: "ses_next_builder",
+          toolCall: { name: "edit_file", args: { Path: join(repo, "app.ts") } },
+        }),
+        { decision: "allow" },
+      );
+
+      // Explicit verifier session env denies edits unconditionally
+      assert.deepEqual(
+        handlePreToolUse(
+          {
+            cwd: repo,
+            conversationId: "ses_any",
+            toolCall: {
+              name: "write_file",
+              args: { Path: join(repo, "app.ts") },
+            },
+          },
+          { env: { TUKE_VERIFIER_SESSION: "1" } },
+        ),
+        { decision: "deny", reason: VERIFIER_WRITE_DENY_REASON },
+      );
     });
 
     // OpenCode verify-gate plugin wires inspectAgentFileRead for read tool parity
@@ -1838,7 +1904,10 @@ describe("git-identity and agy-pre-tool-hook", () => {
   it("executes .agents/hooks.json command end-to-end and wires pre-commit/pre-push before is-exempt", () => {
     const hooksConfig = JSON.parse(readFileSync(".agents/hooks.json", "utf8"));
     const group = hooksConfig["verify-gate-and-git-identity"].PreToolUse[0];
-    assert.equal(group.matcher, "run_command|read_file|view_file");
+    assert.equal(
+      group.matcher,
+      "run_command|read_file|view_file|edit_file|write_file",
+    );
     const hookCmd = group.hooks[0].command;
     assert.equal(hookCmd, "node ../scripts/agy-pre-tool-hook.mjs");
 

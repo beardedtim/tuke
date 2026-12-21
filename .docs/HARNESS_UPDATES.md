@@ -49,9 +49,9 @@ Design principle (from `writing-for-agents` + `/retro`): keep `AGENTS.md` tiny (
 
 ### Changes to Make
 
-- [ ] **`scripts/verify-receipt.mjs`:** Gate `attestVerifyReceipt`'s `walkthrough.json` failure strictly on `structuredAttestation.status === "PASS"`. When `status === "FAIL"`, still record `attestation.json`, update `.cache/verify-receipt.json`, and call `renderProofBundle` (gracefully ignoring broken `walkthrough.json` JSON syntax in `renderProofBundle` by surfacing a validation error instead of throwing).
-- [ ] **`.agents/hooks.json` (`PreToolUse` on `edit_file` / `write_file`):** Deny file edits when `conversationId` differs from `.cache/verify-receipt.json.runnerSessionId` during an active verification pass (or when running inside a `verifier` subagent session).
-- [ ] **Unit tests (`scripts/proof.test.mjs`):** Assert `attestVerifyReceipt` with `status: "FAIL"` succeeds and renders `BLOCKED` HTML even when `walkthrough.json` is missing, incomplete, or syntactically invalid JSON.
+- [x] **`scripts/verify-receipt.mjs`:** Gate `attestVerifyReceipt`'s `walkthrough.json` failure strictly on `structuredAttestation.status === "PASS"`. When `status === "FAIL"`, still record `attestation.json`, update `.cache/verify-receipt.json`, and call `renderProofBundle` (gracefully ignoring broken `walkthrough.json` JSON syntax in `renderProofBundle` by surfacing a validation error instead of throwing).
+- [x] **`.agents/hooks.json` (`PreToolUse` on `edit_file` / `write_file`):** Deny file edits when `conversationId` differs from `.cache/verify-receipt.json.runnerSessionId` during an active verification pass (or when running inside a `verifier` subagent session).
+- [x] **Unit tests (`scripts/proof.test.mjs`):** Assert `attestVerifyReceipt` with `status: "FAIL"` succeeds and renders `BLOCKED` HTML even when `walkthrough.json` is missing, incomplete, or syntactically invalid JSON.
 
 ---
 

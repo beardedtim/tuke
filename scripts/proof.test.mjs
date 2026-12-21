@@ -1686,7 +1686,34 @@ describe("serve-proof", () => {
         nonBlockingNotes: [],
       };
 
-      // Attesting before walkthrough.json exists auto-renders index.html (still BLOCKED due to missing walkthrough),
+      // FAIL attestation succeeds and renders BLOCKED HTML with blockingFindings even when walkthrough.json is missing
+      const failAtt = {
+        ...validAtt,
+        status: "FAIL",
+        summary: "Walkthrough is missing or invalid; blocking merge.",
+        blockingFindings: [
+          {
+            location: "walkthrough.json",
+            category: "receipt",
+            summary: "Explain every changed edit before passing verification.",
+            requiredEvidence:
+              "Valid walkthrough.json explaining 100% of facts.edits[].",
+          },
+        ],
+      };
+      const failMissingWt = attestVerifyReceipt(repo, {
+        sessionId: "ses_verify",
+        attestation: failAtt,
+      });
+      assert.equal(failMissingWt.ok, true);
+      assert.equal(failMissingWt.dashboardVerdict, "BLOCKED");
+      assert.ok(
+        readFileSync(failMissingWt.dashboardPath, "utf8").includes(
+          "Explain every changed edit before passing verification.",
+        ),
+      );
+
+      // Attesting PASS before walkthrough.json exists auto-renders index.html (still BLOCKED due to missing walkthrough),
       // and checkVerifyReceipt in agentMode rejects until walkthrough.json explains 100% of facts.edits[]
       const preWtAttest = attestVerifyReceipt(repo, {
         sessionId: "ses_verify",
@@ -1702,7 +1729,8 @@ describe("serve-proof", () => {
       assert.equal(missingWtCheck.ok, false);
       assert.match(missingWtCheck.reason, /Missing Change Proof walkthrough/u);
 
-      // Malformed/incomplete walkthrough.json is rejected by both attestVerifyReceipt and checkVerifyReceipt
+      // Incomplete walkthrough.json is rejected by PASS attestation and checkVerifyReceipt,
+      // but FAIL attestation still records attestation.json and renders BLOCKED HTML
       const bundleDir = join(repo, ".verification", snapshot.treeHash);
       const wtPath = join(bundleDir, "walkthrough.json");
       writeFileSync(
@@ -1733,6 +1761,50 @@ describe("serve-proof", () => {
       });
       assert.equal(invalidWtCheck.ok, false);
       assert.match(invalidWtCheck.reason, /Invalid Change Proof walkthrough/u);
+
+      const failIncompleteWt = attestVerifyReceipt(repo, {
+        sessionId: "ses_verify",
+        attestation: failAtt,
+      });
+      assert.equal(failIncompleteWt.ok, true);
+      assert.equal(failIncompleteWt.dashboardVerdict, "BLOCKED");
+      assert.equal(failIncompleteWt.receipt.proof.walkthroughPath, undefined);
+      assert.ok(
+        readFileSync(failIncompleteWt.dashboardPath, "utf8").includes(
+          "Explain every changed edit before passing verification.",
+        ),
+      );
+
+      // Syntactically invalid walkthrough.json is rejected by PASS attestation,
+      // while FAIL attestation succeeds and renders BLOCKED HTML surfacing the parse error
+      writeFileSync(wtPath, "{not-valid-json", "utf8");
+      assert.equal(
+        attestVerifyReceipt(repo, {
+          sessionId: "ses_verify",
+          attestation: validAtt,
+        }).ok,
+        false,
+      );
+      const failSyntaxWt = attestVerifyReceipt(repo, {
+        sessionId: "ses_verify",
+        attestation: failAtt,
+      });
+      assert.equal(failSyntaxWt.ok, true);
+      assert.equal(failSyntaxWt.dashboardVerdict, "BLOCKED");
+      const syntaxHtml = readFileSync(failSyntaxWt.dashboardPath, "utf8");
+      assert.ok(syntaxHtml.includes("walkthrough.json is not valid JSON"));
+      assert.ok(
+        syntaxHtml.includes(
+          "Explain every changed edit before passing verification.",
+        ),
+      );
+
+      const failStatusCheck = checkVerifyReceipt(repo, {
+        agentMode: true,
+        committerSessionId: "ses_build",
+      });
+      assert.equal(failStatusCheck.ok, false);
+      assert.match(failStatusCheck.reason, /status: FAIL/u);
 
       // Valid walkthrough explaining 100% of facts.edits[] -> attestVerifyReceipt auto-renders PASS dashboard
       // and checkVerifyReceipt passes in agentMode
