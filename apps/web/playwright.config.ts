@@ -5,6 +5,9 @@ const repoRoot = resolve(import.meta.dirname, "../..");
 const apiPort = Number(process.env.E2E_API_PORT ?? "3101");
 const webPort = Number(process.env.E2E_WEB_PORT ?? "4273");
 const externalBaseUrl = process.env.E2E_BASE_URL;
+const proofArtifactsDir = process.env.TUKE_PROOF_ARTIFACTS_DIR?.trim()
+  ? resolve(process.env.TUKE_PROOF_ARTIFACTS_DIR.trim())
+  : undefined;
 const baseURL = externalBaseUrl ?? `http://localhost:${webPort}`;
 
 export default defineConfig({
@@ -16,6 +19,20 @@ export default defineConfig({
   workers: 1,
   timeout: 45_000,
   globalSetup: "./e2e/global-setup.ts",
+  ...(proofArtifactsDir
+    ? {
+        outputDir: resolve(proofArtifactsDir, "playwright/test-results"),
+        reporter: [
+          ["list"],
+          [
+            "json",
+            {
+              outputFile: resolve(proofArtifactsDir, "playwright/report.json"),
+            },
+          ],
+        ],
+      }
+    : {}),
   use: {
     baseURL,
     trace: "retain-on-failure",

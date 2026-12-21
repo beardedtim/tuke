@@ -1,3 +1,5 @@
+import { writeProofJson } from "./proof-artifacts.ts";
+
 const GRAFANA_URL = process.env.GRAFANA_URL ?? "http://localhost:3000";
 const ALLOY_URL = process.env.ALLOY_URL ?? "http://localhost:12345";
 
@@ -113,12 +115,14 @@ export interface DistributedTraceSummary {
   readonly services: ReadonlySet<string>;
   readonly spanNames: readonly string[];
   readonly errorSpans: readonly string[];
+  readonly rawBody?: TempoTraceResponse;
 }
 
 export async function waitForDistributedTrace(
   traceId: string,
   requiredServices: readonly string[],
   timeoutMs = 20_000,
+  options?: { readonly artifactRelPath?: string },
 ): Promise<DistributedTraceSummary> {
   const deadline = Date.now() + timeoutMs;
   const url = `${GRAFANA_URL}/api/datasources/proxy/uid/tempo/api/traces/${traceId}`;
@@ -156,8 +160,12 @@ export async function waitForDistributedTrace(
         }
       }
 
-      lastSummary = { traceId, services, spanNames, errorSpans };
+      lastSummary = { traceId, services, spanNames, errorSpans, rawBody: body };
       if (requiredServices.every((svc) => services.has(svc))) {
+        writeProofJson(
+          options?.artifactRelPath ?? `telemetry/tempo-${traceId}.json`,
+          body,
+        );
         return lastSummary;
       }
     }
@@ -174,11 +182,13 @@ export async function waitForLokiLogs(options: {
   readonly startMs: number;
   readonly minLines?: number;
   readonly timeoutMs?: number;
+  readonly artifactRelPath?: string;
 }): Promise<readonly string[]> {
   const minLines = options.minLines ?? 1;
   const timeoutMs = options.timeoutMs ?? 20_000;
   const deadline = Date.now() + timeoutMs;
   const startNs = `${BigInt(Math.max(0, options.startMs - 2_000)) * 1_000_000n}`;
+  let lastBody: LokiQueryRangeResponse | undefined;
 
   while (Date.now() < deadline) {
     const endNs = `${BigInt(Date.now() + 2_000) * 1_000_000n}`;
@@ -193,10 +203,17 @@ export async function waitForLokiLogs(options: {
     );
     if (res.ok) {
       const body = (await res.json()) as LokiQueryRangeResponse;
+      lastBody = body;
       const lines = (body.data?.result ?? []).flatMap((stream) =>
         stream.values.map(([, line]) => line),
       );
       if (lines.length >= minLines) {
+        if (options.artifactRelPath) {
+          writeProofJson(options.artifactRelPath, {
+            query: options.query,
+            response: body,
+          });
+        }
         return lines;
       }
     }
@@ -204,6 +221,12 @@ export async function waitForLokiLogs(options: {
   }
 
   if (minLines === 0) {
+    if (options.artifactRelPath) {
+      writeProofJson(options.artifactRelPath, {
+        query: options.query,
+        response: lastBody ?? { status: "success", data: { result: [] } },
+      });
+    }
     return [];
   }
 

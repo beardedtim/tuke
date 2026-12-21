@@ -1,6 +1,11 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignore": ["**/.stryker-tmp/**", "**/dist/**", "**/coverage/**"],
+  "ignore": [
+    "**/.stryker-tmp/**",
+    "**/.verification/**",
+    "**/dist/**",
+    "**/coverage/**"
+  ],
   "workspaces": {
     ".": {
       "entry": ["scripts/*.mjs"],

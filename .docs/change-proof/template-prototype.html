@@ -1,0 +1,3095 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Change Proof Dashboard Template (tuke)</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --canvas: #f8fafc;
+      --surface: #ffffff;
+      --surface-subtle: #f1f5f9;
+      --ink: #0f172a;
+      --ink-muted: #475569;
+      --ink-soft: #5b6b80;
+      --line: #cbd5e1;
+      --line-soft: #e2e8f0;
+      --accent: #1d4ed8;
+      --accent-hover: #1e40af;
+      --accent-wash: #eff6ff;
+      --pass: #166534;
+      --pass-line: #86efac;
+      --pass-wash: #ecfdf5;
+      --warn: #92400e;
+      --warn-line: #fcd34d;
+      --warn-wash: #fffbeb;
+      --fail: #991b1b;
+      --fail-line: #fca5a5;
+      --fail-wash: #fef2f2;
+      --diff-add-bg: #ecfdf5;
+      --diff-add-ink: #14532d;
+      --diff-del-bg: #fef2f2;
+      --diff-del-ink: #7f1d1d;
+      --code-bg: #f8fafc;
+      --focus-ring: #1d4ed8;
+      --radius-panel: 10px;
+      --radius-control: 6px;
+      --radius-tag: 4px;
+      --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+      --rail-w: 248px;
+    }
+
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --canvas: #0e131b;
+      --surface: #151c27;
+      --surface-subtle: #1c2635;
+      --ink: #f1f5f9;
+      --ink-muted: #cbd5e1;
+      --ink-soft: #94a3b8;
+      --line: #334155;
+      --line-soft: #243044;
+      --accent: #60a5fa;
+      --accent-hover: #93c5fd;
+      --accent-wash: #172554;
+      --pass: #4ade80;
+      --pass-line: #166534;
+      --pass-wash: #0f291a;
+      --warn: #fbbf24;
+      --warn-line: #854d0e;
+      --warn-wash: #2b200b;
+      --fail: #f87171;
+      --fail-line: #7f1d1d;
+      --fail-wash: #2d1417;
+      --diff-add-bg: #0f291a;
+      --diff-add-ink: #bbf7d0;
+      --diff-del-bg: #2d1417;
+      --diff-del-ink: #fecaca;
+      --code-bg: #0b1017;
+      --focus-ring: #60a5fa;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after {
+        animation-duration: 0.01ms;
+        transition-duration: 0.01ms;
+      }
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.55;
+      background: var(--canvas);
+      color: var(--ink);
+      overflow-x: hidden;
+    }
+
+    button, select, summary, a[href] {
+      cursor: pointer;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
+
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 0;
+      z-index: 100;
+      background: var(--accent);
+      color: #ffffff;
+      padding: 10px 16px;
+      border-radius: 0 0 var(--radius-control) 0;
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    .skip-link:focus {
+      left: 0;
+    }
+
+    /* Top utility bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .topbar-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 10px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      font-weight: 650;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-repo {
+      color: var(--ink-muted);
+      font-weight: 500;
+    }
+
+    .topbar-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .scenario-label {
+      font-size: 13px;
+      color: var(--ink-muted);
+      margin-right: 2px;
+    }
+
+    .btn {
+      appearance: none;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 550;
+      line-height: 1.2;
+      min-height: 36px;
+      padding: 7px 12px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink);
+      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+    }
+
+    .btn:hover {
+      background: var(--surface-subtle);
+      border-color: var(--ink-soft);
+    }
+
+    .btn:active {
+      background: var(--line-soft);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    html[data-theme="dark"] .btn-primary {
+      color: #0b1017;
+    }
+
+    .btn-toggle[aria-pressed="true"] {
+      background: var(--accent-wash);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .btn-inline {
+      min-height: 28px;
+      padding: 3px 9px;
+      font-size: 12px;
+      margin-left: 4px;
+    }
+
+    .select-control {
+      font: inherit;
+      font-size: 13px;
+      font-weight: 550;
+      min-height: 36px;
+      padding: 6px 10px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink);
+    }
+
+    .sample-banner {
+      background: var(--accent-wash);
+      border-bottom: 1px solid var(--line-soft);
+      color: var(--ink);
+      font-size: 13px;
+      padding: 8px 20px;
+    }
+
+    .sample-banner-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* Main shell */
+    .shell {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+      display: grid;
+      grid-template-columns: var(--rail-w) minmax(0, 1fr);
+      gap: 40px;
+      align-items: start;
+    }
+
+    main section[id] {
+      scroll-margin-top: 76px;
+    }
+
+    /* Left index rail */
+    .rail {
+      position: sticky;
+      top: 76px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .verdict-box {
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .verdict-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 650;
+      padding: 5px 10px;
+      border-radius: var(--radius-tag);
+      border: 1px solid currentColor;
+    }
+
+    .verdict-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: currentColor;
+      flex: none;
+    }
+
+    .tone-pass { color: var(--pass); background: var(--pass-wash); border-color: var(--pass-line); }
+    .tone-warn { color: var(--warn); background: var(--warn-wash); border-color: var(--warn-line); }
+    .tone-fail { color: var(--fail); background: var(--fail-wash); border-color: var(--fail-line); }
+    .tone-info { color: var(--accent); background: var(--accent-wash); border-color: var(--line); }
+
+    .verdict-sub {
+      margin: 10px 0 0;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .rail-nav-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .rail-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      min-height: 36px;
+      border-radius: var(--radius-control);
+      color: var(--ink-muted);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 500;
+      border-left: 2px solid transparent;
+    }
+
+    .rail-link:hover {
+      background: var(--surface-subtle);
+      color: var(--ink);
+    }
+
+    .rail-link[aria-current="location"] {
+      background: var(--accent-wash);
+      color: var(--accent);
+      border-left-color: var(--accent);
+      font-weight: 600;
+    }
+
+    .rail-count {
+      font-size: 12px;
+      color: var(--ink-soft);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .rail-group-title {
+      margin: 0 0 8px;
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--ink);
+    }
+
+    .layer-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13px;
+    }
+
+    .layer-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      color: var(--ink-muted);
+    }
+
+    .ring-label {
+      font-size: 12px;
+      color: var(--ink-soft);
+      border: 1px solid var(--line-soft);
+      background: var(--surface);
+      padding: 1px 6px;
+      border-radius: var(--radius-tag);
+      white-space: nowrap;
+    }
+
+    .untouched-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .untouched-chip {
+      padding: 2px 7px;
+      border-radius: var(--radius-tag);
+      background: var(--surface-subtle);
+      border: 1px solid var(--line-soft);
+    }
+
+    .mono-meta {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-muted);
+      word-break: break-all;
+    }
+
+    /* Main reading column */
+    .main {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 44px;
+    }
+
+    .hero {
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    h1 {
+      margin: 0 0 10px;
+      font-size: clamp(24px, 3vw, 32px);
+      line-height: 1.2;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      max-width: 30ch;
+    }
+
+    h2 {
+      margin: 0 0 6px;
+      font-size: 20px;
+      line-height: 1.3;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+    }
+
+    h3 {
+      margin: 0 0 6px;
+      font-size: 15px;
+      font-weight: 650;
+    }
+
+    .lead {
+      margin: 0;
+      max-width: 68ch;
+      color: var(--ink-muted);
+      font-size: 16px;
+    }
+
+    .meta-strip {
+      margin-top: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 22px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .meta-pair strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    /* Horizontal ledger bar (not card soup) */
+    .proof-ledger {
+      margin-top: 22px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      background: var(--surface);
+    }
+
+    .ledger-cell {
+      padding: 14px 16px;
+      border-right: 1px solid var(--line-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .ledger-cell:last-child {
+      border-right: none;
+    }
+
+    .ledger-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .ledger-label {
+      font-size: 12px;
+      color: var(--ink-muted);
+      font-weight: 500;
+    }
+
+    .info-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ink-muted);
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 700;
+      min-width: 28px;
+      min-height: 28px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+    }
+
+    .info-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--surface-subtle);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+    }
+
+    .info-btn:hover .info-dot {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-wash);
+    }
+
+    .info-btn[aria-expanded="true"] .info-dot {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    html[data-theme="dark"] .info-btn[aria-expanded="true"] .info-dot {
+      color: #0b1017;
+    }
+
+    .term-drawer {
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--line);
+      border-left: 1px solid var(--line-soft);
+      border-right: 1px solid var(--line-soft);
+      padding: 12px 16px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      font-size: 13.5px;
+    }
+
+    .term-drawer p {
+      margin: 0;
+      max-width: 72ch;
+      color: var(--ink);
+    }
+
+    .term-drawer .term-goal {
+      margin-top: 4px;
+      color: var(--ink-muted);
+    }
+
+    .term-inline-note {
+      margin: 6px 0 0;
+      font-size: 12.5px;
+      color: var(--ink-soft);
+      max-width: 70ch;
+    }
+
+    .term-link {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      padding: 0;
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    .term-link:hover {
+      color: var(--accent-hover);
+    }
+
+    dialog.glossary-dialog {
+      max-width: min(680px, calc(100vw - 24px));
+      width: 100%;
+      max-height: calc(100vh - 48px);
+      overflow-y: auto;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-panel);
+      background: var(--surface);
+      color: var(--ink);
+    }
+
+    dialog.glossary-dialog::backdrop {
+      background: rgba(15, 23, 42, 0.55);
+    }
+
+    .dialog-head {
+      position: sticky;
+      top: 0;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .dialog-head h2 {
+      margin: 0;
+      font-size: 18px;
+    }
+
+    .glossary-list {
+      margin: 0;
+      padding: 4px 18px 18px;
+    }
+
+    .glossary-item {
+      padding: 14px 0;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .glossary-item:last-child {
+      border-bottom: none;
+      padding-bottom: 4px;
+    }
+
+    .glossary-item dt {
+      font-weight: 650;
+      font-size: 14.5px;
+      color: var(--ink);
+      margin-bottom: 4px;
+    }
+
+    .glossary-item dd {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--ink-muted);
+      line-height: 1.5;
+    }
+
+    .glossary-goal {
+      display: block;
+      margin-top: 4px;
+      color: var(--ink);
+    }
+
+    .ledger-value {
+      font-size: 20px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    .ledger-note {
+      font-size: 12px;
+      color: var(--ink-soft);
+    }
+
+    /* Attention callout for gaps / actions */
+    .attention {
+      margin-top: 20px;
+      padding: 14px 16px;
+      border-radius: var(--radius-panel);
+      border: 1px solid var(--warn-line);
+      background: var(--warn-wash);
+      color: var(--ink);
+    }
+
+    .attention.is-fail {
+      border-color: var(--fail-line);
+      background: var(--fail-wash);
+    }
+
+    .attention.is-pass {
+      border-color: var(--pass-line);
+      background: var(--pass-wash);
+    }
+
+    .attention-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-weight: 650;
+      font-size: 14px;
+    }
+
+    .attention-list {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .section-desc {
+      margin: 0;
+      max-width: 68ch;
+      color: var(--ink-muted);
+      font-size: 14px;
+    }
+
+    /* Inline status tag */
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: var(--radius-tag);
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+
+    /* Claims matrix */
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 0 0 12px;
+      padding: 0;
+      border: 0;
+      min-width: 0;
+    }
+
+    .claims-list {
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      background: var(--surface);
+    }
+
+    .claim-row {
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .claim-row:last-child {
+      border-bottom: none;
+    }
+
+    .claim-trigger {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 0;
+      padding: 13px 16px;
+      color: var(--ink);
+      display: grid;
+      grid-template-columns: 118px minmax(0, 1fr) auto;
+      gap: 14px;
+      align-items: start;
+      font: inherit;
+    }
+
+    .claim-trigger:hover {
+      background: var(--surface-subtle);
+    }
+
+    .claim-title {
+      font-weight: 600;
+      font-size: 14px;
+      display: block;
+    }
+
+    .claim-summary {
+      font-size: 13px;
+      color: var(--ink-muted);
+      display: block;
+      margin-top: 2px;
+      max-width: 68ch;
+    }
+
+    .claim-caret {
+      font-size: 12px;
+      color: var(--ink-soft);
+      font-weight: 600;
+      padding-top: 2px;
+    }
+
+    .claim-detail {
+      padding: 0 16px 14px 148px;
+      font-size: 13px;
+      color: var(--ink-muted);
+      background: var(--canvas);
+      border-top: 1px solid var(--line-soft);
+    }
+
+    .claim-detail-inner {
+      padding-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .evidence-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .evidence-ref {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 3px 8px;
+      border-radius: var(--radius-tag);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      color: var(--ink);
+    }
+
+    /* Data flow schematic */
+    .flow-panel {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-panel);
+      padding: 16px;
+      margin-bottom: 20px;
+      overflow-x: auto;
+    }
+
+    .flow-caption {
+      font-size: 13px;
+      color: var(--ink-muted);
+      margin: 0 0 10px;
+    }
+
+    .flow-diagram {
+      display: flex;
+      align-items: stretch;
+      gap: 10px;
+      min-width: 640px;
+    }
+
+    .flow-node {
+      flex: 1;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-control);
+      padding: 10px 12px;
+      background: var(--canvas);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .flow-node.is-warn {
+      border-color: var(--warn-line);
+      background: var(--warn-wash);
+    }
+
+    .flow-node-title {
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--ink);
+    }
+
+    .flow-node-sub {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .flow-node-note {
+      font-size: 12px;
+      color: var(--ink-soft);
+    }
+
+    .flow-sep {
+      align-self: center;
+      color: var(--ink-soft);
+      font-weight: 600;
+      font-size: 14px;
+      flex: none;
+    }
+
+    /* Code Tour chapters & diff */
+    .chapter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .chapter-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      min-width: 0;
+    }
+
+    .chapter-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-panel);
+      margin-bottom: 16px;
+      overflow: hidden;
+    }
+
+    .chapter-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line-soft);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .chapter-prose {
+      margin: 4px 0 0;
+      max-width: 68ch;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    .chapter-file {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-muted);
+      background: var(--surface-subtle);
+      padding: 3px 8px;
+      border-radius: var(--radius-tag);
+      word-break: break-word;
+      max-width: 100%;
+    }
+
+    .diff-scroll {
+      overflow-x: auto;
+      background: var(--code-bg);
+    }
+
+    .diff-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.5;
+      min-width: 640px;
+    }
+
+    .diff-row td {
+      padding: 2px 10px;
+      vertical-align: top;
+      border-bottom: 1px solid transparent;
+    }
+
+    .diff-row.is-add {
+      background: var(--diff-add-bg);
+      color: var(--diff-add-ink);
+    }
+
+    .diff-row.is-del {
+      background: var(--diff-del-bg);
+      color: var(--diff-del-ink);
+    }
+
+    .diff-ln {
+      width: 44px;
+      text-align: right;
+      color: var(--ink-soft);
+      user-select: none;
+      border-right: 1px solid var(--line-soft);
+    }
+
+    .diff-gutter {
+      width: 132px;
+      white-space: nowrap;
+      border-right: 1px solid var(--line-soft);
+    }
+
+    .diff-code {
+      white-space: pre;
+    }
+
+    .mutant-btn {
+      appearance: none;
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 650;
+      padding: 2px 7px;
+      border-radius: var(--radius-tag);
+      border: 1px solid currentColor;
+      background: var(--surface);
+      line-height: 1.3;
+    }
+
+    .mutant-btn:hover {
+      filter: brightness(0.96);
+    }
+
+    .mutant-detail-row td {
+      padding: 10px 14px;
+      background: var(--surface);
+      border-top: 1px solid var(--line-soft);
+      border-bottom: 1px solid var(--line);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      color: var(--ink);
+    }
+
+    .mutant-snippet {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: var(--surface-subtle);
+      padding: 2px 6px;
+      border-radius: var(--radius-tag);
+    }
+
+    .change-footer {
+      padding: 9px 16px;
+      border-top: 1px solid var(--line-soft);
+      font-size: 12px;
+      color: var(--ink-soft);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--surface);
+    }
+
+    /* Visual & Telemetry split */
+    .visual-panel {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-panel);
+      padding: 16px;
+      margin-bottom: 20px;
+    }
+
+    .visual-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .visual-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.6fr) minmax(240px, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+
+    .shot-frame {
+      border: 1px dashed var(--line);
+      border-radius: var(--radius-control);
+      padding: 14px;
+      background: var(--canvas);
+    }
+
+    .shot-viewport {
+      margin: 0 auto;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-control);
+      overflow: hidden;
+      background: #ffffff;
+      color: #0f172a;
+      max-width: 100%;
+    }
+
+    .shot-viewport.is-dark-preview {
+      background: #111827;
+      color: #f3f4f6;
+      border-color: #374151;
+    }
+
+    .shot-viewport.is-mobile {
+      max-width: 280px;
+    }
+
+    .shot-chrome {
+      padding: 6px 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      border-bottom: 1px solid rgba(128, 128, 128, 0.25);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .shot-body {
+      padding: 14px;
+      min-height: 170px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 12px;
+    }
+
+    .wire-bar {
+      height: 10px;
+      border-radius: 3px;
+      background: rgba(100, 116, 139, 0.28);
+    }
+
+    .wire-box {
+      border: 1px solid rgba(100, 116, 139, 0.35);
+      border-radius: 5px;
+      padding: 10px;
+    }
+
+    .shot-placeholder-label {
+      margin: 10px 0 0;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .audit-summary {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 13px;
+    }
+
+    .audit-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--line-soft);
+      gap: 8px;
+    }
+
+    .audit-row:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    /* Trace waterfall */
+    .trace-panel {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-panel);
+      overflow: hidden;
+    }
+
+    .trace-head {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line-soft);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .trace-row {
+      width: 100%;
+      appearance: none;
+      background: transparent;
+      border: 0;
+      border-bottom: 1px solid var(--line-soft);
+      padding: 9px 16px;
+      display: grid;
+      grid-template-columns: 270px minmax(120px, 1fr) 68px;
+      gap: 14px;
+      align-items: center;
+      text-align: left;
+      color: var(--ink);
+      font: inherit;
+      font-size: 13px;
+    }
+
+    .trace-row:hover {
+      background: var(--surface-subtle);
+    }
+
+    .trace-row[aria-expanded="true"] {
+      background: var(--accent-wash);
+    }
+
+    .trace-name {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .trace-svc {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-soft);
+    }
+
+    .trace-track {
+      position: relative;
+      height: 16px;
+      background: var(--surface-subtle);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .trace-bar {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      border-radius: 2px;
+      background: var(--accent);
+    }
+
+    .trace-bar.is-db {
+      background: var(--pass);
+    }
+
+    .trace-bar.is-err {
+      background: var(--fail);
+    }
+
+    .trace-ms {
+      text-align: right;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-muted);
+    }
+
+    .trace-inspector {
+      padding: 12px 16px;
+      background: var(--canvas);
+      border-bottom: 1px solid var(--line-soft);
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .loki-box {
+      padding: 12px 16px;
+      background: var(--code-bg);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--ink-muted);
+      overflow-x: auto;
+    }
+
+    /* Audit & iteration */
+    .audit-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    .timeline {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      border-left: 2px solid var(--line);
+    }
+
+    .timeline-item {
+      position: relative;
+      padding: 0 0 18px 18px;
+      font-size: 13.5px;
+    }
+
+    .timeline-item:last-child {
+      padding-bottom: 0;
+    }
+
+    .timeline-dot {
+      position: absolute;
+      left: -6px;
+      top: 5px;
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 2px solid var(--accent);
+    }
+
+    .timeline-dot.is-fail { border-color: var(--fail); }
+    .timeline-dot.is-pass { border-color: var(--pass); }
+
+    .scorecard {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-panel);
+      overflow: hidden;
+    }
+
+    .scorecard-row {
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--line-soft);
+      display: grid;
+      grid-template-columns: 155px minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: start;
+      font-size: 13px;
+    }
+
+    .scorecard-row:last-child {
+      border-bottom: none;
+    }
+
+    .scorecard-key {
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .scorecard-note {
+      color: var(--ink-muted);
+    }
+
+    /* Raw receipt details */
+    .receipt-details {
+      margin-top: 16px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-panel);
+      background: var(--surface);
+    }
+
+    .receipt-details summary {
+      padding: 12px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .receipt-details summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .receipt-body {
+      border-top: 1px solid var(--line-soft);
+      padding: 12px 16px;
+    }
+
+    .receipt-pre {
+      margin: 10px 0 0;
+      padding: 12px;
+      border-radius: var(--radius-control);
+      background: var(--code-bg);
+      border: 1px solid var(--line-soft);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      overflow-x: auto;
+      line-height: 1.5;
+    }
+
+    /* Empty / Error states */
+    .empty-state {
+      padding: 28px 20px;
+      text-align: left;
+      background: var(--surface);
+      border: 1px dashed var(--line);
+      border-radius: var(--radius-panel);
+      color: var(--ink-muted);
+    }
+
+    .empty-state h3 {
+      color: var(--ink);
+      margin-bottom: 6px;
+    }
+
+    .footer {
+      border-top: 1px solid var(--line);
+      padding: 20px;
+      color: var(--ink-soft);
+      font-size: 13px;
+    }
+
+    .footer-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    /* Mobile nav chips */
+    .mobile-jump {
+      display: none;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      margin-bottom: 8px;
+    }
+
+    .mobile-jump a {
+      white-space: nowrap;
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 550;
+      color: var(--ink-muted);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      padding: 9px 12px;
+      border-radius: var(--radius-control);
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    @media (max-width: 960px) {
+      .shell {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+        padding-top: 16px;
+      }
+
+      .rail {
+        position: static;
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 14px;
+        gap: 12px;
+      }
+
+      .verdict-box {
+        border-bottom: none;
+        padding-bottom: 0;
+      }
+
+      .rail-extra {
+        display: none;
+      }
+
+      .rail-nav-wrap {
+        display: none;
+      }
+
+      .mobile-jump {
+        display: flex;
+      }
+
+      .proof-ledger {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .ledger-cell:nth-child(2) {
+        border-right: none;
+      }
+
+      .ledger-cell:nth-child(1),
+      .ledger-cell:nth-child(2) {
+        border-bottom: 1px solid var(--line-soft);
+      }
+
+      .visual-grid,
+      .audit-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    @media (max-width: 640px) {
+      .btn,
+      .btn-inline,
+      .select-control {
+        min-height: 44px;
+      }
+
+      .info-btn {
+        min-width: 44px;
+        min-height: 44px;
+        margin: -10px -10px -10px 0;
+      }
+
+      .info-dot {
+        width: 22px;
+        height: 22px;
+        font-size: 12px;
+      }
+
+      .claim-trigger {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 8px;
+      }
+
+      .claim-trigger > .tag {
+        grid-column: 1 / -1;
+        justify-self: start;
+      }
+
+      .claim-detail {
+        padding-left: 16px;
+      }
+
+      .trace-row {
+        grid-template-columns: minmax(0, 1fr) 64px;
+      }
+
+      .trace-track {
+        grid-column: 1 / -1;
+        order: 3;
+      }
+
+      .scorecard-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+      }
+
+      .scorecard-note {
+        grid-column: 1 / -1;
+      }
+
+      .proof-ledger {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .ledger-cell {
+        border-right: none;
+        border-bottom: 1px solid var(--line-soft);
+      }
+
+      .ledger-cell:last-child {
+        border-bottom: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span>Change Proof</span>
+        <span class="brand-repo">tuke</span>
+      </div>
+      <div class="topbar-controls">
+        <label class="scenario-label" for="scenario-select">Template preview</label>
+        <select id="scenario-select" class="select-control" aria-label="Choose sample change state">
+          <option value="needs-review">Sample: Needs review (1 gap)</option>
+          <option value="passing">Sample: Clean pass</option>
+          <option value="failed">Sample: Missing / failed proof</option>
+        </select>
+        <button type="button" id="glossary-btn" class="btn">How to read this</button>
+        <button type="button" id="theme-toggle" class="btn" aria-pressed="false">Dark theme</button>
+      </div>
+    </div>
+  </header>
+  <div class="sample-banner" role="note">
+    <div class="sample-banner-inner">
+      <span><strong>Design prototype (draft data):</strong> Every code edit, score, trace span, and preview slot below is illustrative template data modeled on tuke's repo layout and receipt v2 schema, not a live verification run.</span>
+      <span class="mono-meta" id="banner-state-note">State: 1 of 3</span>
+    </div>
+  </div>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Change navigation and blast radius">
+      <div class="verdict-box" id="rail-verdict"></div>
+
+      <div class="rail-nav-wrap">
+        <p class="rail-group-title">On this page</p>
+        <nav aria-label="Section index">
+          <ul class="rail-nav-list" id="rail-nav"></ul>
+        </nav>
+      </div>
+
+      <div class="rail-extra">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+          <p class="rail-group-title" style="margin:0;">Touched layers</p>
+          <button type="button" class="term-link" data-open-glossary="rings">What are rings?</button>
+        </div>
+        <ul class="layer-list" id="rail-layers"></ul>
+      </div>
+
+      <div class="rail-extra">
+        <p class="rail-group-title">Untouched</p>
+        <div class="untouched-list" id="rail-untouched"></div>
+      </div>
+
+      <div class="rail-extra">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+          <p class="rail-group-title" style="margin:0;">Receipt binding</p>
+          <button type="button" class="term-link" data-open-glossary="verifier">Why hash?</button>
+        </div>
+        <div class="mono-meta" id="rail-binding"></div>
+      </div>
+    </aside>
+
+    <main id="main-content" class="main">
+      <nav class="mobile-jump" aria-label="Section shortcuts">
+        <a href="#summary">Summary</a>
+        <a href="#claims">Claims</a>
+        <a href="#code-tour">Code tour</a>
+        <a href="#runtime-proof">Visual &amp; trace</a>
+        <a href="#audit">Audit trail</a>
+      </nav>
+
+      <section id="summary" class="hero" aria-labelledby="change-title">
+        <h1 id="change-title">Loading sample change...</h1>
+        <p class="lead" id="change-lead"></p>
+        <div class="meta-strip" id="change-meta"></div>
+        <section class="proof-ledger" id="proof-ledger" aria-label="Verification summary"></section>
+        <div id="term-drawer-container"></div>
+        <div id="attention-container"></div>
+      </section>
+
+      <section id="claims" aria-labelledby="claims-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="claims-heading">Claims and evidence</h2>
+            <p class="section-desc">Each requirement maps to concrete machine evidence or stays marked for human review. Open any row to inspect linked tests, mutants, or trace IDs and jump straight to the code.</p>
+          </div>
+          <fieldset class="filter-row" id="claim-filters" aria-label="Filter claims by status"></fieldset>
+        </div>
+        <div id="claims-container"></div>
+      </section>
+
+      <section id="code-tour" aria-labelledby="code-tour-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="code-tour-heading">Guided code tour</h2>
+            <p class="section-desc">Ordered by execution flow rather than filename. Every changed code section appears here once so nothing ships unexplained. Click any gutter marker to inspect the mutation or branch coverage behind that line.</p>
+          </div>
+          <button type="button" id="findings-only-btn" class="btn btn-toggle" aria-pressed="false">Show findings only</button>
+        </div>
+
+        <div class="flow-panel" id="flow-container"></div>
+        <div class="chapter-bar">
+          <fieldset class="chapter-tabs" id="chapter-tabs" aria-label="Select code chapter"></fieldset>
+        </div>
+        <div id="chapters-container"></div>
+      </section>
+
+      <section id="runtime-proof" aria-labelledby="runtime-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="runtime-heading">Visual and runtime proof</h2>
+            <p class="section-desc">Real proof replaces raw stdout logs: passing screenshots across desktop and mobile themes, axe-core checks, and the distributed trace waterfall from Tempo and Loki.</p>
+          </div>
+        </div>
+        <div id="visual-container"></div>
+        <div id="trace-container"></div>
+      </section>
+
+      <section id="audit" aria-labelledby="audit-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="audit-heading">Agent work and independent audit</h2>
+            <p class="section-desc">Shows how the change was checked across runs, including what failed first and got fixed, plus the separate-session verifier scorecard bound to the exact tree hash.</p>
+          </div>
+        </div>
+        <div id="audit-container"></div>
+        <details class="receipt-details" id="receipt-details">
+          <summary>
+            <span>Inspect verification receipt JSON (schemaVersion: 2)</span>
+            <span class="mono-meta" id="receipt-summary-hash"></span>
+          </summary>
+          <div class="receipt-body">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+              <span style="font-size:13px;color:var(--ink-muted);">Sample payload matching the fields written by <span class="mono-meta">scripts/verify-receipt.mjs</span>.</span>
+              <button type="button" id="copy-receipt-btn" class="btn">Copy receipt JSON</button>
+            </div>
+            <pre class="receipt-pre" id="receipt-pre"></pre>
+          </div>
+        </details>
+      </section>
+    </main>
+  </div>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <span>Template design for tuke Change Proof (single-file offline report, zero external scripts).</span>
+      <span id="footer-status">Keyboard: Tab to move, Enter to expand, Escape to close open details.</span>
+    </div>
+  </footer>
+
+  <dialog id="glossary-dialog" class="glossary-dialog" aria-labelledby="glossary-title">
+    <div class="dialog-head">
+      <h2 id="glossary-title">How to read this proof</h2>
+      <button type="button" id="glossary-close-btn" class="btn">Close</button>
+    </div>
+    <dl class="glossary-list" id="glossary-list"></dl>
+  </dialog>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const SCENARIOS = {
+        "needs-review": {
+          label: "State: 1 of 3",
+          verdict: "NEEDS REVIEW",
+          verdictTone: "warn",
+          verdictSub: "All mechanical gates cleared threshold, but 1 mutant survived and 1 visual check needs a human look.",
+          title: "Reject whitespace-only assistant messages with typed error",
+          lead: "Trims incoming session messages at the API boundary, returns a typed EmptyMessageError before touching ParadeDB, and surfaces inline validation in the chat composer without dropping the user's draft.",
+          meta: [
+            ["Branch", "fix/empty-message-guard"],
+            ["Base", "main"],
+            ["Changes explained", "3 of 3 (100%)"],
+            ["Builder session", "ses_sample_build"],
+            ["Verifier session", "ses_sample_verify"]
+          ],
+          binding: {
+            treeHash: "sample-6d9c2ec99cf4",
+            head: "sample-a91e369",
+            baseRef: "main"
+          },
+          metrics: [
+            { label: "Changes explained", value: "3 / 3", note: "0 unexplained edits", tone: "pass" },
+            { label: "Diff coverage", value: "91.7%", note: "1 branch uncovered", tone: "warn" },
+            { label: "Mutants killed", value: "83.3%", note: "5 killed, 1 survived", tone: "warn" },
+            { label: "Trace health", value: "0 errors", note: "tuke-web to tuke-api", tone: "pass" }
+          ],
+          attention: {
+            tone: "warn",
+            title: "Start here: 2 items need your eye (everything else has machine proof)",
+            items: [
+              { text: "1 surviving mutant in services/api/src/sessions/handlers.ts:38 (whitespace trim check mutated to length === 1).", targetChapter: "ch-handler" },
+              { text: "Mobile Light composer error spacing is marked Needs you for visual judgement.", targetSection: "runtime-proof" }
+            ]
+          },
+          layers: [
+            { name: "api-contract", ring: "Ring 2 (existing)" },
+            { name: "service-api", ring: "Ring 2 (existing)" },
+            { name: "features", ring: "Ring 1 (new UI state)" }
+          ],
+          untouched: ["components", "widgets", "infra", "CI workflows"],
+          flow: [
+            { title: "Chat composer", sub: "packages/features", note: "Shows inline validation", warn: true },
+            { title: "HTTP POST", sub: "packages/api-contract", note: "EmptyMessageError schema", warn: false },
+            { title: "Session handler", sub: "services/api", note: "Trim guard before DB write", warn: true },
+            { title: "ParadeDB", sub: "skipped on empty", note: "Zero writes on reject", warn: false }
+          ],
+          claims: [
+            {
+              id: "c1",
+              status: "verified",
+              statusLabel: "Verified",
+              tone: "pass",
+              title: "Whitespace-only messages are rejected before database write",
+              summary: "Handler trims content and fails with EmptyMessageError before calling repo.appendUserTurn.",
+              evidence: ["test:sessions.test.ts#rejects-empty", "mutant:M-01 (killed)", "mutant:M-02 (killed)", "trace:tr_sample_400"],
+              chapterId: "ch-handler",
+              proofNote: "Both happy-path and Effect.flip error-channel tests execute against the real SessionRepository seam."
+            },
+            {
+              id: "c2",
+              status: "gap",
+              statusLabel: "Gap",
+              tone: "warn",
+              title: "Single-character trimmed message is allowed",
+              summary: "Boundary mutant mutated content.length === 0 to content.length === 1 and survived.",
+              evidence: ["mutant:M-04 (survived)", "branch:handlers.ts:38 (uncovered)"],
+              chapterId: "ch-handler",
+              proofNote: "Add a test sending \"a\" (length 1) and asserting a 200 SSE stream response to kill M-04."
+            },
+            {
+              id: "c3",
+              status: "verified",
+              statusLabel: "Verified",
+              tone: "pass",
+              title: "Error payload decodes through Effect Schema contract",
+              summary: "Shared EmptyMessageError tag is exposed in @tuke/api-contract with strict message field.",
+              evidence: ["test:api-contract.test.ts", "mutant:M-03 (killed)"],
+              chapterId: "ch-contract",
+              proofNote: "Round-trip schema decode verified with invalid payload rejection."
+            },
+            {
+              id: "c4",
+              status: "needs-you",
+              statusLabel: "Needs you",
+              tone: "warn",
+              title: "Inline error placement on Pixel 7 viewport",
+              summary: "Automated axe-core contrast and overflow passed; human eye confirms visual balance above keyboard.",
+              evidence: ["preview:mobile-light", "audit:axe-wcag-aa"],
+              chapterId: "ch-ui",
+              proofNote: "Open the Visual & Runtime Proof section below and switch to Mobile + Light to inspect spacing."
+            },
+            {
+              id: "c5",
+              status: "verified",
+              statusLabel: "Verified",
+              tone: "pass",
+              title: "Distributed trace stays clean on 400 validation error",
+              summary: "Expected user validation returns 400 without firing unhandled exception spans in Tempo or Loki.",
+              evidence: ["trace:tr_sample_400", "loki:service_name=tuke-web"],
+              chapterId: "ch-handler",
+              proofNote: "Zero error spans across tuke-web and tuke-api during rejected message check."
+            }
+          ],
+          chapters: [
+            {
+              id: "ch-contract",
+              title: "1. Shared error contract",
+              file: "packages/api-contract/index.ts",
+              changeId: "Edit 1",
+              prose: "Defines the typed EmptyMessageError so the API and web client agree on the exact error tag and message schema without ad-hoc JSON checks.",
+              lines: [
+                { ln: "41", type: "ctx", code: "  export class AssistantStreamError extends Schema.TaggedError<AssistantStreamError>()" },
+                { ln: "42", type: "add", code: "+ export class EmptyMessageError extends Schema.TaggedError<EmptyMessageError>()(", badge: { id: "M-03", status: "killed", tone: "pass", mutator: "StringLiteral", change: "\"EmptyMessageError\" -> \"\"", killedBy: "api-contract.test.ts:28" } },
+                { ln: "43", type: "add", code: "+   \"EmptyMessageError\"," },
+                { ln: "44", type: "add", code: "+   { message: Schema.String }," },
+                { ln: "45", type: "add", code: "+ ) {}" }
+              ]
+            },
+            {
+              id: "ch-handler",
+              title: "2. Trim guard before repository call",
+              file: "services/api/src/sessions/handlers.ts",
+              changeId: "Edit 2",
+              prose: "Runs immediately on sendMessage before repo.appendUserTurn so rejected drafts never allocate IDs or touch ParadeDB.",
+              lines: [
+                { ln: "36", type: "ctx", code: "  Effect.gen(function* () {" },
+                { ln: "37", type: "add", code: "+   const content = payload.content.trim();", badge: { id: "M-01", status: "killed", tone: "pass", mutator: "MethodExpression", change: "payload.content.trim() -> payload.content", killedBy: "sessions.test.ts:94" } },
+                { ln: "38", type: "add", code: "+   if (content.length === 0) {", badge: { id: "M-04", status: "survived", tone: "warn", mutator: "EqualityOperator", change: "content.length === 0 -> content.length === 1", killedBy: "None (surviving mutant)" } },
+                { ln: "39", type: "add", code: "+     return yield* new EmptyMessageError({", badge: { id: "M-02", status: "killed", tone: "pass", mutator: "ConditionalExpression", change: "if (content.length === 0) -> if (false)", killedBy: "sessions.test.ts:88" } },
+                { ln: "40", type: "add", code: "+       message: \"Message content must not be empty.\"," },
+                { ln: "41", type: "add", code: "+     });" },
+                { ln: "42", type: "add", code: "+   }" },
+                { ln: "43", type: "ctx", code: "    const { userMessage } = yield* repo.appendUserTurn(" }
+              ]
+            },
+            {
+              id: "ch-ui",
+              title: "3. Inline composer feedback",
+              file: "packages/features/assistant-desk/AssistantDeskFeature.tsx",
+              changeId: "Edit 3",
+              prose: "Keeps the user's draft text intact and binds aria-describedby to the inline validation hint when the server responds with EmptyMessageError.",
+              lines: [
+                { ln: "112", type: "del", code: "-   if (error) toaster.error({ title: error.message });" },
+                { ln: "113", type: "add", code: "+   if (error._tag === \"EmptyMessageError\") {", badge: { id: "M-05", status: "killed", tone: "pass", mutator: "EqualityOperator", change: "=== -> !==", killedBy: "AssistantDeskFeature.test.tsx:64" } },
+                { ln: "114", type: "add", code: "+     setDraftError(error.message);" },
+                { ln: "115", type: "add", code: "+     return;" },
+                { ln: "116", type: "add", code: "+   }" }
+              ]
+            }
+          ],
+          visuals: {
+            note: "Template preview wireframe showing how Playwright desktop/mobile + light/dark captures will populate this slot once wired.",
+            checks: [
+              { name: "axe-core WCAG 2.1 AA", status: "0 violations", tone: "pass" },
+              { name: "Horizontal overflow", status: "0 px overflow", tone: "pass" },
+              { name: "Touch targets (Pixel 7)", status: "All >= 44px", tone: "pass" },
+              { name: "Visual spacing review", status: "Needs you", tone: "warn" }
+            ],
+            previewTitle: "Empty message inline feedback",
+            previewError: "Message content must not be empty."
+          },
+          trace: {
+            traceId: "tr_sample_400_a18f2c09d4",
+            totalMs: 42,
+            spans: [
+              { id: "sp1", service: "tuke-web", name: "POST /api/sessions/ses-12/messages", start: 0, width: 100, ms: 42, kind: "ok", detail: "HTTP 400 with typed EmptyMessageError. W3C traceparent attached by Faro." },
+              { id: "sp2", service: "tuke-api", name: "SessionsApiHandlers.sendMessage", start: 18, width: 52, ms: 22, kind: "ok", detail: "Decoded payload via Effect Schema; trim guard short-circuited before SessionRepository." },
+              { id: "sp3", service: "tuke-api", name: "EmptyMessageError (short-circuit)", start: 34, width: 14, ms: 6, kind: "ok", detail: "Returned HTTP 400 cleanly. Zero DB queries executed, zero error spans emitted." }
+            ],
+            logs: [
+              "[SAMPLE] service_name=tuke-web level=info msg=\"sendMessage validation rejected\" status=400 draftRetained=true",
+              "[SAMPLE] service_name=tuke-web kind=exception count=0"
+            ]
+          },
+          timeline: [
+            { tone: "fail", title: "Run 1 failed (mutations)", detail: "2 mutants survived in handlers.ts (trim removed, branch skipped)." },
+            { tone: "info", title: "Fix applied", detail: "Added Effect.flip EmptyMessageError test and whitespace-only input test in sessions.test.ts." },
+            { tone: "pass", title: "Run 2 passed threshold (83.3%)", detail: "5 of 6 mutants killed, 91.7% diff coverage. 1 boundary mutant (M-04) flagged for reviewer." }
+          ],
+          scorecard: [
+            { key: "Spec fidelity", note: "Trim guard rejects empty/whitespace drafts before DB write; draft stays in input.", status: "PASS", tone: "pass" },
+            { key: "Architecture rules", note: "No domain types leaked into @tuke/components; typed TaggedError used.", status: "PASS", tone: "pass" },
+            { key: "Test falsifiability", note: "Boundary mutant M-04 (length === 1) still survives; recommend 1-char test.", status: "NOTE", tone: "warn" },
+            { key: "Visual / telemetry", note: "Zero exception logs and clean trace; Pixel 7 error placement awaits human eye.", status: "LOOK", tone: "warn" }
+          ],
+          receipt: {
+            schemaVersion: 2,
+            head: "sample-a91e369",
+            fileCount: 134,
+            treeHash: "sample-6d9c2ec99cf4be447f8fefd2716d4eff674ec2a2147f486eafe558639c87e724",
+            baseRef: "main",
+            verifiedAt: "2026-12-21T02:36:05.565Z",
+            runnerSessionId: "ses_sample_build",
+            steps: {
+              codeCheck: { ok: true, durationMs: 21359 },
+              coverage: { ok: true, durationMs: 420, statementPct: 95.8, branchPct: 91.7 },
+              mutations: { ok: true, durationMs: 4820, scorePct: 83.3, detected: 5, total: 6 },
+              e2e: { ok: true, durationMs: 23821 },
+              workflows: { ok: true, skipped: false, durationMs: 23268, actionlint: true, act: true }
+            },
+            verifier: {
+              status: "PASS",
+              treeHash: "sample-6d9c2ec99cf4be447f8fefd2716d4eff674ec2a2147f486eafe558639c87e724",
+              sessionId: "ses_sample_verify",
+              summary: "Sample attestation: mechanical bar passes; flagged M-04 boundary mutant and mobile spacing for optional follow-up."
+            }
+          }
+        },
+
+        "passing": {
+          label: "State: 2 of 3",
+          verdict: "PASS",
+          verdictTone: "pass",
+          verdictSub: "All code changes explained, 100% mutants killed, Playwright desktop + mobile green, and separate verifier attested PASS.",
+          title: "Order session history by most recent activity",
+          lead: "Sorts the sessions list by lastUsedAt descending in ParadeDB SQL so the active conversation always stays at the top of the navigation rail after sending a reply or editing a note.",
+          meta: [
+            ["Branch", "feat/session-recency-order"],
+            ["Base", "main"],
+            ["Changes explained", "2 of 2 (100%)"],
+            ["Builder session", "ses_sample_build"],
+            ["Verifier session", "ses_sample_verify"]
+          ],
+          binding: {
+            treeHash: "sample-92fa1108bb31",
+            head: "sample-c41d002",
+            baseRef: "main"
+          },
+          metrics: [
+            { label: "Changes explained", value: "2 / 2", note: "0 unexplained edits", tone: "pass" },
+            { label: "Diff coverage", value: "100%", note: "All statements & branches", tone: "pass" },
+            { label: "Mutants killed", value: "100%", note: "4 killed, 0 survived", tone: "pass" },
+            { label: "Trace health", value: "0 errors", note: "tuke-web to ParadeDB", tone: "pass" }
+          ],
+          attention: {
+            tone: "pass",
+            title: "Ready for quick sign-off: zero blocking gaps or surviving mutants",
+            items: [
+              { text: "Every changed line is covered by tests and all 4 mutants were killed.", targetChapter: "ch-sql" },
+              { text: "Real ParadeDB trace confirms ORDER BY last_used_at DESC ran in 4 ms.", targetSection: "runtime-proof" }
+            ]
+          },
+          layers: [
+            { name: "service-api", ring: "Ring 2 (existing)" },
+            { name: "e2e", ring: "Ring 1 (new assertion)" }
+          ],
+          untouched: ["api-contract", "components", "features", "widgets", "infra"],
+          flow: [
+            { title: "Sidebar nav", sub: "apps/web", note: "Renders list in API order", warn: false },
+            { title: "GET /api/sessions", sub: "services/api", note: "Delegates to repository", warn: false },
+            { title: "SessionRepository", sub: "repository.ts", note: "ORDER BY last_used_at DESC", warn: false },
+            { title: "ParadeDB", sub: "sessions table", note: "Index scan in 4 ms", warn: false }
+          ],
+          claims: [
+            {
+              id: "p1",
+              status: "verified",
+              statusLabel: "Verified",
+              tone: "pass",
+              title: "Sessions return newest-first with deterministic ID tie-breaker",
+              summary: "Repository query sorts by last_used_at DESC, id DESC for repeatable order on matching timestamps.",
+              evidence: ["test:sessions.test.ts#recency-order", "mutant:M-10 (killed)", "mutant:M-11 (killed)", "trace:tr_sample_200"],
+              chapterId: "ch-sql",
+              proofNote: "Descending order and tie-breaker both mutated to ASC and caught by unit + E2E assertions."
+            },
+            {
+              id: "p2",
+              status: "verified",
+              statusLabel: "Verified",
+              tone: "pass",
+              title: "Active session moves to top after note edit",
+              summary: "Full-stack Playwright spec creates a session, edits a note, and polls /api/sessions to confirm top placement.",
+              evidence: ["e2e:full-stack.spec.ts", "preview:desktop-light", "trace:tr_sample_200"],
+              chapterId: "ch-e2e",
+              proofNote: "Verified across both desktop-chromium and mobile-chromium (Pixel 7)."
+            }
+          ],
+          chapters: [
+            {
+              id: "ch-sql",
+              title: "1. Repository sort order",
+              file: "services/api/src/sessions/repository.ts",
+              changeId: "Edit 1",
+              prose: "Moves ordering into SQL with a deterministic id DESC tie-breaker so client sorting can stay dumb.",
+              lines: [
+                { ln: "52", type: "del", code: "-   SELECT id, title, last_used_at FROM sessions" },
+                { ln: "53", type: "add", code: "+   SELECT id, title, last_used_at FROM sessions", badge: { id: "M-10", status: "killed", tone: "pass", mutator: "StringLiteral", change: "DESC -> ASC", killedBy: "sessions.test.ts:140" } },
+                { ln: "54", type: "add", code: "+   ORDER BY last_used_at DESC, id DESC", badge: { id: "M-11", status: "killed", tone: "pass", mutator: "StringLiteral", change: "id DESC -> id ASC", killedBy: "sessions.test.ts:152" } }
+              ]
+            },
+            {
+              id: "ch-e2e",
+              title: "2. Full-stack recency assertion",
+              file: "apps/web/e2e/full-stack.spec.ts",
+              changeId: "Edit 2",
+              prose: "Confirms the real browser and ParadeDB return the newly updated session at index 0.",
+              lines: [
+                { ln: "195", type: "add", code: "+   const updatedListRes = await request.get(\"/api/sessions\");" },
+                { ln: "196", type: "add", code: "+   const updatedList = (await updatedListRes.json()) as SessionListResponse;" },
+                { ln: "197", type: "add", code: "+   expect(updatedList.sessions[0]?.id).toBe(sessionId);" }
+              ]
+            }
+          ],
+          visuals: {
+            note: "Template preview wireframe representing the captured Playwright screen state after creating and editing a session.",
+            checks: [
+              { name: "axe-core WCAG 2.1 AA", status: "0 violations", tone: "pass" },
+              { name: "Horizontal overflow", status: "0 px overflow", tone: "pass" },
+              { name: "Touch targets (Pixel 7)", status: "All >= 44px", tone: "pass" },
+              { name: "Light & Dark mode", status: "Both checked", tone: "pass" }
+            ],
+            previewTitle: "Session rail sorted newest first",
+            previewError: ""
+          },
+          trace: {
+            traceId: "tr_sample_200_f04c92a1e7",
+            totalMs: 18,
+            spans: [
+              { id: "ps1", service: "tuke-web", name: "GET /api/sessions", start: 0, width: 100, ms: 18, kind: "ok", detail: "HTTP 200 returned 4 sessions sorted by lastUsedAt DESC." },
+              { id: "ps2", service: "tuke-api", name: "SessionRepository.list", start: 22, width: 55, ms: 10, kind: "ok", detail: "Effect layer resolved real ParadeDB pool." },
+              { id: "ps3", service: "paradedb", name: "SELECT ... ORDER BY last_used_at DESC", start: 33, width: 22, ms: 4, kind: "db", detail: "Returned 4 rows using recency index." }
+            ],
+            logs: [
+              "[SAMPLE] service_name=tuke-api level=info msg=\"sessions.list\" count=4 durationMs=10",
+              "[SAMPLE] service_name=tuke-web kind=exception count=0"
+            ]
+          },
+          timeline: [
+            { tone: "pass", title: "Run 1 passed all gates", detail: "code-check, 100% diff coverage, 100% mutation kill, Playwright desktop + mobile, Tempo + Loki." },
+            { tone: "pass", title: "Verifier attested PASS", detail: "Separate session confirmed SQL ordering, tie-breaker test, and trace waterfall." }
+          ],
+          scorecard: [
+            { key: "Spec fidelity", note: "Most recent session stays first across reload and note edit.", status: "PASS", tone: "pass" },
+            { key: "Architecture rules", note: "Ordering encapsulated inside SessionRepository layer.", status: "PASS", tone: "pass" },
+            { key: "Test falsifiability", note: "Both sort columns mutated to ASC and killed.", status: "PASS", tone: "pass" },
+            { key: "Visual / telemetry", note: "Desktop + Pixel 7 clean; ParadeDB span 4 ms.", status: "PASS", tone: "pass" }
+          ],
+          receipt: {
+            schemaVersion: 2,
+            head: "sample-c41d002",
+            fileCount: 134,
+            treeHash: "sample-92fa1108bb310d8e4a31e02f94b6b8d721f7b1a92c4e10d20b9f6e1188a02c71",
+            baseRef: "main",
+            verifiedAt: "2026-12-21T03:02:14.104Z",
+            runnerSessionId: "ses_sample_build",
+            steps: {
+              codeCheck: { ok: true, durationMs: 19412 },
+              coverage: { ok: true, durationMs: 310, statementPct: 100, branchPct: 100 },
+              mutations: { ok: true, durationMs: 3420, scorePct: 100, detected: 4, total: 4 },
+              e2e: { ok: true, durationMs: 22190 },
+              workflows: { ok: true, skipped: true, durationMs: 12, actionlint: false, act: false }
+            },
+            verifier: {
+              status: "PASS",
+              treeHash: "sample-92fa1108bb310d8e4a31e02f94b6b8d721f7b1a92c4e10d20b9f6e1188a02c71",
+              sessionId: "ses_sample_verify",
+              summary: "Sample attestation: all gates green, 100% mutant kill, clean Tempo/Loki telemetry."
+            }
+          }
+        },
+
+        "failed": {
+          label: "State: 3 of 3",
+          verdict: "BLOCKED",
+          verdictTone: "fail",
+          verdictSub: "Proof bundle is incomplete: Playwright E2E timed out and no verifier attestation exists for this tree hash.",
+          title: "Unverified working tree (missing proof bundle)",
+          lead: "This state demonstrates how the dashboard refuses to look green when a verification step fails, files change after the last run, or no evidence artifacts exist yet.",
+          meta: [
+            ["Branch", "wip/telemetry-retry"],
+            ["Base", "main"],
+            ["Changes explained", "0 of 2 (unexplained)"],
+            ["Builder session", "ses_sample_build"],
+            ["Verifier session", "missing"]
+          ],
+          binding: {
+            treeHash: "stale-000000000000",
+            head: "sample-f90e112",
+            baseRef: "main"
+          },
+          metrics: [
+            { label: "Changes explained", value: "0 / 2", note: "Explanations missing", tone: "fail" },
+            { label: "Diff coverage", value: "Not run", note: "Stopped at e2e step", tone: "fail" },
+            { label: "Mutants killed", value: "Not run", note: "No mutation report", tone: "fail" },
+            { label: "Trace health", value: "Error", note: "Tempo query timed out", tone: "fail" }
+          ],
+          attention: {
+            tone: "fail",
+            title: "Cannot approve: fix these blockers and re-run task verify",
+            items: [
+              { text: "Working tree hash changed after the last receipt was stamped. Re-run task verify from the repo root.", targetSection: "audit" },
+              { text: "2 code changes have no explanation yet. The renderer blocks completion until every edit is explained.", targetSection: "code-tour" }
+            ]
+          },
+          layers: [
+            { name: "apps/web", ring: "Ring 3 (shared shell)" }
+          ],
+          untouched: ["api-contract", "service-api", "components", "features", "widgets"],
+          flow: [],
+          claims: [],
+          chapters: [],
+          visuals: null,
+          trace: null,
+          timeline: [
+            { tone: "fail", title: "Run 1 failed (e2e)", detail: "waitForDistributedTrace timed out waiting for tuke-api span in Tempo." },
+            { tone: "fail", title: "Tree mutated", detail: "Source file edited after failure; receipt is now stale." }
+          ],
+          scorecard: [
+            { key: "Spec fidelity", note: "Not yet reviewed; verifier subagent blocked until task verify passes.", status: "WAIT", tone: "fail" },
+            { key: "Architecture rules", note: "Run pnpm check:arch after resolving E2E failure.", status: "WAIT", tone: "fail" },
+            { key: "Test falsifiability", note: "No Stryker mutation report captured.", status: "WAIT", tone: "fail" },
+            { key: "Visual / telemetry", note: "No screenshots or traces saved for current treeHash.", status: "FAIL", tone: "fail" }
+          ],
+          receipt: {
+            error: "STALE_OR_MISSING_RECEIPT",
+            reason: "Working tree changed since last verification run and no verifier PASS attestation exists.",
+            nextCommand: "task verify"
+          }
+        }
+      };
+
+      const TERMS = {
+        "changes": {
+          title: "Changes explained",
+          what: "Every separate edited section in the git diff is counted once and paired with a plain-English explanation in the code tour.",
+          want: "We want 100% of changed sections explained (0 unexplained edits), so nothing sneaks into the branch unreviewed."
+        },
+        "coverage": {
+          title: "Diff coverage (V8)",
+          what: "Checks which newly added or edited lines and decision branches (like if/else) actually ran when the tests executed.",
+          want: "In tuke we want at least 90% of changed statements and 80% of changed branches covered by tests."
+        },
+        "mutants": {
+          title: "Mutants killed (Stryker)",
+          what: "A mutant is a tiny deliberate bug planted in your changed code (for example flipping === 0 to === 1 or deleting a guard). If the tests fail, the mutant is killed; if tests still pass, the mutant survived.",
+          want: "In tuke we want at least 80% of mutants killed (100% on risky logic). Every surviving mutant points to a potential blind spot in our tests."
+        },
+        "trace": {
+          title: "Trace health (Tempo + Loki)",
+          what: "A distributed trace follows one real request from the browser (tuke-web) through the API (tuke-api) to the database (ParadeDB), recording how long each step (span) took alongside matching log lines.",
+          want: "We want real end-to-end spans connecting the changed layers with 0 unexpected error spans and 0 exception log lines."
+        },
+        "rings": {
+          title: "Blast-radius rings (Ring 1, 2, 3)",
+          what: "Shows how far a mistake could spread. Ring 1 is brand-new code or isolated UI state, Ring 2 is existing features or API contracts, and Ring 3 is shared app framing used on every screen.",
+          want: "Smaller rings are faster to review; edits in Ring 2 or Ring 3 deserve a closer look at existing behavior."
+        },
+        "verifier": {
+          title: "Separate-session verifier & tree hash",
+          what: "A fresh, read-only verifier agent checks the work independently from the agent that wrote it, and stamps a cryptographic hash (treeHash) of every code and config file.",
+          want: "We want PASS from a different session ID matching the exact current tree hash, proving nobody rubber-stamped their own work or edited files after the check."
+        },
+        "axe": {
+          title: "axe-core WCAG 2.1 AA",
+          what: "An automated accessibility check run in real desktop and mobile browsers for color contrast, keyboard landmarks, missing labels, and heading order.",
+          want: "We want 0 violations, paired with a quick human eye check for layout balance and clarity."
+        }
+      };
+
+      const state = {
+        scenarioKey: "needs-review",
+        claimFilter: "all",
+        openClaims: new Set(["c2"]),
+        selectedChapterId: null,
+        findingsOnly: false,
+        openMutants: new Set(["M-04"]),
+        openTermKey: null,
+        previewDevice: "desktop",
+        previewTheme: "light",
+        openSpanId: null,
+        theme: "light"
+      };
+
+      const el = {
+        html: document.documentElement,
+        scenarioSelect: document.getElementById("scenario-select"),
+        glossaryBtn: document.getElementById("glossary-btn"),
+        glossaryDialog: document.getElementById("glossary-dialog"),
+        glossaryCloseBtn: document.getElementById("glossary-close-btn"),
+        glossaryList: document.getElementById("glossary-list"),
+        themeToggle: document.getElementById("theme-toggle"),
+        bannerNote: document.getElementById("banner-state-note"),
+        railVerdict: document.getElementById("rail-verdict"),
+        railNav: document.getElementById("rail-nav"),
+        railLayers: document.getElementById("rail-layers"),
+        railUntouched: document.getElementById("rail-untouched"),
+        railBinding: document.getElementById("rail-binding"),
+        title: document.getElementById("change-title"),
+        lead: document.getElementById("change-lead"),
+        meta: document.getElementById("change-meta"),
+        ledger: document.getElementById("proof-ledger"),
+        termDrawer: document.getElementById("term-drawer-container"),
+        attention: document.getElementById("attention-container"),
+        claimFilters: document.getElementById("claim-filters"),
+        claimsContainer: document.getElementById("claims-container"),
+        findingsOnlyBtn: document.getElementById("findings-only-btn"),
+        flowContainer: document.getElementById("flow-container"),
+        chapterTabs: document.getElementById("chapter-tabs"),
+        chaptersContainer: document.getElementById("chapters-container"),
+        visualContainer: document.getElementById("visual-container"),
+        traceContainer: document.getElementById("trace-container"),
+        auditContainer: document.getElementById("audit-container"),
+        receiptSummaryHash: document.getElementById("receipt-summary-hash"),
+        receiptPre: document.getElementById("receipt-pre"),
+        copyReceiptBtn: document.getElementById("copy-receipt-btn")
+      };
+
+      function clear(node) {
+        while (node.firstChild) node.removeChild(node.firstChild);
+      }
+
+      function h(tag, attrs, children) {
+        const node = document.createElement(tag);
+        if (attrs) {
+          for (const [k, v] of Object.entries(attrs)) {
+            if (v === null || v === undefined || v === false) continue;
+            if (k === "class") node.className = v;
+            else if (k === "text") node.textContent = v;
+            else if (k.startsWith("on") && typeof v === "function") {
+              node.addEventListener(k.slice(2).toLowerCase(), v);
+            } else {
+              node.setAttribute(k, String(v));
+            }
+          }
+        }
+        if (children) {
+          for (const child of Array.isArray(children) ? children : [children]) {
+            if (!child) continue;
+            node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+          }
+        }
+        return node;
+      }
+
+      function currentScenario() {
+        return SCENARIOS[state.scenarioKey];
+      }
+
+      function applyTheme(theme) {
+        state.theme = theme === "dark" ? "dark" : "light";
+        el.html.setAttribute("data-theme", state.theme);
+        el.themeToggle.setAttribute("aria-pressed", String(state.theme === "dark"));
+        el.themeToggle.textContent = state.theme === "dark" ? "Light theme" : "Dark theme";
+        try { localStorage.setItem("tuke-proof-theme", state.theme); } catch (_) {}
+      }
+
+      function jumpToChapter(chapterId) {
+        state.selectedChapterId = chapterId;
+        state.findingsOnly = false;
+        el.findingsOnlyBtn.setAttribute("aria-pressed", "false");
+        renderCodeTour(currentScenario());
+        const target = document.getElementById("code-tour");
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+
+      function renderRail(s) {
+        clear(el.railVerdict);
+        el.railVerdict.appendChild(
+          h("div", { class: `verdict-badge tone-${s.verdictTone}` }, [
+            h("span", { class: "verdict-dot", "aria-hidden": "true" }),
+            s.verdict
+          ])
+        );
+        el.railVerdict.appendChild(h("p", { class: "verdict-sub", text: s.verdictSub }));
+
+        clear(el.railNav);
+        const navItems = [
+          { id: "summary", label: "Summary", count: "" },
+          { id: "claims", label: "Claims & evidence", count: String(s.claims.length) },
+          { id: "code-tour", label: "Code tour", count: `${s.chapters.length} edits` },
+          { id: "runtime-proof", label: "Visual & trace", count: s.trace ? "live" : "none" },
+          { id: "audit", label: "Audit trail", count: `${s.timeline.length} runs` }
+        ];
+        navItems.forEach((item, idx) => {
+          el.railNav.appendChild(
+            h("li", null, [
+              h("a", {
+                class: "rail-link",
+                href: `#${item.id}`,
+                "aria-current": idx === 0 ? "location" : null
+              }, [
+                h("span", { text: item.label }),
+                item.count ? h("span", { class: "rail-count", text: item.count }) : null
+              ])
+            ])
+          );
+        });
+
+        clear(el.railLayers);
+        for (const layer of s.layers) {
+          el.railLayers.appendChild(
+            h("li", { class: "layer-item" }, [
+              h("span", { class: "mono-meta", text: layer.name }),
+              h("span", { class: "ring-label", text: layer.ring })
+            ])
+          );
+        }
+
+        clear(el.railUntouched);
+        for (const name of s.untouched) {
+          el.railUntouched.appendChild(h("span", { class: "untouched-chip", text: name }));
+        }
+
+        clear(el.railBinding);
+        el.railBinding.appendChild(h("div", { text: `tree: ${s.binding.treeHash}` }));
+        el.railBinding.appendChild(h("div", { text: `head: ${s.binding.head}` }));
+        el.railBinding.appendChild(h("div", { text: `base: ${s.binding.baseRef}` }));
+      }
+
+      function renderGlossary() {
+        clear(el.glossaryList);
+        for (const [key, term] of Object.entries(TERMS)) {
+          el.glossaryList.appendChild(
+            h("div", { class: "glossary-item", id: `glossary-term-${key}` }, [
+              h("dt", { text: term.title }),
+              h("dd", null, [
+                term.what,
+                h("span", { class: "glossary-goal" }, [
+                  h("strong", { text: "What we want: " }),
+                  term.want
+                ])
+              ])
+            ])
+          );
+        }
+      }
+
+      function openGlossary(focusKey) {
+        renderGlossary();
+        if (typeof el.glossaryDialog.showModal === "function") {
+          el.glossaryDialog.showModal();
+        } else {
+          el.glossaryDialog.setAttribute("open", "open");
+        }
+        if (focusKey) {
+          const target = document.getElementById(`glossary-term-${focusKey}`);
+          if (target) target.scrollIntoView({ block: "nearest" });
+        }
+      }
+
+      function closeGlossary() {
+        if (typeof el.glossaryDialog.close === "function") {
+          el.glossaryDialog.close();
+        } else {
+          el.glossaryDialog.removeAttribute("open");
+        }
+      }
+
+      function metricTermKey(label) {
+        if (label === "Changes explained") return "changes";
+        if (label === "Diff coverage") return "coverage";
+        if (label === "Mutants killed") return "mutants";
+        if (label === "Trace health") return "trace";
+        return null;
+      }
+
+      function renderSummary(s) {
+        el.bannerNote.textContent = s.label;
+        el.title.textContent = s.title;
+        el.lead.textContent = s.lead;
+
+        clear(el.meta);
+        for (const [k, v] of s.meta) {
+          el.meta.appendChild(
+            h("span", { class: "meta-pair" }, [
+              h("strong", { text: `${k}: ` }),
+              v
+            ])
+          );
+        }
+
+        clear(el.ledger);
+        for (const m of s.metrics) {
+          const valClass = m.tone === "pass" ? "var(--pass)" : m.tone === "warn" ? "var(--warn)" : "var(--fail)";
+          const termKey = metricTermKey(m.label);
+          const isOpen = termKey && state.openTermKey === termKey;
+          el.ledger.appendChild(
+            h("div", { class: "ledger-cell" }, [
+              h("div", { class: "ledger-label-row" }, [
+                h("span", { class: "ledger-label", text: m.label }),
+                termKey
+                  ? h("button", {
+                      type: "button",
+                      class: "info-btn",
+                      "aria-expanded": String(isOpen),
+                      "aria-controls": "term-drawer-container",
+                      "aria-label": `What is ${m.label}?`,
+                      onClick: () => {
+                        state.openTermKey = isOpen ? null : termKey;
+                        renderSummary(s);
+                      }
+                    }, [h("span", { class: "info-dot", "aria-hidden": "true", text: "?" })])
+                  : null
+              ]),
+              h("span", { class: "ledger-value", text: m.value, style: `color:${valClass}` }),
+              h("span", { class: "ledger-note", text: m.note })
+            ])
+          );
+        }
+
+        clear(el.termDrawer);
+        if (state.openTermKey && TERMS[state.openTermKey]) {
+          const term = TERMS[state.openTermKey];
+          el.termDrawer.appendChild(
+            h("div", { class: "term-drawer", role: "region", "aria-label": `Explanation of ${term.title}` }, [
+              h("div", null, [
+                h("p", null, [
+                  h("strong", { text: `${term.title}: ` }),
+                  term.what
+                ]),
+                h("p", { class: "term-goal" }, [
+                  h("strong", { text: "What we want: " }),
+                  term.want
+                ])
+              ]),
+              h("div", { style: "display:flex;flex-wrap:wrap;gap:6px;flex:none;" }, [
+                h("button", {
+                  type: "button",
+                  class: "btn btn-inline",
+                  text: "Full guide",
+                  onClick: () => openGlossary(state.openTermKey)
+                }),
+                h("button", {
+                  type: "button",
+                  class: "btn btn-inline",
+                  text: "Close",
+                  onClick: () => {
+                    state.openTermKey = null;
+                    renderSummary(s);
+                  }
+                })
+              ])
+            ])
+          );
+        }
+
+        clear(el.attention);
+        if (s.attention) {
+          const extraClass = s.attention.tone === "fail" ? " is-fail" : s.attention.tone === "pass" ? " is-pass" : "";
+          const list = h("ul", { class: "attention-list" });
+          for (const item of s.attention.items) {
+            list.appendChild(
+              h("li", null, [
+                `${item.text} `,
+                item.targetChapter
+                  ? h("button", {
+                      type: "button",
+                      class: "btn btn-inline",
+                      text: "View code",
+                      onClick: () => jumpToChapter(item.targetChapter)
+                    })
+                  : item.targetSection
+                    ? h("a", {
+                        href: `#${item.targetSection}`,
+                        style: "color:var(--accent);font-weight:600;text-decoration:underline;margin-left:4px;",
+                        text: "Jump to section"
+                      })
+                    : null
+              ])
+            );
+          }
+          el.attention.appendChild(
+            h("div", { class: `attention${extraClass}`, role: "region", "aria-label": "Review priorities" }, [
+              h("div", { class: "attention-head", text: s.attention.title }),
+              list
+            ])
+          );
+        }
+      }
+
+      function renderClaims(s) {
+        clear(el.claimFilters);
+        clear(el.claimsContainer);
+
+        if (s.claims.length === 0) {
+          el.claimsContainer.appendChild(
+            h("div", { class: "empty-state" }, [
+              h("h3", { text: "No verified claims for this working tree" }),
+              h("p", { style: "margin:0;", text: "Run task verify after fixing the failed E2E step. Once a fresh receipt v2 is stamped, each requirement links directly to its executed test, mutant, and trace evidence." })
+            ])
+          );
+          return;
+        }
+
+        const counts = {
+          all: s.claims.length,
+          verified: s.claims.filter((c) => c.status === "verified").length,
+          "needs-you": s.claims.filter((c) => c.status === "needs-you").length,
+          gap: s.claims.filter((c) => c.status === "gap").length
+        };
+
+        [
+          ["all", `All (${counts.all})`],
+          ["verified", `Verified (${counts.verified})`],
+          ["needs-you", `Needs you (${counts["needs-you"]})`],
+          ["gap", `Gaps (${counts.gap})`]
+        ].forEach(([key, label]) => {
+          el.claimFilters.appendChild(
+            h("button", {
+              type: "button",
+              class: "btn btn-toggle",
+              "aria-pressed": String(state.claimFilter === key),
+              text: label,
+              onClick: () => {
+                state.claimFilter = key;
+                renderClaims(s);
+              }
+            })
+          );
+        });
+
+        const visible = state.claimFilter === "all"
+          ? s.claims
+          : s.claims.filter((c) => c.status === state.claimFilter);
+
+        if (visible.length === 0) {
+          el.claimsContainer.appendChild(
+            h("div", { class: "empty-state" }, [
+              h("h3", { text: "No claims match this filter" }),
+              h("p", { style: "margin:0 0 12px;", text: "This sample change has zero rows in the selected status." }),
+              h("button", {
+                type: "button",
+                class: "btn",
+                text: "Reset filter",
+                onClick: () => {
+                  state.claimFilter = "all";
+                  renderClaims(s);
+                }
+              })
+            ])
+          );
+          return;
+        }
+
+        const list = h("div", { class: "claims-list" });
+        for (const claim of visible) {
+          const isOpen = state.openClaims.has(claim.id);
+          const row = h("div", { class: "claim-row" });
+
+          const trigger = h("button", {
+            type: "button",
+            class: "claim-trigger",
+            "aria-expanded": String(isOpen),
+            "aria-controls": `detail-${claim.id}`,
+            onClick: () => {
+              if (state.openClaims.has(claim.id)) state.openClaims.delete(claim.id);
+              else state.openClaims.add(claim.id);
+              renderClaims(s);
+            }
+          }, [
+            h("span", { class: `tag tone-${claim.tone}`, text: claim.statusLabel }),
+            h("span", null, [
+              h("span", { class: "claim-title", text: claim.title }),
+              h("span", { class: "claim-summary", text: claim.summary })
+            ]),
+            h("span", { class: "claim-caret", "aria-hidden": "true", text: isOpen ? "Hide" : "Proof" })
+          ]);
+
+          row.appendChild(trigger);
+
+          if (isOpen) {
+            row.appendChild(
+              h("div", { id: `detail-${claim.id}`, class: "claim-detail" }, [
+                h("div", { class: "claim-detail-inner" }, [
+                  h("p", { style: "margin:0;color:var(--ink);", text: claim.proofNote }),
+                  h("div", { class: "evidence-chips" }, claim.evidence.map((ref) =>
+                    h("span", { class: "evidence-ref", text: ref })
+                  )),
+                  claim.chapterId
+                    ? h("div", null, [
+                        h("button", {
+                          type: "button",
+                          class: "btn",
+                          text: "Jump to code change",
+                          onClick: () => jumpToChapter(claim.chapterId)
+                        })
+                      ])
+                    : null
+                ])
+              ])
+            );
+          }
+
+          list.appendChild(row);
+        }
+        el.claimsContainer.appendChild(list);
+      }
+
+      function renderCodeTour(s) {
+        clear(el.flowContainer);
+        clear(el.chapterTabs);
+        clear(el.chaptersContainer);
+
+        if (s.chapters.length === 0) {
+          el.flowContainer.style.display = "none";
+          el.findingsOnlyBtn.disabled = true;
+          el.chaptersContainer.appendChild(
+            h("div", { class: "empty-state" }, [
+              h("h3", { text: "2 code changes are missing explanations" }),
+              h("p", { style: "margin:0;", text: "The dashboard renderer refuses to publish an incomplete code tour. Run the walkthrough annotation step against facts.json to map every git diff edit." })
+            ])
+          );
+          return;
+        }
+
+        el.flowContainer.style.display = "block";
+        el.findingsOnlyBtn.disabled = false;
+
+        el.flowContainer.appendChild(h("p", { class: "flow-caption", text: "Execution path across touched packages (highlighted stages contain an item to review):" }));
+        const diagram = h("div", { class: "flow-diagram" });
+        s.flow.forEach((node, idx) => {
+          if (idx > 0) diagram.appendChild(h("span", { class: "flow-sep", "aria-hidden": "true", text: ">" }));
+          diagram.appendChild(
+            h("div", { class: `flow-node${node.warn ? " is-warn" : ""}` }, [
+              h("span", { class: "flow-node-title", text: node.title }),
+              h("span", { class: "flow-node-sub", text: node.sub }),
+              h("span", { class: "flow-node-note", text: node.note })
+            ])
+          );
+        });
+        el.flowContainer.appendChild(diagram);
+
+        el.chapterTabs.appendChild(
+          h("button", {
+            type: "button",
+            class: "btn btn-toggle",
+            "aria-pressed": String(state.selectedChapterId === null),
+            text: `All chapters (${s.chapters.length})`,
+            onClick: () => {
+              state.selectedChapterId = null;
+              renderCodeTour(s);
+            }
+          })
+        );
+        for (const ch of s.chapters) {
+          el.chapterTabs.appendChild(
+            h("button", {
+              type: "button",
+              class: "btn btn-toggle",
+              "aria-pressed": String(state.selectedChapterId === ch.id),
+              text: ch.title,
+              onClick: () => {
+                state.selectedChapterId = ch.id;
+                renderCodeTour(s);
+              }
+            })
+          );
+        }
+
+        let chaptersToShow = state.selectedChapterId
+          ? s.chapters.filter((ch) => ch.id === state.selectedChapterId)
+          : s.chapters;
+
+        if (state.findingsOnly) {
+          chaptersToShow = chaptersToShow.filter((ch) =>
+            ch.lines.some((line) => line.badge && line.badge.status === "survived")
+          );
+        }
+
+        if (chaptersToShow.length === 0) {
+          el.chaptersContainer.appendChild(
+            h("div", { class: "empty-state" }, [
+              h("h3", { text: "No surviving mutants or uncovered findings here" }),
+              h("p", { style: "margin:0 0 12px;", text: "Every changed line in this selection had its mutants killed." }),
+              h("button", {
+                type: "button",
+                class: "btn",
+                text: "Show all changes",
+                onClick: () => {
+                  state.findingsOnly = false;
+                  state.selectedChapterId = null;
+                  el.findingsOnlyBtn.setAttribute("aria-pressed", "false");
+                  renderCodeTour(s);
+                }
+              })
+            ])
+          );
+          return;
+        }
+
+        for (const ch of chaptersToShow) {
+          const card = h("article", { class: "chapter-card", id: ch.id });
+          card.appendChild(
+            h("div", { class: "chapter-header" }, [
+              h("div", null, [
+                h("h3", { text: ch.title }),
+                h("p", { class: "chapter-prose", text: ch.prose })
+              ]),
+              h("span", { class: "chapter-file", text: `${ch.file} (${ch.changeId})` })
+            ])
+          );
+
+          const table = h("table", { class: "diff-table", "aria-label": `Diff for ${ch.file}` });
+          const tbody = h("tbody");
+
+          for (const line of ch.lines) {
+            if (state.findingsOnly && !(line.badge && line.badge.status === "survived")) continue;
+            const trClass = line.type === "add" ? "diff-row is-add" : line.type === "del" ? "diff-row is-del" : "diff-row";
+            const gutterCell = h("td", { class: "diff-gutter" });
+
+            if (line.badge) {
+              const b = line.badge;
+              const isOpen = state.openMutants.has(b.id);
+              const label = b.status === "survived" ? `${b.id} survived` : `${b.id} killed`;
+              gutterCell.appendChild(
+                h("button", {
+                  type: "button",
+                  class: `mutant-btn tone-${b.tone}`,
+                  "aria-expanded": String(isOpen),
+                  text: label,
+                  onClick: () => {
+                    if (state.openMutants.has(b.id)) state.openMutants.delete(b.id);
+                    else state.openMutants.add(b.id);
+                    renderCodeTour(s);
+                  }
+                })
+              );
+            }
+
+            tbody.appendChild(
+              h("tr", { class: trClass }, [
+                h("td", { class: "diff-ln", text: line.ln }),
+                gutterCell,
+                h("td", { class: "diff-code", text: line.code })
+              ])
+            );
+
+            if (line.badge && state.openMutants.has(line.badge.id)) {
+              const b = line.badge;
+              tbody.appendChild(
+                h("tr", { class: "mutant-detail-row" }, [
+                  h("td", { colspan: "3" }, [
+                    h("div", null, [
+                      h("strong", { text: `Stryker ${b.id} (${b.mutator}): ` }),
+                      h("span", { class: "mutant-snippet", text: b.change }),
+                      h("span", { style: "margin-left:10px;", text: b.status === "survived" ? "Result: Survived (add a boundary test to kill it)." : `Result: Killed by ${b.killedBy}.` })
+                    ]),
+                    h("p", { class: "term-inline-note" }, [
+                      "A mutant is a tiny deliberate bug planted in your code. We want tests to fail and kill it (at least 80% killed overall); survived means a test gap may exist."
+                    ])
+                  ])
+                ])
+              );
+            }
+          }
+
+          table.appendChild(tbody);
+          card.appendChild(h("div", { class: "diff-scroll" }, [table]));
+
+          const mutantCount = ch.lines.filter((l) => l.badge).length;
+          const survivedCount = ch.lines.filter((l) => l.badge && l.badge.status === "survived").length;
+          card.appendChild(
+            h("div", { class: "change-footer" }, [
+              h("span", { text: `Matched git diff (${ch.changeId})` }),
+              h("span", { text: mutantCount === 0 ? "No mutants on these lines" : `${mutantCount} mutants (${survivedCount} survived)` })
+            ])
+          );
+
+          el.chaptersContainer.appendChild(card);
+        }
+      }
+
+      function renderRuntimeProof(s) {
+        clear(el.visualContainer);
+        clear(el.traceContainer);
+
+        if (!s.visuals || !s.trace) {
+          el.visualContainer.appendChild(
+            h("div", { class: "empty-state" }, [
+              h("h3", { text: "No screenshots or traces recorded for this tree" }),
+              h("p", { style: "margin:0;", text: "The E2E run timed out before capturing Playwright proof checkpoints or Tempo/Loki telemetry. Start backing services with task services:up and re-run task verify." })
+            ])
+          );
+          return;
+        }
+
+        const vPanel = h("div", { class: "visual-panel" });
+        const toolbar = h("div", { class: "visual-toolbar" }, [
+          h("h3", { style: "margin:0;", text: "Captured UI states (wireframe placeholder)" }),
+          h("div", { style: "display:flex;flex-wrap:wrap;gap:6px;" }, [
+            h("button", {
+              type: "button",
+              class: "btn btn-toggle",
+              "aria-pressed": String(state.previewDevice === "desktop"),
+              text: "Desktop 1280px",
+              onClick: () => { state.previewDevice = "desktop"; renderRuntimeProof(s); }
+            }),
+            h("button", {
+              type: "button",
+              class: "btn btn-toggle",
+              "aria-pressed": String(state.previewDevice === "mobile"),
+              text: "Pixel 7",
+              onClick: () => { state.previewDevice = "mobile"; renderRuntimeProof(s); }
+            }),
+            h("button", {
+              type: "button",
+              class: "btn btn-toggle",
+              "aria-pressed": String(state.previewTheme === "light"),
+              text: "Light",
+              onClick: () => { state.previewTheme = "light"; renderRuntimeProof(s); }
+            }),
+            h("button", {
+              type: "button",
+              class: "btn btn-toggle",
+              "aria-pressed": String(state.previewTheme === "dark"),
+              text: "Dark",
+              onClick: () => { state.previewTheme = "dark"; renderRuntimeProof(s); }
+            })
+          ])
+        ]);
+
+        const vpClasses = [
+          "shot-viewport",
+          state.previewDevice === "mobile" ? "is-mobile" : "",
+          state.previewTheme === "dark" ? "is-dark-preview" : ""
+        ].filter(Boolean).join(" ");
+
+        const viewport = h("div", { class: vpClasses }, [
+          h("div", { class: "shot-chrome" }, [
+            h("span", { text: "tuke preview slot" }),
+            h("span", { text: `${state.previewDevice} / ${state.previewTheme}` })
+          ]),
+          h("div", { class: "shot-body" }, [
+            h("div", { style: "font-weight:650;", text: s.visuals.previewTitle }),
+            h("div", { class: "wire-box", style: state.previewDevice === "mobile" ? "" : "display:grid;grid-template-columns:120px 1fr;gap:12px;" }, [
+              state.previewDevice === "mobile"
+                ? null
+                : h("div", { style: "display:flex;flex-direction:column;gap:6px;" }, [
+                    h("div", { class: "wire-bar", style: "width:90%;" }),
+                    h("div", { class: "wire-bar", style: "width:70%;" }),
+                    h("div", { class: "wire-bar", style: "width:80%;" })
+                  ]),
+              h("div", { style: "display:flex;flex-direction:column;gap:8px;" }, [
+                h("div", { class: "wire-bar", style: "width:95%;" }),
+                h("div", { class: "wire-bar", style: "width:68%;" }),
+                s.visuals.previewError
+                  ? h("div", {
+                      style: "margin-top:8px;padding:7px 9px;border-radius:4px;border:1px solid #d97706;background:rgba(217,119,6,0.12);font-size:11px;font-weight:600;",
+                      text: s.visuals.previewError
+                    })
+                  : h("div", {
+                      style: "margin-top:8px;padding:7px 9px;border-radius:4px;border:1px solid #16a34a;background:rgba(22,163,74,0.12);font-size:11px;font-weight:600;",
+                      text: "Top row matches newly edited session ID"
+                    })
+              ])
+            ])
+          ])
+        ]);
+
+        const auditList = h("div", { class: "audit-summary" });
+        auditList.appendChild(
+          h("div", { style: "display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:4px;" }, [
+            h("h3", { style: "margin:0;", text: "Automated UI checks" }),
+            h("button", { type: "button", class: "term-link", text: "What is axe-core?", onClick: () => openGlossary("axe") })
+          ])
+        );
+        for (const check of s.visuals.checks) {
+          auditList.appendChild(
+            h("div", { class: "audit-row" }, [
+              h("span", { text: check.name }),
+              h("span", { class: `tag tone-${check.tone}`, text: check.status })
+            ])
+          );
+        }
+
+        vPanel.appendChild(toolbar);
+        vPanel.appendChild(
+          h("div", { class: "visual-grid" }, [
+            h("div", { class: "shot-frame" }, [
+              viewport,
+              h("p", { class: "shot-placeholder-label", text: s.visuals.note })
+            ]),
+            auditList
+          ])
+        );
+        el.visualContainer.appendChild(vPanel);
+
+        const tPanel = h("div", { class: "trace-panel" });
+        tPanel.appendChild(
+          h("div", { class: "trace-head" }, [
+            h("div", null, [
+              h("h3", { style: "margin:0;", text: "Distributed trace waterfall (Tempo + Loki)" }),
+              h("span", { class: "mono-meta", text: `traceId: ${s.trace.traceId}` }),
+              h("p", { class: "term-inline-note", style: "margin:4px 0 0;", text: "Shows one real request crossing browser, API, and database. Each bar (span) is one step; we want 0 error spans and 0 exception logs." })
+            ]),
+            h("span", { class: "tag tone-pass", text: `${s.trace.totalMs} ms total` })
+          ])
+        );
+
+        for (const sp of s.trace.spans) {
+          const isOpen = state.openSpanId === sp.id;
+          tPanel.appendChild(
+            h("button", {
+              type: "button",
+              class: "trace-row",
+              "aria-expanded": String(isOpen),
+              onClick: () => {
+                state.openSpanId = isOpen ? null : sp.id;
+                renderRuntimeProof(s);
+              }
+            }, [
+              h("span", { class: "trace-name" }, [
+                h("span", { class: "trace-svc", text: sp.service }),
+                h("span", { text: sp.name })
+              ]),
+              h("span", { class: "trace-track", "aria-hidden": "true" }, [
+                h("span", {
+                  class: `trace-bar${sp.kind === "db" ? " is-db" : sp.kind === "err" ? " is-err" : ""}`,
+                  style: `left:${sp.start}%;width:${sp.width}%;`
+                })
+              ]),
+              h("span", { class: "trace-ms", text: `${sp.ms} ms` })
+            ])
+          );
+
+          if (isOpen) {
+            tPanel.appendChild(
+              h("div", { class: "trace-inspector" }, [
+                h("strong", { style: "color:var(--ink);", text: `${sp.service} span details: ` }),
+                sp.detail
+              ])
+            );
+          }
+        }
+
+        const loki = h("div", { class: "loki-box", "aria-label": "Correlated Loki log lines" });
+        for (const line of s.trace.logs) {
+          loki.appendChild(h("div", { text: line }));
+        }
+        tPanel.appendChild(loki);
+        el.traceContainer.appendChild(tPanel);
+      }
+
+      function renderAudit(s) {
+        clear(el.auditContainer);
+
+        const tl = h("ol", { class: "timeline" });
+        for (const step of s.timeline) {
+          const dotClass = step.tone === "fail" ? "timeline-dot is-fail" : step.tone === "pass" ? "timeline-dot is-pass" : "timeline-dot";
+          tl.appendChild(
+            h("li", { class: "timeline-item" }, [
+              h("span", { class: dotClass, "aria-hidden": "true" }),
+              h("div", { style: "font-weight:650;", text: step.title }),
+              h("div", { style: "color:var(--ink-muted);", text: step.detail })
+            ])
+          );
+        }
+
+        const sc = h("div", { class: "scorecard" });
+        for (const row of s.scorecard) {
+          sc.appendChild(
+            h("div", { class: "scorecard-row" }, [
+              h("span", { class: "scorecard-key", text: row.key }),
+              h("span", { class: "scorecard-note", text: row.note }),
+              h("span", { class: `tag tone-${row.tone}`, text: row.status })
+            ])
+          );
+        }
+
+        el.auditContainer.appendChild(
+          h("div", { class: "audit-grid" }, [
+            h("div", null, [
+              h("h3", { style: "margin:0 0 12px;", text: "Verification iterations" }),
+              tl
+            ]),
+            h("div", null, [
+              h("h3", { style: "margin:0 0 12px;", text: "Independent verifier scorecard" }),
+              sc
+            ])
+          ])
+        );
+
+        el.receiptSummaryHash.textContent = s.binding.treeHash;
+        el.receiptPre.textContent = JSON.stringify(s.receipt, null, 2);
+      }
+
+      function renderAll() {
+        const s = currentScenario();
+        renderRail(s);
+        renderSummary(s);
+        renderClaims(s);
+        renderCodeTour(s);
+        renderRuntimeProof(s);
+        renderAudit(s);
+      }
+
+      el.scenarioSelect.addEventListener("change", () => {
+        state.scenarioKey = el.scenarioSelect.value;
+        state.claimFilter = "all";
+        state.selectedChapterId = null;
+        state.findingsOnly = false;
+        state.openSpanId = null;
+        state.openClaims = new Set(state.scenarioKey === "needs-review" ? ["c2"] : []);
+        state.openMutants = new Set(state.scenarioKey === "needs-review" ? ["M-04"] : []);
+        el.findingsOnlyBtn.setAttribute("aria-pressed", "false");
+        renderAll();
+      });
+
+      el.glossaryBtn.addEventListener("click", () => openGlossary(null));
+      el.glossaryCloseBtn.addEventListener("click", closeGlossary);
+      el.glossaryDialog.addEventListener("click", (event) => {
+        if (event.target === el.glossaryDialog) closeGlossary();
+      });
+      document.querySelectorAll("[data-open-glossary]").forEach((btn) => {
+        btn.addEventListener("click", () => openGlossary(btn.getAttribute("data-open-glossary")));
+      });
+
+      el.themeToggle.addEventListener("click", () => {
+        applyTheme(state.theme === "dark" ? "light" : "dark");
+      });
+
+      el.findingsOnlyBtn.addEventListener("click", () => {
+        state.findingsOnly = !state.findingsOnly;
+        el.findingsOnlyBtn.setAttribute("aria-pressed", String(state.findingsOnly));
+        renderCodeTour(currentScenario());
+      });
+
+      el.copyReceiptBtn.addEventListener("click", async () => {
+        const text = el.receiptPre.textContent || "";
+        try {
+          await navigator.clipboard.writeText(text);
+          el.copyReceiptBtn.textContent = "Copied JSON";
+        } catch (_) {
+          el.copyReceiptBtn.textContent = "Select text below to copy";
+        }
+        window.setTimeout(() => {
+          el.copyReceiptBtn.textContent = "Copy receipt JSON";
+        }, 1800);
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !el.glossaryDialog.open) {
+          if (state.openTermKey) {
+            state.openTermKey = null;
+            renderSummary(currentScenario());
+          } else if (state.openSpanId) {
+            state.openSpanId = null;
+            renderRuntimeProof(currentScenario());
+          } else if (state.openMutants.size > 0) {
+            state.openMutants.clear();
+            renderCodeTour(currentScenario());
+          }
+        }
+      });
+
+      if ("IntersectionObserver" in window) {
+        const links = Array.from(el.railNav.querySelectorAll("a"));
+        const sections = ["summary", "claims", "code-tour", "runtime-proof", "audit"]
+          .map((id) => document.getElementById(id))
+          .filter(Boolean);
+        const obs = new IntersectionObserver((entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const currentId = `#${entry.target.id}`;
+            for (const link of el.railNav.querySelectorAll("a")) {
+              if (link.getAttribute("href") === currentId) {
+                link.setAttribute("aria-current", "location");
+              } else {
+                link.removeAttribute("aria-current");
+              }
+            }
+          }
+        }, { rootMargin: "-20% 0px -65% 0px" });
+        for (const section of sections) obs.observe(section);
+        void links;
+      }
+
+      let savedTheme = null;
+      try { savedTheme = localStorage.getItem("tuke-proof-theme"); } catch (_) {}
+      if (savedTheme === "dark" || savedTheme === "light") {
+        applyTheme(savedTheme);
+      } else if (window.matchMedia?.("(prefers-color-scheme: dark)").matches) {
+        applyTheme("dark");
+      } else {
+        applyTheme("light");
+      }
+
+      renderAll();
+    })();
+  </script>
+</body>
+</html>

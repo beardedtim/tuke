@@ -5,6 +5,9 @@ import { pathToFileURL } from "node:url";
 import { runDiffCoverageCheck } from "./check-diff-coverage.mjs";
 import { runDiffMutationCheck } from "./check-diff-mutations.mjs";
 import { runWorkflowChecks } from "./check-workflows.mjs";
+import { collectProofFacts } from "./proof-collect.mjs";
+import { getProofArtifactsDir } from "./proof-paths.mjs";
+import { renderProofBundle } from "./proof-render.mjs";
 import {
   computeWorkingTreeHash,
   writeVerifyReceipt,
@@ -23,10 +26,14 @@ function parseBaseArg(args) {
   return undefined;
 }
 
-function runCommandStep(label, cmd, args, rootDir) {
+function runCommandStep(label, cmd, args, rootDir, extraEnv = {}) {
   process.stdout.write(`\n==> verify: ${label}\n`);
   const start = Date.now();
-  const res = spawnSync(cmd, args, { cwd: rootDir, stdio: "inherit" });
+  const res = spawnSync(cmd, args, {
+    cwd: rootDir,
+    stdio: "inherit",
+    env: { ...process.env, ...extraEnv },
+  });
   const durationMs = Date.now() - start;
   return { ok: res.status === 0, durationMs };
 }
@@ -36,9 +43,35 @@ export function runVerify(rootDir = process.cwd(), options = {}) {
     typeof options.baseRef === "string" && options.baseRef.trim()
       ? options.baseRef.trim()
       : undefined;
-  const checkOptions = baseRef ? { baseRef } : {};
 
   const before = computeWorkingTreeHash(rootDir);
+  const artifactsDir = getProofArtifactsDir(rootDir, before.treeHash);
+  const checkOptions = baseRef ? { baseRef, artifactsDir } : { artifactsDir };
+
+  const recordFailure = (failedStep, extra = {}) => {
+    const collected = collectProofFacts(rootDir, {
+      snapshot: before,
+      baseRef: extra.baseRef ?? baseRef ?? null,
+      artifactsDir,
+      runnerSessionId: process.env.OPENCODE_SESSION_ID ?? null,
+      status: "fail",
+      failedStep,
+      coverageResult: extra.coverageResult ?? null,
+      mutationResult: extra.mutationResult ?? null,
+    });
+    const rendered = renderProofBundle(rootDir, before.treeHash, {
+      receipt: null,
+    });
+    process.stderr.write(
+      `\n✗ verify failed at step: ${failedStep} (facts: ${collected.factsRelPath}, dashboard: ${rendered.htmlRelPath})\n`,
+    );
+    return {
+      ok: false,
+      failedStep,
+      factsPath: collected.factsPath,
+      dashboardPath: rendered.htmlPath,
+    };
+  };
 
   const codeCheck = runCommandStep(
     "code-check",
@@ -47,8 +80,7 @@ export function runVerify(rootDir = process.cwd(), options = {}) {
     rootDir,
   );
   if (!codeCheck.ok) {
-    process.stderr.write("\n✗ verify failed at step: codeCheck\n");
-    return { ok: false, failedStep: "codeCheck" };
+    return recordFailure("codeCheck");
   }
 
   process.stdout.write("\n==> verify: coverage\n");
@@ -56,8 +88,10 @@ export function runVerify(rootDir = process.cwd(), options = {}) {
   const covRes = runDiffCoverageCheck(rootDir, checkOptions);
   const covDurationMs = Date.now() - covStart;
   if (!covRes.ok) {
-    process.stderr.write("\n✗ verify failed at step: coverage\n");
-    return { ok: false, failedStep: "coverage" };
+    return recordFailure("coverage", {
+      baseRef: covRes.resolvedBase,
+      coverageResult: covRes,
+    });
   }
 
   process.stdout.write("\n==> verify: mutations\n");
@@ -65,14 +99,22 @@ export function runVerify(rootDir = process.cwd(), options = {}) {
   const mutRes = runDiffMutationCheck(rootDir, checkOptions);
   const mutDurationMs = Date.now() - mutStart;
   if (!mutRes.ok) {
-    process.stderr.write("\n✗ verify failed at step: mutations\n");
-    return { ok: false, failedStep: "mutations" };
+    return recordFailure("mutations", {
+      baseRef: mutRes.resolvedBase ?? covRes.resolvedBase,
+      coverageResult: covRes,
+      mutationResult: mutRes,
+    });
   }
 
-  const e2e = runCommandStep("e2e", "task", ["verify:e2e"], rootDir);
+  const e2e = runCommandStep("e2e", "task", ["verify:e2e"], rootDir, {
+    TUKE_PROOF_ARTIFACTS_DIR: artifactsDir,
+  });
   if (!e2e.ok) {
-    process.stderr.write("\n✗ verify failed at step: e2e\n");
-    return { ok: false, failedStep: "e2e" };
+    return recordFailure("e2e", {
+      baseRef: mutRes.resolvedBase ?? covRes.resolvedBase,
+      coverageResult: covRes,
+      mutationResult: mutRes,
+    });
   }
 
   process.stdout.write("\n==> verify: workflows\n");
@@ -80,8 +122,11 @@ export function runVerify(rootDir = process.cwd(), options = {}) {
   const wfRes = runWorkflowChecks(rootDir, checkOptions);
   const wfDurationMs = Date.now() - wfStart;
   if (!wfRes.ok) {
-    process.stderr.write("\n✗ verify failed at step: workflows\n");
-    return { ok: false, failedStep: "workflows" };
+    return recordFailure("workflows", {
+      baseRef: wfRes.resolvedBase ?? mutRes.resolvedBase ?? covRes.resolvedBase,
+      coverageResult: covRes,
+      mutationResult: mutRes,
+    });
   }
 
   const after = computeWorkingTreeHash(rootDir);
@@ -89,7 +134,11 @@ export function runVerify(rootDir = process.cwd(), options = {}) {
     process.stderr.write(
       `\n✗ verify failed: working tree changed during verification (before=${before.treeHash.slice(0, 12)}, after=${after.treeHash.slice(0, 12)}). Remove generated artifacts and re-run \`task verify\`.\n`,
     );
-    return { ok: false, failedStep: "treeMutation" };
+    return recordFailure("treeMutation", {
+      baseRef: wfRes.resolvedBase ?? mutRes.resolvedBase ?? covRes.resolvedBase,
+      coverageResult: covRes,
+      mutationResult: mutRes,
+    });
   }
 
   const resolvedBase =
@@ -103,6 +152,10 @@ export function runVerify(rootDir = process.cwd(), options = {}) {
     snapshot: after,
     baseRef: resolvedBase,
     runnerSessionId: process.env.OPENCODE_SESSION_ID ?? null,
+    proof: {
+      factsPath: `.verification/${after.treeHash}/facts.json`,
+      dashboardPath: `.verification/${after.treeHash}/index.html`,
+    },
     steps: {
       codeCheck: { ok: true, durationMs: codeCheck.durationMs },
       coverage: {
@@ -129,11 +182,35 @@ export function runVerify(rootDir = process.cwd(), options = {}) {
     },
   });
 
+  const collected = collectProofFacts(rootDir, {
+    snapshot: after,
+    baseRef: resolvedBase,
+    artifactsDir,
+    runnerSessionId: receipt.runnerSessionId,
+    status: "pass",
+    failedStep: null,
+    coverageResult: covRes,
+    mutationResult: mutRes,
+    receipt,
+  });
+  const rendered = renderProofBundle(rootDir, after.treeHash, { receipt });
+
   process.stdout.write(
     `\n✓ Verification receipt v2 written (${receipt.treeHash.slice(0, 12)}, base: ${receipt.baseRef ?? "none"}, at ${receipt.verifiedAt}).\n`,
   );
+  process.stdout.write(
+    `✓ Stage 1 facts written (${collected.factsRelPath}).\n`,
+  );
+  process.stdout.write(
+    `✓ Change Proof dashboard rendered (${rendered.verdict}): ${rendered.htmlRelPath}\n`,
+  );
 
-  return { ok: true, receipt };
+  return {
+    ok: true,
+    receipt,
+    factsPath: collected.factsPath,
+    dashboardPath: rendered.htmlPath,
+  };
 }
 
 const isMain =

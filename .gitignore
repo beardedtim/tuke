@@ -9,6 +9,7 @@ build/
 
 # Caches & tooling
 .cache/
+.verification/
 .turbo/
 .stryker-tmp/
 .vitest/

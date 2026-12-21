@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Page } from "@playwright/test";
+import { type UiAuditRecord, upsertProofJsonArray } from "./proof-artifacts.ts";
 
 export interface BrowserDiagnostics {
   readonly consoleErrors: string[];
@@ -17,8 +18,19 @@ export interface UiAudit {
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"];
 
+function sanitizeAuditSlug(input: string): string {
+  return (
+    input
+      .trim()
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9._-]+/gu, "-")
+      .replaceAll(/^-+|-+$/gu, "") || "check"
+  );
+}
+
 async function runAccessibilityCheck(
   page: Page,
+  projectName: string,
   label?: string,
 ): Promise<void> {
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
@@ -26,6 +38,21 @@ async function runAccessibilityCheck(
     const targets = v.nodes.map((n) => n.target.join(" ")).join(", ");
     return `[${v.impact ?? "unknown"}] ${v.id}: ${v.help} (${targets})`;
   });
+  const slug = sanitizeAuditSlug(label ?? "page");
+  const record: UiAuditRecord = {
+    id: `axe-${projectName}-${slug}`,
+    evidenceId: `audit:axe-${projectName}-${slug}`,
+    project: projectName,
+    name: "axe-core WCAG 2.1 AA",
+    label: label ?? "page",
+    status:
+      formatted.length === 0
+        ? "0 violations"
+        : `${formatted.length} violation(s)`,
+    tone: formatted.length === 0 ? "pass" : "fail",
+    violations: formatted,
+  };
+  upsertProofJsonArray(`playwright/ui-audit-${projectName}.json`, record);
   expect(
     formatted,
     `Accessibility violations${label ? ` (${label})` : ""}`,
@@ -34,6 +61,7 @@ async function runAccessibilityCheck(
 
 async function runLayoutErgonomicsCheck(
   page: Page,
+  projectName: string,
   label?: string,
 ): Promise<void> {
   const issues = await page.evaluate(() => {
@@ -94,6 +122,18 @@ async function runLayoutErgonomicsCheck(
     return problems;
   });
 
+  const slug = sanitizeAuditSlug(label ?? "page");
+  const record: UiAuditRecord = {
+    id: `layout-${projectName}-${slug}`,
+    evidenceId: `audit:layout-${projectName}-${slug}`,
+    project: projectName,
+    name: "Layout & touch targets",
+    label: label ?? "page",
+    status: issues.length === 0 ? "0 issues" : `${issues.length} issue(s)`,
+    tone: issues.length === 0 ? "pass" : "fail",
+    violations: issues,
+  };
+  upsertProofJsonArray(`playwright/ui-audit-${projectName}.json`, record);
   expect(
     issues,
     `Layout / mobile ergonomics issues${label ? ` (${label})` : ""}`,
@@ -165,13 +205,16 @@ export const test = base.extend<{
     { auto: true },
   ],
 
-  uiAudit: async ({ page }, use) => {
+  uiAudit: async ({ page }, use, testInfo) => {
+    const projectName = testInfo.project.name;
     await use({
-      checkAccessibility: (label) => runAccessibilityCheck(page, label),
-      checkLayoutErgonomics: (label) => runLayoutErgonomicsCheck(page, label),
+      checkAccessibility: (label) =>
+        runAccessibilityCheck(page, projectName, label),
+      checkLayoutErgonomics: (label) =>
+        runLayoutErgonomicsCheck(page, projectName, label),
       checkAll: async (label) => {
-        await runAccessibilityCheck(page, label);
-        await runLayoutErgonomicsCheck(page, label);
+        await runAccessibilityCheck(page, projectName, label);
+        await runLayoutErgonomicsCheck(page, projectName, label);
       },
     });
   },

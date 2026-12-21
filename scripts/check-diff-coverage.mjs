@@ -1,21 +1,20 @@
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-} from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import process from "node:process";
 import {
   collectChangedTestableFiles,
   runIfCliMain,
 } from "./git-diff-lines.mjs";
+import {
+  persistProofArtifactCopy,
+  prepareProofRunDirs,
+  sanitizeProofSlug,
+} from "./proof-paths.mjs";
+import { computeWorkingTreeHash } from "./verify-receipt.mjs";
 
 const DEFAULT_MIN_STATEMENT_PCT = 90;
 const DEFAULT_MIN_BRANCH_PCT = 80;
-const TMP_BASE = "/tmp/opencode";
 
 function rangeIntersectsLines(loc, changedLines) {
   const start = loc?.start?.line;
@@ -82,6 +81,7 @@ export function evaluateDiffCoverage(
   let totalBranches = 0;
   let coveredBranches = 0;
   const uncoveredDetails = [];
+  const uncoveredEntries = [];
   const unexecutedFiles = [];
 
   for (const [absPath, info] of changedFilesByAbsPath) {
@@ -93,9 +93,14 @@ export function evaluateDiffCoverage(
           ? countEstimatedStatementLines(info.content, info.lines)
           : info.lines.size;
       totalStatements += estimatedLines;
-      uncoveredDetails.push(
-        `${info.relPath}: file was not executed by any test (${estimatedLines} changed statement line(s) uncovered)`,
-      );
+      const detail = `file was not executed by any test (${estimatedLines} changed statement line(s) uncovered)`;
+      uncoveredDetails.push(`${info.relPath}: ${detail}`);
+      uncoveredEntries.push({
+        file: info.relPath,
+        line: Math.max(1, Math.min(...info.lines)),
+        kind: "unexecuted-file",
+        detail,
+      });
       continue;
     }
 
@@ -106,9 +111,15 @@ export function evaluateDiffCoverage(
       if (hits > 0) {
         coveredStatements++;
       } else {
-        uncoveredDetails.push(
-          `${info.relPath}:${loc.start.line}: uncovered statement on changed line`,
-        );
+        const line = loc.start.line;
+        const detail = "uncovered statement on changed line";
+        uncoveredDetails.push(`${info.relPath}:${line}: ${detail}`);
+        uncoveredEntries.push({
+          file: info.relPath,
+          line,
+          kind: "statement",
+          detail,
+        });
       }
     }
 
@@ -128,9 +139,14 @@ export function evaluateDiffCoverage(
           coveredBranches++;
         } else {
           const line = armLoc?.start?.line ?? branch.line ?? "?";
-          uncoveredDetails.push(
-            `${info.relPath}:${line}: uncovered ${branch.type ?? "branch"} arm #${armIdx + 1}`,
-          );
+          const detail = `uncovered ${branch.type ?? "branch"} arm #${armIdx + 1}`;
+          uncoveredDetails.push(`${info.relPath}:${line}: ${detail}`);
+          uncoveredEntries.push({
+            file: info.relPath,
+            line: typeof line === "number" && line >= 1 ? line : 1,
+            kind: "branch",
+            detail,
+          });
         }
       }
     }
@@ -157,8 +173,18 @@ export function evaluateDiffCoverage(
     branchPct,
     minBranchPct,
     uncoveredDetails,
+    uncoveredEntries,
     unexecutedFiles,
   };
+}
+
+export function persistCoverageArtifact(reportFile, artifactsDir, pkgDir) {
+  return persistProofArtifactCopy(
+    reportFile,
+    artifactsDir,
+    ["coverage", sanitizeProofSlug(pkgDir)],
+    "coverage-final.json",
+  );
 }
 
 export function runDiffCoverageCheck(rootDir = process.cwd(), options = {}) {
@@ -171,17 +197,28 @@ export function runDiffCoverageCheck(rootDir = process.cwd(), options = {}) {
     process.stdout.write(
       `Diff coverage (base: ${baseLabel}): no changed testable source lines found — skipping.\n`,
     );
-    return { ok: true, resolvedBase };
+    return {
+      ok: true,
+      skipped: true,
+      resolvedBase,
+      reportPaths: [],
+      uncoveredEntries: [],
+    };
   }
 
-  mkdirSync(TMP_BASE, { recursive: true });
-  const tempRoot = mkdtempSync(join(TMP_BASE, "tuke-diff-cov-"));
+  const { artifactsDir, tempRoot } = prepareProofRunDirs(
+    rootDir,
+    options,
+    () => computeWorkingTreeHash(rootDir).treeHash,
+    "tuke-diff-cov-",
+  );
   const mergedCoverage = {};
   const changedByAbsPath = new Map();
+  const reportPaths = [];
 
   try {
     for (const [pkgDir, group] of byPackage) {
-      const reportDir = join(tempRoot, pkgDir.replaceAll("/", "_"));
+      const reportDir = join(tempRoot, sanitizeProofSlug(pkgDir));
       process.stdout.write(
         `\n> Collecting V8 coverage in ${pkgDir} (${group.files.size} changed file(s))...\n`,
       );
@@ -197,11 +234,26 @@ export function runDiffCoverageCheck(rootDir = process.cwd(), options = {}) {
         { cwd: rootDir, stdio: "inherit" },
       );
 
-      if (res.status !== 0) {
-        return { ok: false };
+      const covJsonPath = join(reportDir, "coverage-final.json");
+      const savedArtifact = persistCoverageArtifact(
+        covJsonPath,
+        artifactsDir,
+        pkgDir,
+      );
+      if (savedArtifact) {
+        reportPaths.push(savedArtifact.relPath);
       }
 
-      const covJsonPath = join(reportDir, "coverage-final.json");
+      if (res.status !== 0) {
+        return {
+          ok: false,
+          skipped: false,
+          resolvedBase,
+          reportPaths,
+          uncoveredEntries: [],
+        };
+      }
+
       if (existsSync(covJsonPath)) {
         const parsed = JSON.parse(readFileSync(covJsonPath, "utf8"));
         for (const [fileKey, covData] of Object.entries(parsed)) {
@@ -233,6 +285,11 @@ export function runDiffCoverageCheck(rootDir = process.cwd(), options = {}) {
   process.stdout.write(
     `\nDiff coverage summary (base: ${baseLabel}): statements ${summary.coveredStatements}/${summary.totalStatements} (${summary.statementPct.toFixed(1)}%, min ${summary.minStatementPct}%), branches ${summary.coveredBranches}/${summary.totalBranches} (${summary.branchPct.toFixed(1)}%, min ${summary.minBranchPct}%).\n`,
   );
+  if (reportPaths.length > 0) {
+    process.stdout.write(
+      `Saved raw V8 coverage report(s): ${reportPaths.join(", ")}\n`,
+    );
+  }
 
   if (!summary.ok) {
     for (const detail of summary.uncoveredDetails) {
@@ -243,7 +300,7 @@ export function runDiffCoverageCheck(rootDir = process.cwd(), options = {}) {
     );
   }
 
-  return { ...summary, resolvedBase };
+  return { ...summary, skipped: false, resolvedBase, reportPaths };
 }
 
 runIfCliMain(import.meta.url, runDiffCoverageCheck);

@@ -11,6 +11,8 @@ import {
 import { dirname, resolve } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { getProofDir } from "./proof-paths.mjs";
+import { validateAttestation } from "./proof-validate.mjs";
 
 const RECEIPT_REL_PATH = ".cache/verify-receipt.json";
 const RECEIPT_SCHEMA_VERSION = 2;
@@ -215,6 +217,16 @@ export function writeVerifyReceipt(rootDir = process.cwd(), metadata = {}) {
     e2e: { ok: true, durationMs: 0 },
   };
 
+  const proof =
+    metadata.proof || existingVerifier?.attestationPath
+      ? {
+          ...(metadata.proof ?? {}),
+          ...(existingVerifier?.attestationPath
+            ? { attestationPath: existingVerifier.attestationPath }
+            : {}),
+        }
+      : undefined;
+
   const payload = {
     schemaVersion: RECEIPT_SCHEMA_VERSION,
     head: snapshot.head,
@@ -227,6 +239,7 @@ export function writeVerifyReceipt(rootDir = process.cwd(), metadata = {}) {
         ? metadata.runnerSessionId
         : (process.env.OPENCODE_SESSION_ID ?? null),
     steps: metadata.steps ?? defaultSteps,
+    ...(proof ? { proof } : {}),
     verifier: existingVerifier,
   };
   writeFileSync(receiptPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
@@ -234,17 +247,6 @@ export function writeVerifyReceipt(rootDir = process.cwd(), metadata = {}) {
 }
 
 export function attestVerifyReceipt(rootDir = process.cwd(), options = {}) {
-  const verdict = String(options.verdict ?? "")
-    .trim()
-    .toUpperCase();
-  if (verdict !== "PASS" && verdict !== "FAIL") {
-    return {
-      ok: false,
-      reason: `Invalid --verdict "${options.verdict ?? ""}". Expected PASS or FAIL.`,
-    };
-  }
-
-  const summary = String(options.summary ?? "").trim();
   const rawSessionId =
     options.sessionId !== undefined
       ? options.sessionId
@@ -255,6 +257,67 @@ export function attestVerifyReceipt(rootDir = process.cwd(), options = {}) {
       ok: false,
       reason:
         "OPENCODE_SESSION_ID must be set to record a verifier attestation.",
+    };
+  }
+
+  const hasAttestationObject = options.attestation !== undefined;
+  const hasAttestationPath = options.attestationPath !== undefined;
+  const hasAttestationInput = hasAttestationObject || hasAttestationPath;
+  let structuredAttestation = null;
+
+  if (hasAttestationPath) {
+    if (
+      typeof options.attestationPath !== "string" ||
+      !options.attestationPath.trim()
+    ) {
+      return {
+        ok: false,
+        reason:
+          "Flag --attestation requires a non-empty file path or '-' for stdin.",
+      };
+    }
+    try {
+      const rawJson =
+        options.attestationPath === "-"
+          ? readFileSync(0, "utf8")
+          : readFileSync(resolve(rootDir, options.attestationPath), "utf8");
+      structuredAttestation = JSON.parse(rawJson);
+    } catch (err) {
+      return {
+        ok: false,
+        reason: `Could not read attestation JSON (${err.message}).`,
+      };
+    }
+  } else if (hasAttestationObject) {
+    structuredAttestation = options.attestation;
+  }
+
+  if (
+    hasAttestationInput &&
+    (!structuredAttestation ||
+      typeof structuredAttestation !== "object" ||
+      Array.isArray(structuredAttestation))
+  ) {
+    return {
+      ok: false,
+      reason: "Invalid attestation.json: expected a JSON object.",
+    };
+  }
+
+  const rawVerdict = String(options.verdict ?? "")
+    .trim()
+    .toUpperCase();
+  if (!hasAttestationInput) {
+    if (rawVerdict !== "PASS" && rawVerdict !== "FAIL") {
+      return {
+        ok: false,
+        reason: `Invalid --verdict "${options.verdict ?? ""}". Expected PASS or FAIL.`,
+      };
+    }
+  } else if (rawVerdict && rawVerdict !== "PASS" && rawVerdict !== "FAIL") {
+    return {
+      ok: false,
+      reason: `Invalid --verdict "${options.verdict ?? ""}". Expected PASS or FAIL.`,
     };
   }
 
@@ -287,16 +350,113 @@ export function attestVerifyReceipt(rootDir = process.cwd(), options = {}) {
       };
     }
 
+    if (hasAttestationInput) {
+      if (saved.runnerSessionId && sessionId === saved.runnerSessionId) {
+        return {
+          ok: false,
+          reason:
+            "Self-attestation is forbidden: verifier session must differ from runnerSessionId.",
+        };
+      }
+      if (structuredAttestation.sessionId !== sessionId) {
+        return {
+          ok: false,
+          reason: `attestation.sessionId ("${structuredAttestation.sessionId ?? ""}") must match OPENCODE_SESSION_ID ("${sessionId}").`,
+        };
+      }
+      if (rawVerdict && structuredAttestation.status !== rawVerdict) {
+        return {
+          ok: false,
+          reason: `Conflicting verdict: --verdict "${rawVerdict}" does not match attestation.status "${structuredAttestation.status}".`,
+        };
+      }
+      if (structuredAttestation.treeHash !== current.treeHash) {
+        return {
+          ok: false,
+          reason: `attestation.treeHash ("${structuredAttestation.treeHash ?? ""}") does not match current working tree (${current.treeHash}).`,
+        };
+      }
+
+      const proofDir = getProofDir(rootDir, current.treeHash);
+      const declaredFactsRel = saved.proof?.factsPath;
+      const factsPath = declaredFactsRel
+        ? resolve(rootDir, declaredFactsRel)
+        : resolve(proofDir, "facts.json");
+      let facts = null;
+      if (existsSync(factsPath)) {
+        facts = JSON.parse(readFileSync(factsPath, "utf8"));
+      } else if (declaredFactsRel) {
+        return {
+          ok: false,
+          reason: `Missing facts.json declared at "${declaredFactsRel}"; re-run \`task verify\` before attesting.`,
+        };
+      }
+      const validation = validateAttestation(structuredAttestation, facts);
+      if (!validation.ok) {
+        return {
+          ok: false,
+          reason: `Invalid attestation.json: ${validation.errors.join("; ")}`,
+        };
+      }
+
+      mkdirSync(proofDir, { recursive: true });
+      const attestationAbsPath = resolve(proofDir, "attestation.json");
+      const attestationRelPath = `.verification/${current.treeHash}/attestation.json`;
+      writeFileSync(
+        attestationAbsPath,
+        `${JSON.stringify(structuredAttestation, null, 2)}\n`,
+        "utf8",
+      );
+
+      const updated = {
+        ...saved,
+        proof: {
+          ...(saved.proof ?? {}),
+          attestationPath: attestationRelPath,
+        },
+        verifier: {
+          status: structuredAttestation.status,
+          treeHash: current.treeHash,
+          sessionId,
+          summary: structuredAttestation.summary,
+          attestedAt: structuredAttestation.attestedAt,
+          attestationPath: attestationRelPath,
+        },
+      };
+      writeFileSync(
+        receiptPath,
+        `${JSON.stringify(updated, null, 2)}\n`,
+        "utf8",
+      );
+      return {
+        ok: true,
+        receipt: updated,
+        attestationPath: attestationAbsPath,
+        attestationRelPath,
+      };
+    }
+
+    const summary = String(options.summary ?? "").trim();
+    const cleanedProof = saved.proof ? { ...saved.proof } : undefined;
+    if (cleanedProof && "attestationPath" in cleanedProof) {
+      delete cleanedProof.attestationPath;
+    }
     const updated = {
       ...saved,
+      ...(cleanedProof && Object.keys(cleanedProof).length > 0
+        ? { proof: cleanedProof }
+        : {}),
       verifier: {
-        status: verdict,
+        status: rawVerdict,
         treeHash: current.treeHash,
         sessionId,
         summary,
         attestedAt: new Date().toISOString(),
       },
     };
+    if (!cleanedProof || Object.keys(cleanedProof).length === 0) {
+      delete updated.proof;
+    }
     writeFileSync(receiptPath, `${JSON.stringify(updated, null, 2)}\n`, "utf8");
     return { ok: true, receipt: updated };
   } catch (err) {
@@ -428,13 +588,21 @@ if (isMain) {
   } else if (subcommand === "attest") {
     const verdict = readFlagValue(restArgs, "--verdict");
     const summary = readFlagValue(restArgs, "--summary") ?? "";
-    const res = attestVerifyReceipt(process.cwd(), { verdict, summary });
+    const attestationPath = readFlagValue(restArgs, "--attestation");
+    const res = attestVerifyReceipt(process.cwd(), {
+      verdict,
+      summary,
+      attestationPath,
+    });
     if (!res.ok) {
       process.stderr.write(`✗ ${res.reason}\n`);
       process.exit(1);
     }
+    const extra = res.attestationRelPath
+      ? `, saved ${res.attestationRelPath}`
+      : "";
     process.stdout.write(
-      `✓ Verifier attestation recorded (${res.receipt.verifier.status}, ${res.receipt.treeHash.slice(0, 12)}).\n`,
+      `✓ Verifier attestation recorded (${res.receipt.verifier.status}, ${res.receipt.treeHash.slice(0, 12)}${extra}).\n`,
     );
   } else if (subcommand === "check") {
     const res = checkVerifyReceipt(process.cwd(), {

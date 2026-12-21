@@ -1,0 +1,1546 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
+import { describe, it } from "node:test";
+import {
+  appendHistoryAndReadTimeline,
+  buildEvidenceIndex,
+  buildLayersSummary,
+  classifyLayerAndRing,
+  collectProofFacts,
+  getBranchHistoryPath,
+  linkMutantsToEdits,
+  loadTelemetryFromArtifacts,
+  loadVisualsFromArtifacts,
+  parseTempoTracePayload,
+  parseUnifiedDiffEdits,
+} from "./proof-collect.mjs";
+import { assertContainedPath, getProofArtifactsDir } from "./proof-paths.mjs";
+import {
+  buildProofViewModel,
+  extractPrototypeStyles,
+  renderProofBundle,
+  renderProofHtml,
+  serializeJsonForScript,
+} from "./proof-render.mjs";
+import {
+  deriveProofVerdict,
+  validateAttestation,
+  validateFacts,
+  validateProofBundleDir,
+  validateWalkthrough,
+} from "./proof-validate.mjs";
+import {
+  attestVerifyReceipt,
+  computeWorkingTreeHash,
+  writeVerifyReceipt,
+} from "./verify-receipt.mjs";
+
+const TMP_BASE = "/tmp/opencode";
+
+function makeHash(char = "a") {
+  return char.repeat(64);
+}
+
+function makeTempDir(prefix) {
+  mkdirSync(TMP_BASE, { recursive: true });
+  return mkdtempSync(join(TMP_BASE, prefix));
+}
+
+function makePassingScorecard(evidenceIds = []) {
+  return [
+    {
+      key: "spec_fidelity",
+      label: "Spec fidelity",
+      status: "PASS",
+      note: "Matches requested behavior and edge cases.",
+      evidenceIds,
+    },
+    {
+      key: "architecture_rules",
+      label: "Architecture rules",
+      status: "PASS",
+      note: "Layer boundaries and Effect Schema rules hold.",
+      evidenceIds: [],
+    },
+    {
+      key: "test_falsifiability",
+      label: "Test falsifiability",
+      status: "PASS",
+      note: "Real seams exercised with strong assertions.",
+      evidenceIds: [],
+    },
+    {
+      key: "visual_telemetry",
+      label: "Visual / telemetry",
+      status: "PASS",
+      note: "Zero error spans and clean screenshots.",
+      evidenceIds: [],
+    },
+  ];
+}
+
+function makeSampleVisuals(artifactPath, sha256) {
+  return {
+    captures: [
+      {
+        id: "desktop-light-home",
+        evidenceId: "preview:desktop-light-home",
+        device: "desktop",
+        theme: "light",
+        route: "/",
+        label: "Home",
+        artifactPath,
+        width: 1280,
+        height: 720,
+        sha256,
+      },
+    ],
+    checks: [
+      {
+        id: "axe-home",
+        evidenceId: "audit:axe-home",
+        name: "axe-core WCAG 2.1 AA",
+        status: "0 violations",
+        tone: "pass",
+        violations: [],
+      },
+    ],
+  };
+}
+
+function makePassAttestationAndReceipt({
+  hash,
+  attestedAt,
+  summary,
+  evidenceIds,
+}) {
+  const attestation = {
+    schemaVersion: 1,
+    status: "PASS",
+    treeHash: hash,
+    sessionId: "ses_verify",
+    attestedAt,
+    summary,
+    scorecard: makePassingScorecard(evidenceIds),
+    blockingFindings: [],
+    nonBlockingNotes: [],
+  };
+  const receipt = {
+    schemaVersion: 2,
+    treeHash: hash,
+    verifier: {
+      status: "PASS",
+      treeHash: hash,
+      sessionId: "ses_verify",
+      summary: attestation.summary,
+      attestedAt: attestation.attestedAt,
+    },
+  };
+  return { attestation, receipt };
+}
+
+describe("proof-paths containment", () => {
+  it("allows contained paths and rejects directory traversal", () => {
+    const base = "/tmp/opencode/bundle";
+    assert.equal(
+      assertContainedPath(base, join(base, "artifacts/playwright/a.png")),
+      "/tmp/opencode/bundle/artifacts/playwright/a.png",
+    );
+    assert.equal(
+      assertContainedPath(base, join(base, "artifacts/playwright/..notes.png")),
+      "/tmp/opencode/bundle/artifacts/playwright/..notes.png",
+    );
+    assert.throws(
+      () => assertContainedPath(base, join(base, "../secret.txt")),
+      /escapes verification root/u,
+    );
+  });
+});
+
+describe("proof-collect", () => {
+  it("classifies blast-radius rings and excludes .docs/.tickets", () => {
+    assert.equal(classifyLayerAndRing(".docs/ARCHITECTURE.md"), null);
+    assert.equal(classifyLayerAndRing(".tickets/PLAN.md"), null);
+    assert.deepEqual(
+      classifyLayerAndRing("apps/web/e2e/full-stack.spec.ts", true),
+      { layer: "e2e", ring: 1, ringLabel: "Ring 1 (new E2E test)" },
+    );
+    assert.equal(
+      classifyLayerAndRing("services/api/src/sessions/handlers.ts", false).ring,
+      2,
+    );
+    assert.equal(
+      classifyLayerAndRing("packages/api-contract/index.ts", false).layer,
+      "api-contract",
+    );
+    assert.equal(
+      classifyLayerAndRing("packages/components/button/index.tsx", false).ring,
+      3,
+    );
+    assert.equal(
+      classifyLayerAndRing(".github/workflows/verify.yml", false).layer,
+      "workflows",
+    );
+  });
+
+  it("parses unified=3 diffs into Edit entries, links mutants, and computes layer summaries", () => {
+    const diff = [
+      "diff --git a/services/api/src/guard.ts b/services/api/src/guard.ts",
+      "index 1111111..2222222 100644",
+      "--- a/services/api/src/guard.ts",
+      "+++ b/services/api/src/guard.ts",
+      "@@ -10,3 +10,4 @@ export function check(s: string) {",
+      " export function check(s: string) {",
+      "-  return s.length === 0;",
+      "+  const trimmed = s.trim();",
+      "+  return trimmed.length === 0;",
+      " }",
+    ].join("\n");
+
+    const parsed = parseUnifiedDiffEdits(diff, {
+      rootDir: "/repo",
+      coverageByAbsPath: {
+        "/repo/services/api/src/guard.ts": {
+          statementMap: {
+            0: { start: { line: 11 }, end: { line: 11 } },
+            1: { start: { line: 12 }, end: { line: 12 } },
+          },
+          s: { 0: 2, 1: 0 },
+        },
+      },
+    });
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].label, "Edit 1");
+    assert.match(parsed[0].id, /^chg_[0-9a-f]{12}$/u);
+    assert.equal(parsed[0].layer, "service-api");
+    assert.equal(parsed[0].ring, 2);
+    assert.equal(parsed[0].lines.find((l) => l.newLn === 11)?.covered, true);
+    assert.equal(parsed[0].lines.find((l) => l.newLn === 12)?.covered, false);
+
+    const linked = linkMutantsToEdits(parsed, [
+      {
+        file: "services/api/src/guard.ts",
+        line: 12,
+        column: 10,
+        mutatorName: "EqualityOperator",
+        status: "Killed",
+        original: "===",
+        replacement: "!==",
+        killedBy: "test/guard.test.ts:5 (rejects empty)",
+      },
+    ]);
+    assert.deepEqual(linked.edits[0].mutantIds, ["M-01"]);
+    assert.equal(linked.mutants[0].evidenceId, "mutant:M-01");
+
+    const summary = buildLayersSummary(linked.edits);
+    assert.equal(summary.layers.length, 1);
+    assert.equal(summary.layers[0].name, "service-api");
+    assert.ok(summary.untouchedLayers.includes("components"));
+  });
+
+  it("parses real OTLP Tempo traces, Loki logs, and Playwright captures into facts shapes", () => {
+    const root = makeTempDir("tuke-proof-collect-");
+    try {
+      const hash = makeHash("b");
+      const artifactsDir = getProofArtifactsDir(root, hash);
+      const pwDir = join(artifactsDir, "playwright");
+      const telDir = join(artifactsDir, "telemetry");
+      mkdirSync(pwDir, { recursive: true });
+      mkdirSync(telDir, { recursive: true });
+
+      const pngBytes = Buffer.from("fake-png-bytes");
+      const pngSha = createHash("sha256").update(pngBytes).digest("hex");
+      writeFileSync(join(pwDir, "desktop-light-admin.png"), pngBytes);
+      writeFileSync(
+        join(pwDir, "captures.json"),
+        JSON.stringify([
+          {
+            id: "desktop-light-admin",
+            evidenceId: "preview:desktop-light-admin",
+            device: "desktop",
+            theme: "light",
+            route: "/admin",
+            label: "Admin health",
+            artifactPath: "artifacts/playwright/desktop-light-admin.png",
+            width: 1280,
+            height: 720,
+            sha256: pngSha,
+          },
+        ]),
+      );
+      writeFileSync(
+        join(pwDir, "ui-audit-desktop-chromium.json"),
+        JSON.stringify([
+          {
+            id: "axe-desktop-admin",
+            evidenceId: "audit:axe-desktop-admin",
+            project: "desktop-chromium",
+            name: "axe-core WCAG 2.1 AA",
+            label: "admin",
+            status: "0 violations",
+            tone: "pass",
+            violations: [],
+          },
+        ]),
+      );
+
+      const traceId = "dc24effd5b0b9acae16cecbe030e6695";
+      const tempoBody = {
+        batches: [
+          {
+            resource: {
+              attributes: [
+                { key: "service.name", value: { stringValue: "tuke-web" } },
+              ],
+            },
+            scopeSpans: [
+              {
+                spans: [
+                  {
+                    spanId: "web1",
+                    name: "GET",
+                    kind: "SPAN_KIND_CLIENT",
+                    startTimeUnixNano: "1000000000",
+                    endTimeUnixNano: "1010000000",
+                    attributes: [
+                      {
+                        key: "http.url",
+                        value: {
+                          stringValue: "http://localhost/.well-known/healthy",
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            resource: {
+              attributes: [
+                { key: "service.name", value: { stringValue: "tuke-api" } },
+              ],
+            },
+            scopeSpans: [
+              {
+                spans: [
+                  {
+                    spanId: "api1",
+                    parentSpanId: "web1",
+                    name: "GET",
+                    kind: "SPAN_KIND_SERVER",
+                    startTimeUnixNano: "1002000000",
+                    endTimeUnixNano: "1008000000",
+                    attributes: [
+                      {
+                        key: "http.route",
+                        value: { stringValue: "/.well-known/healthy" },
+                      },
+                    ],
+                    status: { code: 2, message: "boom" },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+      writeFileSync(
+        join(telDir, `tempo-${traceId}.json`),
+        JSON.stringify(tempoBody),
+      );
+      writeFileSync(
+        join(telDir, "loki-desktop-chromium-faro.json"),
+        JSON.stringify({
+          query: '{service_name="tuke-web"}',
+          response: {
+            status: "success",
+            data: {
+              result: [
+                {
+                  stream: { service_name: "tuke-web", detected_level: "info" },
+                  values: [["1797824188034429087", "kind=event ok=true"]],
+                },
+              ],
+            },
+          },
+        }),
+      );
+
+      writeFileSync(
+        join(telDir, "loki-desktop-chromium-exceptions.json"),
+        JSON.stringify({
+          query: '{service_name="tuke-web"} |= "kind=exception"',
+          response: {
+            status: "success",
+            data: {
+              result: [
+                {
+                  stream: { service_name: "tuke-web", detected_level: "error" },
+                  values: [["1797824188034429099", "kind=exception msg=boom"]],
+                },
+              ],
+            },
+          },
+        }),
+      );
+
+      const visuals = loadVisualsFromArtifacts(artifactsDir);
+      assert.ok(visuals);
+      assert.equal(visuals.captures[0].sha256, pngSha);
+      assert.equal(visuals.checks.length, 1);
+
+      // Tampered screenshot must throw instead of silently overwriting sha256
+      writeFileSync(join(pwDir, "desktop-light-admin.png"), Buffer.from("bad"));
+      assert.throws(
+        () => loadVisualsFromArtifacts(artifactsDir),
+        /SHA-256 mismatch/u,
+      );
+
+      // Missing screenshot must throw instead of keeping stale sha256
+      rmSync(join(pwDir, "desktop-light-admin.png"));
+      assert.throws(
+        () => loadVisualsFromArtifacts(artifactsDir),
+        /Missing screenshot artifact/u,
+      );
+
+      // Traversal artifactPath must throw containment error
+      writeFileSync(
+        join(pwDir, "captures.json"),
+        JSON.stringify([
+          {
+            id: "evil",
+            evidenceId: "preview:evil",
+            device: "desktop",
+            theme: "light",
+            route: "/",
+            label: "Evil",
+            artifactPath: "../../etc/passwd",
+            width: 1280,
+            height: 720,
+            sha256: pngSha,
+          },
+        ]),
+      );
+      assert.throws(
+        () => loadVisualsFromArtifacts(artifactsDir),
+        /escapes verification root/u,
+      );
+
+      const directTrace = parseTempoTracePayload(
+        traceId,
+        tempoBody,
+        `artifacts/telemetry/tempo-${traceId}.json`,
+      );
+      assert.equal(directTrace.totalMs, 10);
+      assert.equal(directTrace.errorSpans.length, 1);
+      assert.equal(directTrace.spans[1].kind, "error");
+
+      const telemetry = loadTelemetryFromArtifacts(artifactsDir);
+      assert.ok(telemetry);
+      assert.equal(telemetry.errorSpanCount, 1);
+      assert.equal(telemetry.exceptionLogCount, 1);
+      assert.equal(
+        telemetry.logs.some((entry) => entry.isException),
+        true,
+      );
+      assert.deepEqual(telemetry.services, ["tuke-api", "tuke-web"]);
+
+      const evIndex = buildEvidenceIndex({
+        coverage: { uncovered: [] },
+        mutations: { mutants: [] },
+        visuals,
+        telemetry,
+        receipt: { steps: { workflows: { skipped: true } } },
+      });
+      assert.ok(evIndex.includes(`trace:${traceId}`));
+      assert.ok(evIndex.includes("preview:desktop-light-admin"));
+      assert.ok(evIndex.includes("audit:axe-desktop-admin"));
+      assert.ok(evIndex.includes("loki:service_name=tuke-web"));
+
+      const run1 = appendHistoryAndReadTimeline(root, "feat/demo", {
+        timestamp: "2026-12-21T03:00:00.000Z",
+        outcome: "fail",
+        step: "mutations",
+        title: "Run 1 failed",
+        detail: "1 survivor",
+        treeHash: hash,
+      });
+      const run2 = appendHistoryAndReadTimeline(root, "feat/demo", {
+        timestamp: "2026-12-21T03:05:00.000Z",
+        outcome: "pass",
+        step: null,
+        title: "Run 2 passed",
+        detail: "All green",
+        treeHash: hash,
+      });
+      assert.ok(existsSync(getBranchHistoryPath(root, "feat/demo")));
+      assert.equal(run1.length, 1);
+      assert.equal(run2.length, 2);
+      assert.equal(run2[1].runNumber, 2);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("collects schema-valid facts.json from a live temp git repo including untracked files", () => {
+    const root = makeTempDir("tuke-proof-repo-");
+    try {
+      execFileSync("git", ["init", "-q", "-b", "feat/sample"], { cwd: root });
+      mkdirSync(join(root, "scripts"), { recursive: true });
+      writeFileSync(
+        join(root, "scripts/new-helper.mjs"),
+        "export const x = 1;\n",
+      );
+
+      const collected = collectProofFacts(root, {
+        branch: "feat/sample",
+        status: "pass",
+        runnerSessionId: "ses_build",
+        generatedAt: "2026-12-21T03:00:00.000Z",
+        receipt: {
+          schemaVersion: 2,
+          head: "UNBORN",
+          fileCount: 1,
+          treeHash: "",
+          baseRef: null,
+          verifiedAt: "2026-12-21T03:00:00.000Z",
+          runnerSessionId: "ses_build",
+          steps: {
+            codeCheck: { ok: true, durationMs: 10 },
+            coverage: { ok: true, durationMs: 1 },
+            mutations: { ok: true, durationMs: 1 },
+            e2e: { ok: true, durationMs: 1 },
+          },
+          verifier: null,
+        },
+      });
+      assert.ok(existsSync(collected.factsPath));
+      assert.equal(collected.facts.edits.length, 1);
+      assert.equal(collected.facts.edits[0].file, "scripts/new-helper.mjs");
+      assert.equal(validateFacts(collected.facts).ok, true);
+
+      const failedCollected = collectProofFacts(root, {
+        branch: "feat/sample",
+        status: "fail",
+        failedStep: "mutations",
+        runnerSessionId: "ses_build",
+        generatedAt: "2026-12-21T03:05:00.000Z",
+        coverageResult: {
+          ok: true,
+          skipped: false,
+          statementPct: 95,
+          minStatementPct: 90,
+          coveredStatements: 19,
+          totalStatements: 20,
+          branchPct: 80,
+          minBranchPct: 80,
+          coveredBranches: 4,
+          totalBranches: 5,
+          unexecutedFiles: [],
+          uncoveredEntries: [
+            {
+              file: "services/api/src/guard.ts",
+              line: 12,
+              kind: "branch",
+              detail: "uncovered else arm",
+            },
+          ],
+          reportPaths: ["artifacts/coverage/services_api/coverage-final.json"],
+        },
+        mutationResult: {
+          ok: false,
+          skipped: false,
+          scorePct: 50,
+          minScorePct: 80,
+          detected: 1,
+          total: 2,
+          errors: ["CompileError in guard.ts"],
+          reportPaths: ["artifacts/mutations/services_api/mutation.json"],
+        },
+      });
+      assert.equal(failedCollected.facts.status, "fail");
+      assert.equal(failedCollected.facts.failedStep, "mutations");
+      assert.equal(failedCollected.facts.coverage.uncovered.length, 1);
+      assert.match(
+        failedCollected.facts.coverage.uncovered[0].evidenceId,
+        /^branch:/u,
+      );
+      assert.equal(failedCollected.facts.mutations.scorePct, 50);
+      assert.equal(failedCollected.facts.mutations.errors, 1);
+      assert.equal(failedCollected.facts.timeline.length, 2);
+      assert.equal(failedCollected.facts.timeline[1].outcome, "fail");
+      assert.equal(validateFacts(failedCollected.facts).ok, true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("proof-validate & verdict derivation", () => {
+  it("enforces schema, 100% edit accounting, evidence IDs, self-attestation, and PASS/NEEDS REVIEW/BLOCKED", () => {
+    const hash = makeHash("c");
+    const root = makeTempDir("tuke-proof-validate-");
+    try {
+      const bundleDir = join(root, ".verification", hash);
+      const imgRel = "artifacts/playwright/desktop-light-home.png";
+      const imgAbs = join(bundleDir, imgRel);
+      mkdirSync(join(bundleDir, "artifacts/playwright"), { recursive: true });
+      const bytes = Buffer.from("png-data");
+      writeFileSync(imgAbs, bytes);
+      const imgSha = createHash("sha256").update(bytes).digest("hex");
+
+      const facts = {
+        schemaVersion: 1,
+        treeHash: hash,
+        head: "abc123",
+        branch: "feat/demo",
+        baseRef: "main",
+        fileCount: 1,
+        generatedAt: "2026-12-21T03:00:00.000Z",
+        runnerSessionId: "ses_build",
+        status: "pass",
+        failedStep: null,
+        layers: [
+          {
+            name: "service-api",
+            ring: 2,
+            ringLabel: "Ring 2 (existing)",
+            fileCount: 1,
+          },
+        ],
+        untouchedLayers: ["components"],
+        edits: [
+          {
+            id: "chg_0123456789ab",
+            label: "Edit 1",
+            file: "services/api/src/guard.ts",
+            layer: "service-api",
+            ring: 2,
+            changeType: "modified",
+            oldStart: 1,
+            oldCount: 1,
+            newStart: 1,
+            newCount: 2,
+            lines: [
+              {
+                ln: 1,
+                oldLn: null,
+                newLn: 1,
+                type: "add",
+                code: "+ok",
+                covered: true,
+              },
+            ],
+            mutantIds: ["M-01"],
+          },
+        ],
+        evidenceIndex: ["mutant:M-01", "preview:desktop-light-home"],
+        coverage: {
+          ok: true,
+          skipped: false,
+          statementPct: 100,
+          minStatementPct: 90,
+          coveredStatements: 1,
+          totalStatements: 1,
+          branchPct: 100,
+          minBranchPct: 80,
+          coveredBranches: 0,
+          totalBranches: 0,
+          unexecutedFiles: [],
+          uncovered: [],
+          reportPaths: [],
+        },
+        mutations: {
+          ok: true,
+          skipped: false,
+          scorePct: 100,
+          minScorePct: 80,
+          detected: 1,
+          undetected: 0,
+          errors: 0,
+          total: 1,
+          mutants: [
+            {
+              id: "M-01",
+              evidenceId: "mutant:M-01",
+              file: "services/api/src/guard.ts",
+              line: 1,
+              column: 1,
+              mutatorName: "EqualityOperator",
+              status: "Killed",
+              original: "===",
+              replacement: "!==",
+              killedBy: "test/guard.test.ts:1",
+            },
+          ],
+          reportPaths: [],
+        },
+        visuals: makeSampleVisuals(imgRel, imgSha),
+        telemetry: null,
+        timeline: [],
+        receipt: {
+          schemaVersion: 2,
+          treeHash: hash,
+          steps: {},
+          verifier: null,
+        },
+      };
+
+      const walkthrough = {
+        schemaVersion: 1,
+        treeHash: hash,
+        generatedAt: "2026-12-21T03:01:00.000Z",
+        authorSessionId: "ses_build",
+        title: "Guard empty messages",
+        lead: "Rejects empty messages cleanly before touching the database.",
+        flow: [
+          {
+            title: "Handler",
+            sub: "services/api",
+            note: "Trim guard",
+            tone: "neutral",
+          },
+        ],
+        claims: [
+          {
+            id: "c-empty",
+            status: "verified",
+            title: "Empty messages rejected",
+            summary: "Killed mutant confirms guard runs.",
+            evidenceIds: ["mutant:M-01"],
+            chapterId: "ch-guard",
+            proofNote: "Mutant M-01 killed by guard test.",
+          },
+        ],
+        chapters: [
+          {
+            id: "ch-guard",
+            order: 1,
+            title: "Trim guard",
+            prose: "Rejects whitespace drafts before database allocation.",
+            editIds: ["chg_0123456789ab"],
+          },
+        ],
+      };
+
+      const { attestation, receipt } = makePassAttestationAndReceipt({
+        hash,
+        attestedAt: "2026-12-21T03:02:00.000Z",
+        summary: "All gates green and separate-session review passed.",
+        evidenceIds: ["mutant:M-01"],
+      });
+
+      assert.equal(validateFacts(facts).ok, true);
+      assert.equal(validateWalkthrough(walkthrough, facts).ok, true);
+      assert.equal(validateAttestation(attestation, facts).ok, true);
+
+      // PASS
+      assert.equal(
+        deriveProofVerdict({
+          facts,
+          walkthrough,
+          attestation,
+          receipt,
+          bundleDir,
+        }).verdict,
+        "PASS",
+      );
+
+      // BLOCKED: facts.status "pass" with non-null failedStep
+      const contradictoryFacts = { ...facts, failedStep: "e2e" };
+      assert.equal(validateFacts(contradictoryFacts).ok, false);
+      assert.equal(
+        deriveProofVerdict({
+          facts: contradictoryFacts,
+          walkthrough,
+          attestation,
+          receipt,
+          bundleDir,
+        }).verdict,
+        "BLOCKED",
+      );
+
+      // BLOCKED: invalid facts hash and empty edit lines
+      assert.equal(validateFacts({ ...facts, treeHash: "bad" }).ok, false);
+      assert.equal(
+        validateFacts({
+          ...facts,
+          edits: [{ ...facts.edits[0], lines: [] }],
+        }).ok,
+        false,
+      );
+
+      // NEEDS REVIEW (surviving mutant)
+      const reviewFacts = {
+        ...facts,
+        mutations: { ...facts.mutations, undetected: 1 },
+      };
+      assert.equal(
+        deriveProofVerdict({
+          facts: reviewFacts,
+          walkthrough,
+          attestation,
+          receipt,
+          bundleDir,
+        }).verdict,
+        "NEEDS REVIEW",
+      );
+
+      // BLOCKED: unexplained edit, duplicate editId across chapters, unknown chapterId, invalid targetSection
+      const missingEdit = { ...walkthrough, chapters: [] };
+      assert.equal(validateWalkthrough(missingEdit, facts).ok, false);
+
+      const dupEditChapters = {
+        ...walkthrough,
+        chapters: [
+          walkthrough.chapters[0],
+          {
+            id: "ch-dup",
+            order: 2,
+            title: "Duplicate chapter",
+            prose: "Claims the exact same edit a second time.",
+            editIds: ["chg_0123456789ab"],
+          },
+        ],
+      };
+      assert.equal(validateWalkthrough(dupEditChapters, facts).ok, false);
+
+      const badChapterClaim = {
+        ...walkthrough,
+        claims: [{ ...walkthrough.claims[0], chapterId: "ch-missing" }],
+      };
+      assert.equal(validateWalkthrough(badChapterClaim, facts).ok, false);
+
+      const badSection = {
+        ...walkthrough,
+        attentionItems: [
+          { text: "Check visual spacing", targetSection: "bogus" },
+        ],
+      };
+      assert.equal(validateWalkthrough(badSection, facts).ok, false);
+
+      // BLOCKED: unknown evidence ID
+      const badEv = {
+        ...walkthrough,
+        claims: [{ ...walkthrough.claims[0], evidenceIds: ["mutant:M-99"] }],
+      };
+      assert.equal(validateWalkthrough(badEv, facts).ok, false);
+
+      // BLOCKED: self-attestation
+      const selfAtt = { ...attestation, sessionId: "ses_build" };
+      assert.equal(validateAttestation(selfAtt, facts).ok, false);
+
+      // BLOCKED: duplicate scorecard evidenceIds
+      const dupScorecardEv = {
+        ...attestation,
+        scorecard: makePassingScorecard(["mutant:M-01", "mutant:M-01"]),
+      };
+      assert.equal(validateAttestation(dupScorecardEv, facts).ok, false);
+
+      // BLOCKED: PASS with WAIT scorecard item
+      const waitScorecard = makePassingScorecard(["mutant:M-01"]).map((row) =>
+        row.key === "visual_telemetry" ? { ...row, status: "WAIT" } : row,
+      );
+      const waitAtt = { ...attestation, scorecard: waitScorecard };
+      assert.equal(validateAttestation(waitAtt, facts).ok, false);
+      assert.equal(
+        deriveProofVerdict({
+          facts,
+          walkthrough,
+          attestation: waitAtt,
+          receipt,
+          bundleDir,
+        }).verdict,
+        "BLOCKED",
+      );
+
+      // BLOCKED: receipt.verifier.attestedAt mismatch
+      const staleReceipt = {
+        ...receipt,
+        verifier: {
+          ...receipt.verifier,
+          attestedAt: "2026-12-21T03:99:00.000Z",
+        },
+      };
+      const mismatchRes = deriveProofVerdict({
+        facts,
+        walkthrough,
+        attestation,
+        receipt: staleReceipt,
+        bundleDir,
+      });
+      assert.equal(mismatchRes.verdict, "BLOCKED");
+      assert.ok(
+        mismatchRes.errors.some((e) =>
+          e.includes("receipt.verifier.attestedAt"),
+        ),
+      );
+
+      // BLOCKED: attestation status FAIL
+      const failAtt = { ...attestation, status: "FAIL" };
+      assert.equal(
+        deriveProofVerdict({
+          facts,
+          walkthrough,
+          attestation: failAtt,
+          receipt: {
+            ...receipt,
+            verifier: { ...receipt.verifier, status: "FAIL" },
+          },
+          bundleDir,
+        }).verdict,
+        "BLOCKED",
+      );
+
+      // BLOCKED: PASS with blocking findings
+      const badPass = {
+        ...attestation,
+        blockingFindings: [
+          {
+            location: "services/api/src/guard.ts:1",
+            category: "spec",
+            summary: "Missing trim check",
+            requiredEvidence: "Add failing whitespace test",
+          },
+        ],
+      };
+      assert.equal(validateAttestation(badPass, facts).ok, false);
+
+      // BLOCKED: missing bundle facts.json
+      assert.equal(
+        validateProofBundleDir(join(root, "nonexistent")).verdict,
+        "BLOCKED",
+      );
+
+      // BLOCKED: tampered screenshot sha256 on disk
+      writeFileSync(join(bundleDir, "facts.json"), JSON.stringify(facts));
+      writeFileSync(
+        join(bundleDir, "walkthrough.json"),
+        JSON.stringify(walkthrough),
+      );
+      writeFileSync(
+        join(bundleDir, "attestation.json"),
+        JSON.stringify(attestation),
+      );
+      assert.equal(
+        validateProofBundleDir(bundleDir, { receipt }).verdict,
+        "PASS",
+      );
+      writeFileSync(imgAbs, Buffer.from("tampered-bytes"));
+      const tampered = validateProofBundleDir(bundleDir, { receipt });
+      assert.equal(tampered.verdict, "BLOCKED");
+      assert.ok(tampered.errors.some((e) => e.includes("SHA-256 mismatch")));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("structured verifier attestation", () => {
+  it("validates, persists .verification/<treeHash>/attestation.json, mirrors receipt v2, and blocks forgery", () => {
+    const repo = makeTempDir("tuke-structured-attest-");
+    try {
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      writeFileSync(join(repo, ".gitignore"), ".cache/\n.verification/\n");
+      writeFileSync(join(repo, "app.ts"), "export const ok = true;\n");
+      execFileSync("git", ["add", "-A"], { cwd: repo });
+      execFileSync(
+        "git",
+        [
+          "-c",
+          "user.name=test",
+          "-c",
+          "user.email=test@example.com",
+          "commit",
+          "-q",
+          "-m",
+          "init",
+        ],
+        { cwd: repo },
+      );
+
+      const snapshot = computeWorkingTreeHash(repo);
+      const { facts } = collectProofFacts(repo, {
+        snapshot,
+        branch: "main",
+        status: "pass",
+        runnerSessionId: "ses_build",
+        generatedAt: "2026-12-21T03:00:00.000Z",
+      });
+      writeVerifyReceipt(repo, {
+        snapshot,
+        runnerSessionId: "ses_build",
+        proof: { factsPath: `.verification/${snapshot.treeHash}/facts.json` },
+      });
+
+      const validAtt = {
+        schemaVersion: 1,
+        status: "PASS",
+        treeHash: snapshot.treeHash,
+        sessionId: "ses_verify",
+        attestedAt: "2026-12-21T03:05:00.000Z",
+        summary: "Structured attestation passed all four scorecard dimensions.",
+        scorecard: makePassingScorecard([]),
+        blockingFindings: [],
+        nonBlockingNotes: [],
+      };
+
+      // Reject self-attestation matching runnerSessionId
+      assert.equal(
+        attestVerifyReceipt(repo, {
+          sessionId: "ses_build",
+          attestation: { ...validAtt, sessionId: "ses_build" },
+        }).ok,
+        false,
+      );
+
+      // Reject sessionId forgery inside JSON vs OPENCODE_SESSION_ID
+      assert.equal(
+        attestVerifyReceipt(repo, {
+          sessionId: "ses_verify",
+          attestation: { ...validAtt, sessionId: "ses_spoof" },
+        }).ok,
+        false,
+      );
+
+      // Reject conflicting --verdict flag vs attestation.status
+      assert.equal(
+        attestVerifyReceipt(repo, {
+          sessionId: "ses_verify",
+          verdict: "FAIL",
+          attestation: validAtt,
+        }).ok,
+        false,
+      );
+
+      // Reject stale treeHash
+      assert.equal(
+        attestVerifyReceipt(repo, {
+          sessionId: "ses_verify",
+          attestation: { ...validAtt, treeHash: makeHash("0") },
+        }).ok,
+        false,
+      );
+
+      // Reject invalid scorecard (PASS + WAIT)
+      const waitAtt = {
+        ...validAtt,
+        scorecard: makePassingScorecard([]).map((row) =>
+          row.key === "spec_fidelity" ? { ...row, status: "WAIT" } : row,
+        ),
+      };
+      assert.equal(
+        attestVerifyReceipt(repo, {
+          sessionId: "ses_verify",
+          attestation: waitAtt,
+        }).ok,
+        false,
+      );
+
+      // Reject unknown evidenceId against facts.json
+      assert.equal(
+        attestVerifyReceipt(repo, {
+          sessionId: "ses_verify",
+          attestation: {
+            ...validAtt,
+            scorecard: makePassingScorecard(["mutant:M-99"]),
+          },
+        }).ok,
+        false,
+      );
+
+      // Reject malformed JSON file
+      const tmpAttDir = join(repo, ".verification", "test-inputs");
+      mkdirSync(tmpAttDir, { recursive: true });
+      const badJsonPath = join(tmpAttDir, "bad-attestation.json");
+      writeFileSync(badJsonPath, "{not-json", "utf8");
+      assert.equal(
+        attestVerifyReceipt(repo, {
+          sessionId: "ses_verify",
+          attestationPath: badJsonPath,
+        }).ok,
+        false,
+      );
+
+      // Accept valid structured attestation via file path
+      const attInputPath = join(tmpAttDir, "input-attestation.json");
+      writeFileSync(attInputPath, JSON.stringify(validAtt), "utf8");
+      const okRes = attestVerifyReceipt(repo, {
+        sessionId: "ses_verify",
+        attestationPath: attInputPath,
+      });
+      assert.equal(okRes.ok, true);
+      assert.equal(
+        okRes.attestationRelPath,
+        `.verification/${snapshot.treeHash}/attestation.json`,
+      );
+      assert.equal(existsSync(okRes.attestationPath), true);
+      assert.equal(okRes.receipt.verifier.status, "PASS");
+      assert.equal(okRes.receipt.verifier.attestedAt, validAtt.attestedAt);
+      assert.equal(
+        okRes.receipt.proof.factsPath,
+        `.verification/${snapshot.treeHash}/facts.json`,
+      );
+      assert.equal(
+        okRes.receipt.proof.attestationPath,
+        okRes.attestationRelPath,
+      );
+      assert.equal(validateAttestation(validAtt, facts).ok, true);
+
+      // Re-writing receipt for same treeHash preserves verifier + proof.attestationPath
+      const rewritten = writeVerifyReceipt(repo, {
+        snapshot,
+        runnerSessionId: "ses_build",
+        proof: { factsPath: `.verification/${snapshot.treeHash}/facts.json` },
+      });
+      assert.equal(rewritten.verifier.status, "PASS");
+      assert.equal(
+        rewritten.proof.attestationPath,
+        `.verification/${snapshot.treeHash}/attestation.json`,
+      );
+
+      // Record FAIL structured attestation cleanly
+      const failAtt = {
+        ...validAtt,
+        status: "FAIL",
+        summary: "Blocking finding detected in handler validation.",
+        scorecard: makePassingScorecard([]).map((row) =>
+          row.key === "spec_fidelity" ? { ...row, status: "FAIL" } : row,
+        ),
+        blockingFindings: [
+          {
+            location: "app.ts:1",
+            category: "spec",
+            summary: "Missing boundary check.",
+            requiredEvidence: "Add failing boundary test.",
+          },
+        ],
+      };
+      const failRes = attestVerifyReceipt(repo, {
+        sessionId: "ses_verify",
+        attestation: failAtt,
+      });
+      assert.equal(failRes.ok, true);
+      assert.equal(failRes.receipt.verifier.status, "FAIL");
+
+      // Legacy overwrite clears stale proof.attestationPath
+      const legacyOverwrite = attestVerifyReceipt(repo, {
+        sessionId: "ses_verify",
+        verdict: "FAIL",
+        summary: "Legacy override after failure",
+      });
+      assert.equal(legacyOverwrite.ok, true);
+      assert.equal(legacyOverwrite.receipt.verifier.status, "FAIL");
+      assert.equal(legacyOverwrite.receipt.proof?.attestationPath, undefined);
+      assert.equal(
+        legacyOverwrite.receipt.proof?.factsPath,
+        `.verification/${snapshot.treeHash}/facts.json`,
+      );
+
+      // Falsy JSON payload (null) and empty --attestation= must fail closed
+      assert.equal(
+        attestVerifyReceipt(repo, {
+          sessionId: "ses_verify",
+          verdict: "PASS",
+          attestation: null,
+        }).ok,
+        false,
+      );
+      assert.equal(
+        attestVerifyReceipt(repo, {
+          sessionId: "ses_verify",
+          verdict: "PASS",
+          attestationPath: "",
+        }).ok,
+        false,
+      );
+
+      // CLI --attestation - (stdin) tests
+      const scriptAbs = resolve(import.meta.dirname, "verify-receipt.mjs");
+      const runCli = (args, input) =>
+        spawnSync(process.execPath, [scriptAbs, "attest", "--", ...args], {
+          cwd: repo,
+          input,
+          encoding: "utf8",
+          env: { ...process.env, OPENCODE_SESSION_ID: "ses_verify" },
+        });
+
+      const cliNull = runCli(
+        ["--verdict", "PASS", "--attestation", "-"],
+        "null",
+      );
+      assert.equal(cliNull.status, 1);
+
+      const cliEmpty = runCli(["--verdict", "PASS", "--attestation="], "");
+      assert.equal(cliEmpty.status, 1);
+
+      const cliBadJson = runCli(["--attestation", "-"], "{bad");
+      assert.equal(cliBadJson.status, 1);
+
+      const cliPass = runCli(["--attestation", "-"], JSON.stringify(validAtt));
+      assert.equal(cliPass.status, 0);
+      assert.match(cliPass.stdout, /saved \.verification\//u);
+
+      const cliFail = runCli(["--attestation", "-"], JSON.stringify(failAtt));
+      assert.equal(cliFail.status, 0);
+      assert.match(cliFail.stdout, /\(FAIL,/u);
+
+      // Missing declared facts.json must fail closed instead of skipping evidenceIds check
+      rmSync(join(repo, ".verification", snapshot.treeHash, "facts.json"));
+      const missingFactsRes = attestVerifyReceipt(repo, {
+        sessionId: "ses_verify",
+        attestation: {
+          ...validAtt,
+          scorecard: makePassingScorecard(["mutant:M-99"]),
+        },
+      });
+      assert.equal(missingFactsRes.ok, false);
+      assert.match(missingFactsRes.reason, /Missing facts\.json/u);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("proof-render", () => {
+  it("escapes script tags safely, inlines verified PNG screenshots, and stays self-contained offline", () => {
+    const escaped = serializeJsonForScript({
+      evil: "</script><img src=x>",
+      sep: "a\u2028b\u2029c",
+    });
+    assert.equal(escaped.includes("</script>"), false);
+    assert.equal(escaped.includes("\\u003c/script>"), true);
+    assert.equal(escaped.includes("\\u2028"), true);
+    assert.equal(escaped.includes("\\u2029"), true);
+
+    const repoRoot = resolve(import.meta.dirname, "..");
+    const styles = extractPrototypeStyles(repoRoot);
+    assert.ok(styles.includes(".proof-ledger"));
+    assert.ok(styles.includes(".preview-image-wrap"));
+
+    const root = makeTempDir("tuke-proof-render-");
+    try {
+      const hash = makeHash("d");
+      const bundleDir = join(root, ".verification", hash);
+      const pwDir = join(bundleDir, "artifacts/playwright");
+      mkdirSync(pwDir, { recursive: true });
+      const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+      const pngSha = createHash("sha256").update(pngBytes).digest("hex");
+      writeFileSync(join(pwDir, "desktop-light-home.png"), pngBytes);
+
+      const facts = {
+        schemaVersion: 1,
+        treeHash: hash,
+        head: "abc1234567890",
+        branch: "feat/render-test",
+        baseRef: "main",
+        fileCount: 1,
+        generatedAt: "2026-12-21T04:10:00.000Z",
+        runnerSessionId: "ses_build",
+        status: "pass",
+        failedStep: null,
+        layers: [
+          {
+            name: "scripts",
+            ring: 3,
+            ringLabel: "Ring 3 (shared shell/tooling)",
+            fileCount: 1,
+          },
+        ],
+        untouchedLayers: ["components"],
+        edits: [
+          {
+            id: "chg_abcdef012345",
+            label: "Edit 1",
+            file: "scripts/proof-render.mjs",
+            layer: "scripts",
+            ring: 3,
+            changeType: "added",
+            oldStart: 0,
+            oldCount: 0,
+            newStart: 1,
+            newCount: 300,
+            lines: [
+              {
+                ln: 1,
+                oldLn: null,
+                newLn: 1,
+                type: "add",
+                code: "+export const ok = true;",
+                covered: true,
+              },
+            ],
+            mutantIds: [],
+          },
+        ],
+        evidenceIndex: ["preview:desktop-light-home"],
+        coverage: {
+          ok: true,
+          skipped: true,
+          statementPct: 100,
+          minStatementPct: 90,
+          coveredStatements: 0,
+          totalStatements: 0,
+          branchPct: 100,
+          minBranchPct: 80,
+          coveredBranches: 0,
+          totalBranches: 0,
+          unexecutedFiles: [],
+          uncovered: [],
+          reportPaths: [],
+        },
+        mutations: {
+          ok: true,
+          skipped: true,
+          scorePct: 100,
+          minScorePct: 80,
+          detected: 0,
+          undetected: 0,
+          errors: 0,
+          total: 0,
+          mutants: [],
+          reportPaths: [],
+        },
+        visuals: makeSampleVisuals(
+          "artifacts/playwright/desktop-light-home.png",
+          pngSha,
+        ),
+        telemetry: null,
+        timeline: [],
+        receipt: {
+          schemaVersion: 2,
+          treeHash: hash,
+          steps: {},
+          verifier: null,
+        },
+      };
+
+      writeFileSync(join(bundleDir, "facts.json"), JSON.stringify(facts));
+
+      // Without walkthrough or attestation: honestly BLOCKED with unexplained edits chapter
+      const blockedView = buildProofViewModel({ facts, bundleDir });
+      assert.equal(blockedView.verdict, "BLOCKED");
+      assert.equal(blockedView.chapters.length, 1);
+      assert.equal(blockedView.chapters[0].unexplained, true);
+      assert.ok(
+        blockedView.visuals.captures[0].dataUrl.startsWith(
+          "data:image/png;base64,",
+        ),
+      );
+
+      const html = renderProofHtml(blockedView, { styles });
+      assert.equal(html.includes("<script src="), false);
+      assert.equal(html.includes("<link href="), false);
+      assert.equal(html.includes("—"), false);
+      assert.equal(/\bhunks?\b/iu.test(html), false);
+      assert.ok(html.includes("data:image/png;base64,"));
+      assert.ok(html.includes("Preview capped at first"));
+
+      // Full PASS bundle written to disk via renderProofBundle
+      const walkthrough = {
+        schemaVersion: 1,
+        treeHash: hash,
+        generatedAt: "2026-12-21T04:11:00.000Z",
+        authorSessionId: "ses_build",
+        title: "Add HTML dashboard renderer",
+        lead: "Renders facts, walkthrough, and attestation into a single offline HTML file.",
+        flow: [
+          {
+            title: "facts.json",
+            sub: "Stage 1",
+            note: "Machine evidence",
+            tone: "neutral",
+          },
+          {
+            title: "index.html",
+            sub: "Stage 3",
+            note: "Offline dashboard",
+            tone: "neutral",
+          },
+        ],
+        claims: [
+          {
+            id: "c-inline-img",
+            status: "verified",
+            title: "Screenshots inline as base64 data URLs",
+            summary: "No broken external image links offline.",
+            evidenceIds: ["preview:desktop-light-home"],
+            chapterId: "ch-render",
+            proofNote: "Verified SHA-256 before base64 encoding.",
+          },
+        ],
+        chapters: [
+          {
+            id: "ch-render",
+            order: 1,
+            title: "HTML renderer",
+            prose: "Joins deterministic facts with human prose safely.",
+            editIds: ["chg_abcdef012345"],
+          },
+        ],
+      };
+      const { attestation, receipt } = makePassAttestationAndReceipt({
+        hash,
+        attestedAt: "2026-12-21T04:12:00.000Z",
+        summary: "Rendered dashboard is accurate, offline, and verified.",
+        evidenceIds: ["preview:desktop-light-home"],
+      });
+
+      const renderedPass = renderProofBundle(repoRoot, bundleDir, {
+        walkthrough,
+        attestation,
+        receipt,
+      });
+      assert.equal(renderedPass.verdict, "PASS");
+      assert.equal(existsSync(renderedPass.htmlPath), true);
+      assert.equal(renderedPass.viewModel.explainedCount, 1);
+
+      // Tampered screenshot surfaces integrityError and blocks PASS
+      writeFileSync(join(pwDir, "desktop-light-home.png"), Buffer.from("bad"));
+      const tamperedRender = renderProofBundle(repoRoot, bundleDir, {
+        walkthrough,
+        attestation,
+        receipt,
+      });
+      assert.equal(tamperedRender.verdict, "BLOCKED");
+      assert.match(
+        tamperedRender.viewModel.visuals.captures[0].integrityError,
+        /SHA-256 mismatch/u,
+      );
+
+      // Forged verdict fields must be ignored; XSS payloads must be escaped in HTML + script JSON
+      const forgedFacts = {
+        ...facts,
+        verdict: "PASS",
+        edits: [
+          {
+            ...facts.edits[0],
+            lines: [
+              {
+                ln: 1,
+                oldLn: null,
+                newLn: 1,
+                type: "add",
+                code: "+const s = '</script><img src=x onerror=alert(1)>';",
+                covered: true,
+              },
+            ],
+          },
+        ],
+        telemetry: {
+          errorSpanCount: 0,
+          exceptionLogCount: 0,
+          services: ["tuke-web", "tuke-api"],
+          traces: [
+            {
+              traceId: "1234567890abcdef1234567890abcdef",
+              evidenceId: "trace:1234567890abcdef1234567890abcdef",
+              totalMs: 12,
+              services: ["tuke-web", "tuke-api"],
+              spans: [
+                {
+                  id: "s1",
+                  parentSpanId: null,
+                  service: "tuke-web",
+                  name: "GET /.well-known/healthy",
+                  startPct: 0,
+                  widthPct: 100,
+                  durationMs: 12,
+                  kind: "ok",
+                  detail: "SPAN_KIND_CLIENT",
+                },
+              ],
+              errorSpans: [],
+              artifactPath: "artifacts/telemetry/tempo-1234.json",
+            },
+          ],
+          logs: [
+            {
+              query: '{service_name="tuke-web"}',
+              timestampNs: "1797824188034429087",
+              service: "tuke-web",
+              level: "info",
+              line: "kind=event event_name=session_resume",
+              isException: false,
+            },
+          ],
+          lokiArtifactPaths: ["artifacts/telemetry/loki-faro.json"],
+        },
+      };
+      const xssWt = {
+        ...walkthrough,
+        verdict: "PASS",
+        title: "Render </script><svg onload=alert(1)>",
+        lead: "Lead with <img src=x onerror=alert(1)> payload.",
+      };
+      const xssView = buildProofViewModel({
+        facts: forgedFacts,
+        walkthrough: xssWt,
+        attestation: null,
+        receipt: null,
+        bundleDir,
+      });
+      assert.equal(xssView.verdict, "BLOCKED");
+      assert.equal(xssView.metrics[1].tone, "neutral");
+      assert.equal(xssView.metrics[2].tone, "neutral");
+      assert.equal(xssView.telemetry.traces.length, 1);
+      assert.equal(xssView.telemetry.logs.length, 1);
+
+      const xssHtml = renderProofHtml(xssView, { styles });
+      assert.equal(xssHtml.includes("</script><img"), false);
+      assert.equal(xssHtml.includes("<svg onload=alert(1)>"), false);
+      assert.equal(xssHtml.includes("<img src=x onerror=alert(1)>"), false);
+      assert.ok(xssHtml.includes("\\u003c/script>"));
+      assert.ok(xssHtml.includes("1234567890abcdef1234567890abcdef"));
+      assert.ok(xssHtml.includes("event_name=session_resume"));
+
+      // Stale .cache/verify-receipt.json (different treeHash) must NOT leak into bundle
+      mkdirSync(join(root, ".cache"), { recursive: true });
+      writeFileSync(
+        join(root, ".cache/verify-receipt.json"),
+        JSON.stringify({
+          schemaVersion: 2,
+          treeHash: makeHash("f"),
+          verifier: null,
+        }),
+      );
+      const isolatedBundle = renderProofBundle(root, bundleDir, {
+        styles,
+        walkthrough,
+        attestation: null,
+      });
+      assert.equal(isolatedBundle.viewModel.receipt.treeHash, hash);
+      assert.equal(
+        isolatedBundle.viewModel.attention.items.some((i) =>
+          i.text.includes("receipt.treeHash"),
+        ),
+        false,
+      );
+
+      // VS Code deep-link repoRoot binding, portable repoRoot: null, and custom outPath htmlRelPath
+      assert.equal(isolatedBundle.viewModel.binding.repoRoot, root);
+      const customOut = renderProofBundle(root, bundleDir, {
+        styles,
+        walkthrough,
+        attestation: null,
+        repoRoot: null,
+        outPath: "custom/report.html",
+      });
+      assert.equal(customOut.viewModel.binding.repoRoot, null);
+      assert.equal(customOut.htmlRelPath, "custom/report.html");
+      assert.equal(existsSync(join(root, "custom/report.html")), true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tuke.local/schemas/change-proof/walkthrough.schema.json",
+  "title": "Change Proof Walkthrough (Stage 2a)",
+  "description": "Plain-language explanation layer authored against facts.json. Maps 100% of deterministic git diff edit IDs into an execution-ordered code tour and cites only evidence IDs emitted in facts.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "treeHash",
+    "generatedAt",
+    "authorSessionId",
+    "title",
+    "lead",
+    "flow",
+    "claims",
+    "chapters"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "treeHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Must match facts.json.treeHash."
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "authorSessionId": {
+      "type": ["string", "null"],
+      "description": "OPENCODE_SESSION_ID of the agent/author that wrote this walkthrough."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 100,
+      "description": "Concise human-readable change headline (plain language, no em dashes)."
+    },
+    "lead": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 360,
+      "description": "One-paragraph explanation of what changed and why, readable in under 15 seconds."
+    },
+    "attentionItems": {
+      "type": "array",
+      "description": "Optional author-flagged judgment calls for the human reviewer (merged with machine-derived blockers/warnings in the Attention queue).",
+      "items": {
+        "$ref": "#/$defs/attentionItem"
+      },
+      "default": []
+    },
+    "flow": {
+      "type": "array",
+      "description": "Ordered schematic nodes showing how data or control flows across changed boundaries.",
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/flowNode"
+      }
+    },
+    "claims": {
+      "type": "array",
+      "description": "Acceptance claims mapped to verifiable evidence IDs from facts.json and a code tour chapter.",
+      "items": {
+        "$ref": "#/$defs/claimEntry"
+      }
+    },
+    "chapters": {
+      "type": "array",
+      "description": "Execution-ordered code tour chapters. Across all chapters, editIds must cover 100% of facts.json.edits[].id with no duplicates or unknown IDs.",
+      "items": {
+        "$ref": "#/$defs/chapterEntry"
+      }
+    }
+  },
+  "$defs": {
+    "attentionItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 240
+        },
+        "targetChapterId": {
+          "type": "string",
+          "pattern": "^ch-[a-z0-9-]+$"
+        },
+        "targetSection": {
+          "enum": ["claims", "code-tour", "runtime-proof", "audit"]
+        }
+      }
+    },
+    "flowNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "sub", "note", "tone"],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "sub": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "tone": {
+          "enum": ["neutral", "warn"]
+        }
+      }
+    },
+    "claimEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "status",
+        "title",
+        "summary",
+        "evidenceIds",
+        "chapterId",
+        "proofNote"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^c-[a-z0-9-]+$"
+        },
+        "status": {
+          "enum": ["verified", "gap", "needs-you"],
+          "description": "Renderer downgrades 'verified' if cited evidence failed or is absent in facts.json."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 280
+        },
+        "evidenceIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(test|e2e|mutant|branch|trace|loki|preview|audit|workflow):[A-Za-z0-9._/#:=+-]+$"
+          },
+          "description": "Every entry must exist in facts.json.evidenceIndex."
+        },
+        "chapterId": {
+          "type": "string",
+          "pattern": "^ch-[a-z0-9-]+$",
+          "description": "Must match a chapters[].id entry in this file."
+        },
+        "proofNote": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 320,
+          "description": "Plain-English note explaining why the cited evidence proves this claim (or what test/review closes a gap)."
+        }
+      }
+    },
+    "chapterEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "order", "title", "prose", "editIds"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^ch-[a-z0-9-]+$"
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Reading order in the guided code tour (execution order, not alphabetical)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "description": "Short chapter heading, e.g. 'Trim guard before repository call'."
+        },
+        "prose": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 500,
+          "description": "Plain-English explanation of why this edit exists and what would break without it."
+        },
+        "editIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^chg_[0-9a-f]{8,16}$"
+          },
+          "description": "Deterministic edit IDs from facts.json.edits[].id explained by this chapter. The renderer injects exact diff lines and mutant badges from facts.json."
+        }
+      }
+    }
+  }
+}

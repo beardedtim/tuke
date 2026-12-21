@@ -10,8 +10,14 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { evaluateDiffCoverage } from "./check-diff-coverage.mjs";
-import { evaluateMutationReport } from "./check-diff-mutations.mjs";
+import {
+  evaluateDiffCoverage,
+  persistCoverageArtifact,
+} from "./check-diff-coverage.mjs";
+import {
+  evaluateMutationReport,
+  persistMutationArtifact,
+} from "./check-diff-mutations.mjs";
 import {
   computeTransitiveDependents,
   planFileChecks,
@@ -24,6 +30,14 @@ import {
   isEligibleTestableSource,
   parseUnifiedDiffChangedLines,
 } from "./git-diff-lines.mjs";
+import {
+  getProofArtifactsDir,
+  getProofDir,
+  persistProofArtifactCopy,
+  resolveProofArtifactsDir,
+  sanitizeProofSlug,
+  toBundleRelativePath,
+} from "./proof-paths.mjs";
 import { inspectAgentShellCommand } from "./verify-gate-guard.mjs";
 import {
   attestVerifyReceipt,
@@ -294,6 +308,25 @@ describe("evaluateDiffCoverage", () => {
     assert.equal(failLine20.statementPct, 50);
     assert.equal(failLine20.branchPct, 50);
     assert.ok(failLine20.uncoveredDetails.length >= 2);
+    assert.deepEqual(
+      failLine20.uncoveredEntries.map((entry) => ({
+        file: entry.file,
+        line: entry.line,
+        kind: entry.kind,
+      })),
+      [
+        {
+          file: "services/api/src/routes.ts",
+          line: 20,
+          kind: "statement",
+        },
+        {
+          file: "services/api/src/routes.ts",
+          line: 22,
+          kind: "branch",
+        },
+      ],
+    );
   });
 
   it("marks unexecuted files, forces ok=false, and excludes blank/comment lines when content is supplied", () => {
@@ -326,6 +359,19 @@ describe("evaluateDiffCoverage", () => {
       "services/api/src/untested.ts",
     ]);
     assert.equal(withContent.totalStatements, 2);
+    assert.equal(withContent.uncoveredEntries.length, 1);
+    assert.deepEqual(
+      {
+        file: withContent.uncoveredEntries[0].file,
+        line: withContent.uncoveredEntries[0].line,
+        kind: withContent.uncoveredEntries[0].kind,
+      },
+      {
+        file: "services/api/src/untested.ts",
+        line: 1,
+        kind: "unexecuted-file",
+      },
+    );
 
     const withoutContent = evaluateDiffCoverage(
       {},
@@ -373,6 +419,169 @@ describe("evaluateMutationReport", () => {
     assert.equal(res.survivors.length, 1);
     assert.deepEqual(res.errors, []);
     assert.ok(res.survivors[0].includes("services/api/src/routes.ts:18:12"));
+    assert.equal(res.mutants.length, 2);
+    assert.equal(res.mutants[0].status, "Killed");
+    assert.equal(res.mutants[1].status, "Survived");
+    assert.equal(res.mutants[1].killedBy, null);
+  });
+
+  it("slices single-line and multi-line original source and resolves killedBy test labels", () => {
+    const report = {
+      files: {
+        "src/guard.ts": {
+          source: [
+            "export function isEmpty(s: string) {",
+            "  return s.trim().length === 0;",
+            "}",
+            "export const flag =",
+            "  true &&",
+            "  false;",
+          ].join("\n"),
+          mutants: [
+            {
+              status: "Killed",
+              mutatorName: "EqualityOperator",
+              replacement: "s.trim().length !== 0",
+              killedBy: ["t1"],
+              location: {
+                start: { line: 2, column: 10 },
+                end: { line: 2, column: 31 },
+              },
+            },
+            {
+              status: "Killed",
+              mutatorName: "LogicalOperator",
+              replacement: "true || false",
+              killedBy: ["unknown-id"],
+              location: {
+                start: { line: 4, column: 14 },
+                end: { line: 6, column: 9 },
+              },
+            },
+          ],
+        },
+      },
+      testFiles: {
+        "test/guard.test.ts": {
+          tests: [
+            {
+              id: "t1",
+              name: "rejects empty string",
+              location: { start: { line: 12, column: 3 } },
+            },
+          ],
+        },
+      },
+    };
+
+    const res = evaluateMutationReport(report, "services/api", 80);
+    assert.equal(res.ok, true);
+    assert.equal(res.mutants[0].original, "s.trim().length === 0");
+    assert.equal(
+      res.mutants[0].killedBy,
+      "test/guard.test.ts:12 (rejects empty string)",
+    );
+    assert.equal(res.mutants[1].original, "flag =\n  true &&\n  false;");
+    assert.equal(res.mutants[1].killedBy, "unknown-id");
+  });
+
+  it("persists coverage and mutation artifacts under .verification/<id>/artifacts without path traversal", () => {
+    mkdirSync(TMP_BASE, { recursive: true });
+    const root = mkdtempSync(join(TMP_BASE, "tuke-proof-paths-test-"));
+    try {
+      const hash = "a".repeat(64);
+      const proofDir = getProofDir(root, hash);
+      const artifactsDir = getProofArtifactsDir(root, hash);
+      assert.equal(proofDir, join(root, ".verification", hash));
+      assert.equal(artifactsDir, join(proofDir, "artifacts"));
+      assert.equal(sanitizeProofSlug("../services/api"), "services_api");
+      assert.equal(sanitizeProofSlug("."), "artifact");
+      assert.equal(sanitizeProofSlug(".."), "artifact");
+      assert.equal(sanitizeProofSlug("   "), "artifact");
+      assert.equal(
+        resolveProofArtifactsDir(root, { treeHash: hash }),
+        artifactsDir,
+      );
+      assert.equal(
+        resolveProofArtifactsDir(root, {
+          artifactsDir: ".verification/custom",
+        }),
+        join(root, ".verification/custom"),
+      );
+
+      const prevEnv = process.env.TUKE_PROOF_ARTIFACTS_DIR;
+      try {
+        process.env.TUKE_PROOF_ARTIFACTS_DIR = ".verification/from-env";
+        assert.equal(
+          resolveProofArtifactsDir(root),
+          join(root, ".verification/from-env"),
+        );
+        delete process.env.TUKE_PROOF_ARTIFACTS_DIR;
+        execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
+        writeFileSync(join(root, "a.ts"), "export const a = 1;\n", "utf8");
+        const fallbackHash = computeWorkingTreeHash(root).treeHash;
+        assert.equal(
+          resolveProofArtifactsDir(root, {
+            resolveTreeHash: () => computeWorkingTreeHash(root).treeHash,
+          }),
+          getProofArtifactsDir(root, fallbackHash),
+        );
+        assert.throws(
+          () => resolveProofArtifactsDir(root),
+          /Unable to resolve proof artifacts directory/u,
+        );
+      } finally {
+        if (prevEnv === undefined) {
+          delete process.env.TUKE_PROOF_ARTIFACTS_DIR;
+        } else {
+          process.env.TUKE_PROOF_ARTIFACTS_DIR = prevEnv;
+        }
+      }
+
+      const srcCov = join(root, "tmp-coverage-final.json");
+      const srcMut = join(root, "tmp-mutation.json");
+      writeFileSync(srcCov, '{"ok":true}\n', "utf8");
+      writeFileSync(srcMut, '{"files":{}}\n', "utf8");
+
+      const savedCov = persistCoverageArtifact(
+        srcCov,
+        artifactsDir,
+        "services/api",
+      );
+      const savedMut = persistMutationArtifact(
+        srcMut,
+        artifactsDir,
+        "packages/api-contract",
+      );
+
+      assert.ok(savedCov);
+      assert.ok(savedMut);
+      assert.equal(
+        savedCov.relPath,
+        "artifacts/coverage/services_api/coverage-final.json",
+      );
+      assert.equal(
+        savedMut.relPath,
+        "artifacts/mutations/packages_api-contract/mutation.json",
+      );
+      assert.equal(
+        toBundleRelativePath(artifactsDir, savedCov.absPath),
+        savedCov.relPath,
+      );
+      assert.equal(readFileSync(savedCov.absPath, "utf8"), '{"ok":true}\n');
+      assert.equal(readFileSync(savedMut.absPath, "utf8"), '{"files":{}}\n');
+      assert.equal(
+        persistProofArtifactCopy(
+          join(root, "does-not-exist.json"),
+          artifactsDir,
+          ["coverage"],
+          "missing.json",
+        ),
+        null,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("does not count Timeout as Killed and fails on CompileError or RuntimeError even at 100% score", () => {

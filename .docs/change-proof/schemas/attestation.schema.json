@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tuke.local/schemas/change-proof/attestation.schema.json",
+  "title": "Change Proof Verifier Attestation (Stage 2b)",
+  "description": "Structured adversarial review emitted by the separate-session verifier subagent and bound to the exact working treeHash and receipt v2.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "status",
+    "treeHash",
+    "sessionId",
+    "attestedAt",
+    "summary",
+    "scorecard",
+    "blockingFindings",
+    "nonBlockingNotes"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "status": {
+      "enum": ["PASS", "FAIL"],
+      "description": "PASS is forbidden when blockingFindings is non-empty or when any required scorecard entry has status 'FAIL'."
+    },
+    "treeHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Must match both facts.json.treeHash and .cache/verify-receipt.json.treeHash."
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "OPENCODE_SESSION_ID of the verifier subagent. Must differ from facts.json.runnerSessionId and the committing session."
+    },
+    "attestedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 400,
+      "description": "Concise evidence summary mirrored into .cache/verify-receipt.json.verifier.summary."
+    },
+    "scorecard": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "One entry for each canonical verification dimension shown on the dashboard.",
+      "items": {
+        "$ref": "#/$defs/scorecardItem"
+      }
+    },
+    "blockingFindings": {
+      "type": "array",
+      "description": "Must be empty when status is 'PASS'.",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
+    "nonBlockingNotes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/note"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "PASS"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "blockingFindings": {
+            "maxItems": 0
+          },
+          "scorecard": {
+            "not": {
+              "contains": {
+                "properties": {
+                  "status": {
+                    "enum": ["FAIL", "WAIT"]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "scorecard": {
+          "allOf": [
+            {
+              "contains": {
+                "properties": { "key": { "const": "spec_fidelity" } }
+              }
+            },
+            {
+              "contains": {
+                "properties": { "key": { "const": "architecture_rules" } }
+              }
+            },
+            {
+              "contains": {
+                "properties": { "key": { "const": "test_falsifiability" } }
+              }
+            },
+            {
+              "contains": {
+                "properties": { "key": { "const": "visual_telemetry" } }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "scorecardItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "label", "status", "note", "evidenceIds"],
+      "properties": {
+        "key": {
+          "enum": [
+            "spec_fidelity",
+            "architecture_rules",
+            "test_falsifiability",
+            "visual_telemetry"
+          ]
+        },
+        "label": {
+          "enum": [
+            "Spec fidelity",
+            "Architecture rules",
+            "Test falsifiability",
+            "Visual / telemetry"
+          ]
+        },
+        "status": {
+          "enum": ["PASS", "NOTE", "LOOK", "WAIT", "FAIL"]
+        },
+        "note": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 280
+        },
+        "evidenceIds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(test|e2e|mutant|branch|trace|loki|preview|audit|workflow):[A-Za-z0-9._/#:=+-]+$"
+          },
+          "description": "Optional IDs from facts.json.evidenceIndex supporting this dimension's status."
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["location", "category", "summary", "requiredEvidence"],
+      "properties": {
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "description": "File path and optional line number, e.g. 'services/api/src/sessions/handlers.ts:38'."
+        },
+        "category": {
+          "enum": [
+            "spec",
+            "architecture",
+            "test_falsifiability",
+            "visual",
+            "telemetry",
+            "receipt"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 400
+        },
+        "requiredEvidence": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 240,
+          "description": "Concrete evidence required to clear this blocking finding."
+        }
+      }
+    },
+    "note": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["location", "summary"],
+      "properties": {
+        "location": {
+          "type": ["string", "null"],
+          "description": "Optional file path and line reference."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 320
+        }
+      }
+    }
+  }
+}

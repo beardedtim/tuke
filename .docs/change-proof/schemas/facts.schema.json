@@ -1,0 +1,952 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tuke.local/schemas/change-proof/facts.schema.json",
+  "title": "Change Proof Facts (Stage 1)",
+  "description": "Deterministic machine-collected verification facts for a single tuke working tree hash. Never authored or edited by an LLM.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "treeHash",
+    "head",
+    "branch",
+    "baseRef",
+    "fileCount",
+    "generatedAt",
+    "runnerSessionId",
+    "status",
+    "failedStep",
+    "layers",
+    "untouchedLayers",
+    "edits",
+    "evidenceIndex",
+    "coverage",
+    "mutations",
+    "visuals",
+    "telemetry",
+    "timeline",
+    "receipt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "treeHash": {
+      "$ref": "#/$defs/sha256"
+    },
+    "head": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Current git HEAD OID or 'UNBORN'."
+    },
+    "branch": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Current git branch name (or 'DETACHED')."
+    },
+    "baseRef": {
+      "type": ["string", "null"],
+      "description": "Resolved git base ref/merge-base used for diff coverage, mutations, and edits."
+    },
+    "fileCount": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of hashed code/config/infra files included in treeHash (excludes .docs/ and .tickets/)."
+    },
+    "generatedAt": {
+      "$ref": "#/$defs/isoTimestamp"
+    },
+    "runnerSessionId": {
+      "type": ["string", "null"],
+      "description": "OPENCODE_SESSION_ID of the session that ran task verify, if present."
+    },
+    "status": {
+      "enum": ["pass", "fail"],
+      "description": "Overall mechanical verification status."
+    },
+    "failedStep": {
+      "type": ["string", "null"],
+      "enum": [
+        "codeCheck",
+        "coverage",
+        "mutations",
+        "e2e",
+        "workflows",
+        "treeMutation",
+        null
+      ],
+      "description": "First step that failed during task verify, or null when all mechanical steps passed."
+    },
+    "layers": {
+      "type": "array",
+      "description": "Blast-radius summary of layers touched by this diff.",
+      "items": {
+        "$ref": "#/$defs/layerSummary"
+      }
+    },
+    "untouchedLayers": {
+      "type": "array",
+      "description": "Canonical repo layers with zero modified files in this diff.",
+      "items": {
+        "$ref": "#/$defs/layerName"
+      },
+      "uniqueItems": true
+    },
+    "edits": {
+      "type": "array",
+      "description": "All separate edited sections parsed deterministically from git diff and untracked files.",
+      "items": {
+        "$ref": "#/$defs/editEntry"
+      }
+    },
+    "evidenceIndex": {
+      "type": "array",
+      "description": "Canonical list of verifiable evidence IDs emitted by this run. walkthrough.json and attestation.json may only cite IDs present here.",
+      "items": {
+        "$ref": "#/$defs/evidenceId"
+      },
+      "uniqueItems": true
+    },
+    "coverage": {
+      "$ref": "#/$defs/coverageSummary"
+    },
+    "mutations": {
+      "$ref": "#/$defs/mutationSummary"
+    },
+    "visuals": {
+      "anyOf": [{ "$ref": "#/$defs/visualsSummary" }, { "type": "null" }],
+      "description": "Null when E2E did not run or failed before producing browser captures."
+    },
+    "telemetry": {
+      "anyOf": [{ "$ref": "#/$defs/telemetrySummary" }, { "type": "null" }],
+      "description": "Null when E2E did not run or failed before collecting Tempo/Loki payloads."
+    },
+    "timeline": {
+      "type": "array",
+      "description": "Snapshot of verification runs on this branch from .verification/history/<branch-slug>.jsonl.",
+      "items": {
+        "$ref": "#/$defs/timelineEntry"
+      }
+    },
+    "receipt": {
+      "$ref": "#/$defs/receiptSnapshot"
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "isoTimestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "relPath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*\\.\\.(?:/|$)).+$",
+      "description": "Normalized forward-slash path relative to repo root or bundle root."
+    },
+    "layerName": {
+      "enum": [
+        "api-contract",
+        "components",
+        "widgets",
+        "features",
+        "service-api",
+        "apps/web",
+        "e2e",
+        "infra",
+        "workflows",
+        "scripts"
+      ]
+    },
+    "layerSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "ring", "ringLabel", "fileCount"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/layerName"
+        },
+        "ring": {
+          "type": "integer",
+          "enum": [1, 2, 3],
+          "description": "Blast-radius ring: 1 = new/isolated, 2 = existing contracts or services, 3 = shared shell/infra/CI."
+        },
+        "ringLabel": {
+          "type": "string",
+          "minLength": 1,
+          "examples": ["Ring 2 (existing)"]
+        },
+        "fileCount": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "evidenceId": {
+      "type": "string",
+      "pattern": "^(test|e2e|mutant|branch|trace|loki|preview|audit|workflow):[A-Za-z0-9._/#:=+-]+$",
+      "description": "Namespaced evidence identifier emitted during Stage 1 collection."
+    },
+    "diffLine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ln", "type", "code"],
+      "properties": {
+        "ln": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "1-based line number (new file for ctx/add, old file for del)."
+        },
+        "oldLn": {
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "newLn": {
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "type": {
+          "enum": ["ctx", "add", "del"]
+        },
+        "code": {
+          "type": "string",
+          "description": "Raw unified diff line including leading ' ', '+', or '-' marker."
+        },
+        "covered": {
+          "type": ["boolean", "null"],
+          "description": "V8 statement hit status for added/modified lines, or null if non-executable or uncollected."
+        }
+      }
+    },
+    "editEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "file",
+        "layer",
+        "ring",
+        "changeType",
+        "oldStart",
+        "oldCount",
+        "newStart",
+        "newCount",
+        "lines",
+        "mutantIds"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^chg_[0-9a-f]{8,16}$",
+          "description": "Stable SHA-256 prefix derived from file, line coordinates, and normalized edit body."
+        },
+        "label": {
+          "type": "string",
+          "pattern": "^Edit [1-9][0-9]*$",
+          "description": "Plain-language display label shown in the dashboard."
+        },
+        "file": {
+          "$ref": "#/$defs/relPath"
+        },
+        "layer": {
+          "$ref": "#/$defs/layerName"
+        },
+        "ring": {
+          "type": "integer",
+          "enum": [1, 2, 3]
+        },
+        "changeType": {
+          "enum": ["added", "modified", "deleted"]
+        },
+        "oldStart": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "oldCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "newStart": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "newCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/diffLine"
+          }
+        },
+        "mutantIds": {
+          "type": "array",
+          "description": "IDs of Stryker mutants falling inside this edit's new-file line range.",
+          "items": {
+            "type": "string",
+            "pattern": "^M-[0-9]{2,}$"
+          }
+        }
+      }
+    },
+    "coverageSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok",
+        "skipped",
+        "statementPct",
+        "minStatementPct",
+        "coveredStatements",
+        "totalStatements",
+        "branchPct",
+        "minBranchPct",
+        "coveredBranches",
+        "totalBranches",
+        "unexecutedFiles",
+        "uncovered",
+        "reportPaths"
+      ],
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "skipped": {
+          "type": "boolean",
+          "description": "True when no eligible testable source lines changed."
+        },
+        "statementPct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "minStatementPct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "coveredStatements": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalStatements": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "branchPct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "minBranchPct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "coveredBranches": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalBranches": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unexecutedFiles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/relPath"
+          }
+        },
+        "uncovered": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["evidenceId", "file", "line", "kind", "detail"],
+            "properties": {
+              "evidenceId": {
+                "type": "string",
+                "pattern": "^branch:[A-Za-z0-9._/#:=+-]+$"
+              },
+              "file": {
+                "$ref": "#/$defs/relPath"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "kind": {
+                "enum": ["statement", "branch", "unexecuted-file"]
+              },
+              "detail": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "reportPaths": {
+          "type": "array",
+          "description": "Bundle-relative paths to retained raw V8 coverage-final.json files.",
+          "items": {
+            "$ref": "#/$defs/relPath"
+          }
+        }
+      }
+    },
+    "mutantEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "evidenceId",
+        "file",
+        "line",
+        "column",
+        "mutatorName",
+        "status",
+        "original",
+        "replacement",
+        "killedBy"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^M-[0-9]{2,}$"
+        },
+        "evidenceId": {
+          "type": "string",
+          "pattern": "^mutant:M-[0-9]{2,}$"
+        },
+        "file": {
+          "$ref": "#/$defs/relPath"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "mutatorName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "Killed",
+            "Survived",
+            "NoCoverage",
+            "Timeout",
+            "CompileError",
+            "RuntimeError",
+            "Ignored"
+          ]
+        },
+        "original": {
+          "type": "string"
+        },
+        "replacement": {
+          "type": "string"
+        },
+        "killedBy": {
+          "type": ["string", "null"],
+          "description": "Test file/name that killed this mutant, or null if undetected."
+        }
+      }
+    },
+    "mutationSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok",
+        "skipped",
+        "scorePct",
+        "minScorePct",
+        "detected",
+        "undetected",
+        "errors",
+        "total",
+        "mutants",
+        "reportPaths"
+      ],
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "skipped": {
+          "type": "boolean"
+        },
+        "scorePct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "minScorePct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "detected": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "undetected": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "errors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mutants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/mutantEntry"
+          }
+        },
+        "reportPaths": {
+          "type": "array",
+          "description": "Bundle-relative paths to retained raw Stryker mutation.json files.",
+          "items": {
+            "$ref": "#/$defs/relPath"
+          }
+        }
+      }
+    },
+    "visualCapture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "evidenceId",
+        "device",
+        "theme",
+        "route",
+        "label",
+        "artifactPath",
+        "width",
+        "height",
+        "sha256"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidenceId": {
+          "type": "string",
+          "pattern": "^preview:[A-Za-z0-9._-]+$"
+        },
+        "device": {
+          "enum": ["desktop", "mobile"]
+        },
+        "theme": {
+          "enum": ["light", "dark"]
+        },
+        "route": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifactPath": {
+          "$ref": "#/$defs/relPath"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "uiAuditCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "evidenceId", "name", "status", "tone", "violations"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidenceId": {
+          "type": "string",
+          "pattern": "^audit:[A-Za-z0-9._-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "minLength": 1,
+          "examples": ["0 violations"]
+        },
+        "tone": {
+          "enum": ["pass", "warn", "fail"]
+        },
+        "violations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "visualsSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["captures", "checks"],
+      "properties": {
+        "captures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/visualCapture"
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uiAuditCheck"
+          }
+        }
+      }
+    },
+    "traceSpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "service",
+        "name",
+        "startPct",
+        "widthPct",
+        "durationMs",
+        "kind",
+        "detail"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parentSpanId": {
+          "type": ["string", "null"]
+        },
+        "service": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "startPct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "widthPct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "durationMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "kind": {
+          "enum": ["ok", "db", "warn", "error"]
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
+    },
+    "traceSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "traceId",
+        "evidenceId",
+        "totalMs",
+        "services",
+        "spans",
+        "errorSpans",
+        "artifactPath"
+      ],
+      "properties": {
+        "traceId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "evidenceId": {
+          "type": "string",
+          "pattern": "^trace:[A-Za-z0-9._-]+$"
+        },
+        "totalMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "spans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/traceSpan"
+          }
+        },
+        "errorSpans": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "artifactPath": {
+          "$ref": "#/$defs/relPath"
+        }
+      }
+    },
+    "logEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["query", "timestampNs", "service", "line", "isException"],
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1
+        },
+        "timestampNs": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "service": {
+          "type": "string",
+          "minLength": 1
+        },
+        "level": {
+          "type": ["string", "null"]
+        },
+        "line": {
+          "type": "string"
+        },
+        "isException": {
+          "type": "boolean"
+        }
+      }
+    },
+    "telemetrySummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "errorSpanCount",
+        "exceptionLogCount",
+        "services",
+        "traces",
+        "logs",
+        "lokiArtifactPaths"
+      ],
+      "properties": {
+        "errorSpanCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "exceptionLogCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "traces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/traceSummary"
+          }
+        },
+        "logs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/logEntry"
+          }
+        },
+        "lokiArtifactPaths": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/relPath"
+          }
+        }
+      }
+    },
+    "timelineEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runNumber",
+        "timestamp",
+        "outcome",
+        "step",
+        "title",
+        "detail",
+        "treeHash"
+      ],
+      "properties": {
+        "runNumber": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "timestamp": {
+          "$ref": "#/$defs/isoTimestamp"
+        },
+        "outcome": {
+          "enum": ["pass", "fail", "info"]
+        },
+        "step": {
+          "type": ["string", "null"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1
+        },
+        "treeHash": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "stepResult": {
+      "type": "object",
+      "required": ["ok", "durationMs"],
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "durationMs": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "receiptSnapshot": {
+      "type": "object",
+      "description": "Snapshot matching .cache/verify-receipt.json (schemaVersion 2) or null/error descriptor when verify failed.",
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": true,
+          "required": [
+            "schemaVersion",
+            "head",
+            "fileCount",
+            "treeHash",
+            "baseRef",
+            "verifiedAt",
+            "runnerSessionId",
+            "steps",
+            "verifier"
+          ],
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "head": {
+              "type": "string"
+            },
+            "fileCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "treeHash": {
+              "$ref": "#/$defs/sha256"
+            },
+            "baseRef": {
+              "type": ["string", "null"]
+            },
+            "verifiedAt": {
+              "$ref": "#/$defs/isoTimestamp"
+            },
+            "runnerSessionId": {
+              "type": ["string", "null"]
+            },
+            "steps": {
+              "type": "object",
+              "required": ["codeCheck", "coverage", "mutations", "e2e"],
+              "properties": {
+                "codeCheck": {
+                  "$ref": "#/$defs/stepResult"
+                },
+                "coverage": {
+                  "$ref": "#/$defs/stepResult"
+                },
+                "mutations": {
+                  "$ref": "#/$defs/stepResult"
+                },
+                "e2e": {
+                  "$ref": "#/$defs/stepResult"
+                },
+                "workflows": {
+                  "$ref": "#/$defs/stepResult"
+                }
+              }
+            },
+            "verifier": {
+              "type": ["object", "null"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["error", "reason", "nextCommand"],
+          "properties": {
+            "error": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            },
+            "nextCommand": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -4,6 +4,7 @@
     "**/dist/**",
     ".opencode/skills/**",
     "**/.cache/**",
+    "**/.verification/**",
     "**/.stryker-tmp/**",
     "**/coverage/**",
     "**/reports/**",

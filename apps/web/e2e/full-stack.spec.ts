@@ -1,5 +1,6 @@
 import type { SessionDetail, SessionListResponse } from "@tuke/api-contract";
 import { expect, test } from "./fixtures.ts";
+import { captureProofScreenshot } from "./proof-artifacts.ts";
 import {
   extractTraceIdFromTraceparent,
   waitForDistributedTrace,
@@ -22,8 +23,9 @@ test.describe("tuke full-stack verification", () => {
     page,
     request,
     uiAudit,
-  }) => {
+  }, testInfo) => {
     const startedAtMs = Date.now();
+    const projectName = testInfo.project.name;
 
     // 1. Verify API readiness against real ParadeDB Postgres (`SELECT 1`)
     const readyRes = await request.get("/.well-known/ready");
@@ -46,6 +48,12 @@ test.describe("tuke full-stack verification", () => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "tuke" })).toBeVisible();
     await uiAudit.checkAll("sessions home");
+    await captureProofScreenshot(page, {
+      projectName,
+      slug: "sessions-home",
+      label: "Sessions home",
+      route: "/",
+    });
 
     // Navigate to /admin to inspect system health (API: ok + ParadeDB Ready)
     await page.goto("/admin");
@@ -55,6 +63,12 @@ test.describe("tuke full-stack verification", () => {
     await expect(page.getByText("API: ok")).toBeVisible();
     await expect(page.getByText("Ready", { exact: true })).toBeVisible();
     await uiAudit.checkAll("admin initial theme");
+    await captureProofScreenshot(page, {
+      projectName,
+      slug: "admin-health",
+      label: "System health (initial theme)",
+      route: "/admin",
+    });
 
     // 3. Verify TukeStyleProvider / next-themes color-mode toggle mutates <html> class
     const html = page.locator("html");
@@ -66,6 +80,12 @@ test.describe("tuke full-stack verification", () => {
     await themeToggle.click();
     await expect(html).not.toHaveAttribute("class", initialClass);
     await uiAudit.checkAll("admin toggled theme");
+    await captureProofScreenshot(page, {
+      projectName,
+      slug: "admin-health",
+      label: "System health (toggled theme)",
+      route: "/admin",
+    });
 
     // 4. Verify distributed trace propagation from tuke-web -> tuke-api in Tempo
     expect(
@@ -73,10 +93,14 @@ test.describe("tuke full-stack verification", () => {
       "Expected Faro TracingInstrumentation to attach W3C traceparent to /.well-known/healthy",
     ).toBeDefined();
 
-    const traceSummary = await waitForDistributedTrace(capturedTraceId ?? "", [
-      "tuke-web",
-      "tuke-api",
-    ]);
+    const traceSummary = await waitForDistributedTrace(
+      capturedTraceId ?? "",
+      ["tuke-web", "tuke-api"],
+      20_000,
+      {
+        artifactRelPath: `telemetry/tempo-${capturedTraceId ?? "missing"}.json`,
+      },
+    );
     expect(traceSummary.errorSpans).toEqual([]);
 
     // 5. Verify Faro RUM logs reached Loki labeled as service_name="tuke-web" with zero exceptions
@@ -84,6 +108,7 @@ test.describe("tuke full-stack verification", () => {
       query: '{service_name="tuke-web"}',
       startMs: startedAtMs,
       minLines: 1,
+      artifactRelPath: `telemetry/loki-${projectName}-faro.json`,
     });
     expect(faroLogs.length).toBeGreaterThan(0);
 
@@ -91,6 +116,7 @@ test.describe("tuke full-stack verification", () => {
       query: '{service_name="tuke-web"} |= "kind=exception"',
       startMs: startedAtMs,
       minLines: 0,
+      artifactRelPath: `telemetry/loki-${projectName}-exceptions.json`,
     });
     expect(exceptionLogs).toEqual([]);
   });
@@ -191,6 +217,12 @@ test.describe("tuke full-stack verification", () => {
       .toContain(customEdit);
 
     await uiAudit.checkAll("active workspace note editor");
+    await captureProofScreenshot(page, {
+      projectName: testInfo.project.name,
+      slug: "workspace-note",
+      label: "Active workspace note editor",
+      route: `/sessions/${sessionId}`,
+    });
 
     const updatedListRes = await request.get("/api/sessions");
     const updatedList = (await updatedListRes.json()) as SessionListResponse;

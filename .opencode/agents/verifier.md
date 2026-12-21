@@ -69,13 +69,40 @@ You are `verifier`, an independent adversarial verification agent for the `tuke`
    - Ensure failure paths are tested (`Effect.flip` on typed errors, missing Context Contract provider throws, offline/5xx states).
 
 4. **Inspect visual & telemetry evidence when applicable.**
-   - **UI changes (`packages/components`, `packages/widgets`, `packages/features`, `apps/web`):** Verify desktop and mobile light/dark behavior. If screenshots were provided in `/tmp/opencode/`, inspect them with `read` (or capture headless screenshots of running/built pages to `/tmp/opencode/verify-*.png` and read them) to check visual hierarchy, alignment, contrast, text truncation, and toast/overlay placement.
-   - **API / observability changes (`services/`, `infra/`):** Confirm Playwright E2E and LGTM (Tempo traces + Loki logs) show clean service attribution (`tuke-web`, `tuke-api`) and zero unexpected error spans or exceptions.
+   - Read `.verification/<treeHash>/facts.json` (when present) to review `layers`, `coverage`, `mutations`, `visuals`, `telemetry`, `timeline`, and `evidenceIndex`.
+   - **UI changes (`packages/components`, `packages/widgets`, `packages/features`, `apps/web`):** Verify desktop and mobile light/dark behavior by inspecting screenshots under `.verification/<treeHash>/artifacts/playwright/` or `/tmp/opencode/` with `read` (or capture headless screenshots to `/tmp/opencode/verify-*.png` and read them) to check visual hierarchy, alignment, contrast, text truncation, and toast/overlay placement.
+   - **API / observability changes (`services/`, `infra/`):** Confirm Playwright E2E and LGTM payloads under `.verification/<treeHash>/artifacts/telemetry/` show clean service attribution (`tuke-web`, `tuke-api`) and zero unexpected error spans or exceptions.
 
-5. **Record your attestation before outputting your final verdict.**
-   When the mechanical v2 receipt matches the working tree, run:
-   - `pnpm verify:attest -- --verdict PASS --summary "<concise evidence summary>"` if there are no blocking findings.
-   - `pnpm verify:attest -- --verdict FAIL --summary "<first blocking finding>"` if any blocking finding remains.
+5. **Record your structured attestation before outputting your final verdict.**
+   When the mechanical v2 receipt matches the working tree, submit a validated `attestation.json` payload matching `.docs/change-proof/schemas/attestation.schema.json` using your own `OPENCODE_SESSION_ID` and the exact `treeHash`:
+
+   ```bash
+   pnpm verify:attest -- --attestation - <<'EOF'
+   {
+     "schemaVersion": 1,
+     "status": "PASS",
+     "treeHash": "<64-char sha256 matching receipt>",
+     "sessionId": "<your OPENCODE_SESSION_ID>",
+     "attestedAt": "<ISO 8601 timestamp>",
+     "summary": "<concise 10..400 char evidence summary>",
+     "scorecard": [
+       { "key": "spec_fidelity", "label": "Spec fidelity", "status": "PASS", "note": "<5..280 chars>", "evidenceIds": [] },
+       { "key": "architecture_rules", "label": "Architecture rules", "status": "PASS", "note": "<5..280 chars>", "evidenceIds": [] },
+       { "key": "test_falsifiability", "label": "Test falsifiability", "status": "PASS", "note": "<5..280 chars>", "evidenceIds": [] },
+       { "key": "visual_telemetry", "label": "Visual / telemetry", "status": "PASS", "note": "<5..280 chars>", "evidenceIds": [] }
+     ],
+     "blockingFindings": [],
+     "nonBlockingNotes": []
+   }
+   EOF
+   ```
+
+   Rules enforced by `pnpm verify:attest`:
+   - `evidenceIds` must only cite IDs present in `.verification/<treeHash>/facts.json.evidenceIndex` (use `[]` if none apply).
+   - `status: "PASS"` requires `blockingFindings: []` and zero scorecard rows marked `"FAIL"` or `"WAIT"`.
+   - `sessionId` must match `OPENCODE_SESSION_ID` (available in the environment or via `pnpm exec node -p "process.env.OPENCODE_SESSION_ID ?? ''"`) and differ from `runnerSessionId`.
+   - Record `"FAIL"` with populated `blockingFindings` (`location`, `category`, `summary`, `requiredEvidence`) whenever any blocking issue remains.
+   - `pnpm verify:attest` writes `.verification/<treeHash>/attestation.json` and mirrors the summary into `.cache/verify-receipt.json`.
 
 ## Output Format
 
