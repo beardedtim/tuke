@@ -1,0 +1,145 @@
+# Agent Verification
+
+This is the single canonical guide for verifying agent work in `tuke`. Every claim that a code, UI, API, or infrastructure change works requires **evidence executed in this session**. Do not report a non-doc task complete — and do not run `git commit` on non-doc changes — until you complete this workflow.
+
+> **Docs & tickets fast-path:** If `git status` / `git diff` touches **only** `.docs/**` and/or `.tickets/**`, skip `task verify` and the `verifier` subagent — run `pnpm check:lint` (Biome formatting and lint) and commit directly.
+
+---
+
+## Agent Workflow
+
+### 1. Run the mechanical bar (`task verify`)
+
+Run `task verify` from the repository root (`node scripts/run-verify.mjs`, optionally passing `--base <ref>` to override diff base detection). It snapshots the working-tree hash, runs the gates below in sequence (stopping on first failure), confirms the working tree was not mutated during the run, stamps `.cache/verify-receipt.json` (`schemaVersion: 2`), collects Stage 1 proof facts, and renders the local Change Proof dashboard:
+
+1. **`pnpm code-check`** — Biome (`--error-on-warnings`), `scripts/check-architecture.mjs` (`.docs/ARCHITECTURE.md` rules + `.suppressions.txt`), TypeScript across all workspace packages, Knip, zero-threshold `jscpd`, script unit tests (`node --test 'scripts/*.test.mjs'`), and Vitest suites (Node `@effect/vitest` + Chromium `vitest-browser-react`).
+2. **`pnpm check:coverage`** — V8 diff coverage requiring **≥ 90% statements** and **≥ 80% branches** on changed lines.
+3. **`pnpm check:mutations`** — Stryker mutation testing on changed line ranges requiring **≥ 80% mutants killed**.
+4. **`task verify:e2e`** — Starts ParadeDB, Redis, Grafana Alloy, and LGTM (`compose.services.yaml`) and runs Playwright across `desktop-chromium` and `mobile-chromium` (Pixel 7) with zero-tolerance console/`pageerror`/failed-request/`5xx` checks, `@axe-core/playwright` WCAG 2.1 AA audits (light and dark themes), mobile viewport/touch ergonomics, Service Worker prompt-update/offline lifecycle checks, and Tempo + Loki telemetry assertions (`tuke-web` → `tuke-api`, zero unexpected exceptions).
+5. **Conditional workflow checks (`scripts/check-workflows.mjs`)** — When files under `.github/` change, runs pinned `rhysd/actionlint:1.7.12` (Docker, with bundled `shellcheck`) and, outside `CI=true`, a local `nektos/act` (`v0.2.99`) Docker smoke run of `.github/workflows/verify.yml` against a synthetic docs-only `push` event (both are skipped whenever `.github/` is untouched). On-demand commands: `task check:workflows` and `task ci:local`.
+6. **Receipt & proof outputs** — Writes `.cache/verify-receipt.json` (`schemaVersion: 2`: `head`, `treeHash`, `baseRef`, `runnerSessionId`, per-step metrics/durations, `proof` paths, and clears any stale `verifier` attestation), `.verification/<treeHash>/facts.json`, and `.verification/<treeHash>/index.html`. On failure, `facts.json` and `index.html` are still written for inspection.
+
+Fix every failure instead of adding entries to `.suppressions.txt` or bypassing hooks.
+
+### 2. Run an independent adversarial review (`verifier` subagent)
+
+Spawn the read-only `verifier` subagent (`.opencode/agents/verifier.md`, or `/verify`) via the `subagent` tool:
+
+- Pass the user's **original verbatim request** and any explicit decisions made during the conversation.
+- Do **not** lead the witness with excuses or self-grading; let `verifier` inspect the diff, tests, screenshots, and telemetry with fresh context.
+- Wait for the `<background-result kind="subagent">` verdict before committing or declaring completion.
+
+### 3. Close every blocking finding
+
+If `verifier` returns `VERDICT: FAIL`:
+
+- Fix every blocking finding in code or tests.
+- Re-run `task verify` so all gates pass and `.cache/verify-receipt.json` matches the new working tree.
+- Resume the same `verifier` child session (`sessionID`) to confirm the fixes and re-attest `PASS`.
+
+### 4. Audit the full git diff before committing
+
+Run `git status -s` and `git diff` (plus `git diff --staged` after staging). Confirm every hunk is intentional and no scratch files, debug logs, or leftover artifacts remain. After committing, verify `git status -s` and `git log -1 --oneline`.
+
+### 5. Report evidence separately from reasoning
+
+Structure your completion summary with:
+
+- **Evidence:** receipt hash, `task verify` pass counts, diff coverage %, diff mutation score %, Playwright + Tempo/Loki outcomes, screenshots inspected, and `verifier` verdict.
+- **Unverified:** name anything backed only by reasoning rather than execution, or write `none`.
+
+---
+
+## Verifier Subagent Protocol
+
+`verifier` runs in a fresh session with read-only repository permissions. Its job is to **falsify weak work**, catch missed requirements, and verify runtime and visual evidence — never to rubber-stamp changes or edit files itself.
+
+1. **Check the mechanical receipt first.**
+   Run `pnpm verify:receipt:check -- --mechanical-only`. If the receipt is missing or stale for the current working tree, either run `task verify` yourself or record a blocking finding if it fails.
+
+2. **Compare the diff against `.docs/ARCHITECTURE.md` and the user's request.**
+   Read `.docs/ARCHITECTURE.md` and inspect `git status -s` plus `git diff HEAD` (or `git show --stat` / `git diff HEAD~1..HEAD` if verifying the latest commit), plus any untracked files. Check for:
+   - Any requirement, edge case, or acceptance criterion from the user's prompt that was skipped, half-implemented, or hardcoded.
+   - Semantic architecture leaks that static regexes cannot judge: domain concepts (goals, theology, passages, assistant turns) placed inside `@tuke/components`; unstable action objects passed to `XxxActionsContext` without `useStableActions`; missing Effect `Schema` decoding at untrusted boundaries; swallowed errors instead of typed `Schema.TaggedError` / `Data.TaggedError`; or IO constructed at module top-level.
+   - New entries in `.suppressions.txt` that paper over fixable code issues.
+
+3. **Audit test falsifiability.**
+   Read every added or modified `.test.ts`, `.test.tsx`, and `.spec.ts` file:
+   - Flag tautological or shallow assertions (`toBeDefined()`, testing mocks instead of real Effect `Layer` seams, or ignoring the error channel).
+   - Ensure failure paths are tested (`Effect.flip` on typed errors, missing Context Contract provider throws, offline/`5xx` states).
+
+4. **Inspect visual & telemetry evidence when applicable.**
+   - Read `.verification/<treeHash>/facts.json` (when present) to review `layers`, `coverage`, `mutations`, `visuals`, `telemetry`, `timeline`, and `evidenceIndex`.
+   - **UI changes (`packages/components`, `packages/widgets`, `packages/features`, `apps/web`):** Verify desktop and mobile light/dark behavior by inspecting screenshots under `.verification/<treeHash>/artifacts/playwright/` or `/tmp/opencode/` with `read` (or capture headless screenshots to `/tmp/opencode/verify-*.png` and read them) to check visual hierarchy, alignment, contrast, text truncation, and toast/overlay placement.
+   - **API / observability changes (`services/`, `infra/`):** Confirm Playwright E2E and LGTM payloads under `.verification/<treeHash>/artifacts/telemetry/` show clean service attribution (`tuke-web`, `tuke-api`) and zero unexpected error spans or exceptions.
+
+5. **Record a separate-session attestation before outputting the final verdict.**
+   When the mechanical v2 receipt matches the working tree, submit a validated `attestation.json` payload matching `.docs/change-proof/schemas/attestation.schema.json` using your own `OPENCODE_SESSION_ID` and the exact `treeHash`:
+
+   ```bash
+   pnpm verify:attest -- --attestation - <<'EOF'
+   {
+     "schemaVersion": 1,
+     "status": "PASS",
+     "treeHash": "<64-char sha256 matching receipt>",
+     "sessionId": "<your OPENCODE_SESSION_ID>",
+     "attestedAt": "<ISO 8601 timestamp>",
+     "summary": "<concise 10..400 char evidence summary>",
+     "scorecard": [
+       { "key": "spec_fidelity", "label": "Spec fidelity", "status": "PASS", "note": "<5..280 chars>", "evidenceIds": [] },
+       { "key": "architecture_rules", "label": "Architecture rules", "status": "PASS", "note": "<5..280 chars>", "evidenceIds": [] },
+       { "key": "test_falsifiability", "label": "Test falsifiability", "status": "PASS", "note": "<5..280 chars>", "evidenceIds": [] },
+       { "key": "visual_telemetry", "label": "Visual / telemetry", "status": "PASS", "note": "<5..280 chars>", "evidenceIds": [] }
+     ],
+     "blockingFindings": [],
+     "nonBlockingNotes": []
+   }
+   EOF
+   ```
+
+   Rules enforced by `pnpm verify:attest`:
+   - `evidenceIds` must only cite IDs present in `.verification/<treeHash>/facts.json.evidenceIndex` (use `[]` if none apply).
+   - `status: "PASS"` requires `blockingFindings: []` and zero scorecard rows marked `"FAIL"` or `"WAIT"`.
+   - `sessionId` must match `OPENCODE_SESSION_ID` (available in the environment or via `pnpm exec node -p "process.env.OPENCODE_SESSION_ID ?? ''"`) and differ from `runnerSessionId`.
+   - Record `"FAIL"` with populated `blockingFindings` (`location`, `category`, `summary`, `requiredEvidence`) whenever any blocking issue remains.
+   - `pnpm verify:attest` writes `.verification/<treeHash>/attestation.json` and mirrors its summary into `.cache/verify-receipt.json`. (The legacy `--verdict PASS|FAIL --summary "..."` flag form is still accepted by `scripts/verify-receipt.mjs`, but `verifier` should use `--attestation`.)
+
+6. **Respond in this exact output format:**
+
+   ```markdown
+   VERDICT: PASS | FAIL
+
+   ## Observed Evidence
+
+   - Receipt & gates: <output of `pnpm verify:receipt:check` / `task verify`>
+   - Diff scope: <files reviewed>
+   - Visual / telemetry checks: <screenshots read or trace/log checks run, or "N/A — no UI/telemetry surface touched">
+
+   ## Blocking Findings
+
+   - `path/to/file.ts:line` — <what fails spec, architecture, test quality, or visual quality, and what evidence is needed to pass>
+     (Write "None." only when VERDICT is PASS.)
+
+   ## Non-Blocking Notes
+
+   - <optional minor observations, or "None.">
+   ```
+
+---
+
+## Enforcement Mechanisms
+
+- **Receipt v2 (`scripts/run-verify.mjs`, `scripts/verify-receipt.mjs`, `.cache/verify-receipt.json`):** `treeHash` hashes sorted non-doc/non-ticket files and symlinks while excluding `HEAD`, so matching receipts and attestations remain valid across `git add` and `git commit`. Agent mode requires both passing mechanical steps and a separate-session `verifier` `PASS` attestation (`verifier.sessionId !== committerSessionId`).
+- **Inner-loop checks (`.opencode/plugins/code-check`, `scripts/check-files.mjs`):** Runs automatically on edited files to check lint (Biome), architecture (`check:arch`), script tests (`test:scripts` for `scripts/` and `.suppressions.txt`), workflow lint (`check:workflows` / `actionlint` for `.github/`), transitive typechecks, `knip`, downstream Vitest (`@effect/vitest` in Node and Vitest Browser Mode on Playwright Chromium), and full-repo `jscpd` before the full `task verify` run.
+- **Git hooks (`.githooks/pre-commit`, `.githooks/pre-push` via `core.hooksPath = .githooks`):**
+  - `.docs/**` / `.tickets/**`-only changes run `pnpm check:lint` on commit and skip full verification on push.
+  - Agent sessions (`TUKE_AGENT_SESSION=1` or `OPENCODE_SESSION_ID` set) require a matching receipt v2 **and** separate-session `verifier` `PASS` attestation.
+  - Human sessions pass immediately with a matching mechanical receipt v2 (`--mechanical-only`); otherwise `pre-commit` runs `pnpm code-check` + `pnpm check:coverage`, and `pre-push` runs `task verify`.
+- **`verify-gate` plugin (`.opencode/plugins/verify-gate`, `scripts/verify-gate-guard.mjs`):** Forwards the calling `event.sessionID` and blocks `--no-verify` / `-n` / `core.hooksPath` bypasses, nested shell wrappers, forged session env vars (`OPENCODE_SESSION_ID=`, `TUKE_AGENT_SESSION=`), and direct edits to `.cache/verify-receipt.json`.
+- **Clean-room GitHub Actions CI (`.github/workflows/verify.yml`):** Mirrors the local toolchain (Node `24`, `pnpm/action-setup@v6` reading `packageManager`, Go-Task v3, `fetch-depth: 0` checkouts, and pinned `compose.services.yaml` containers) on every pull request and push to `main`. `.docs/**` / `.tickets/**`-only diffs fast-path through `pnpm check:lint`; all other changes run full `task verify` with `CI=true` and PR `TUKE_DIFF_BASE=origin/<base_ref>`, verify the stamped mechanical receipt (`pnpm verify:receipt:check -- --mechanical-only`), dump Docker logs on failure, upload `.cache/verify-receipt.json` and Playwright artifacts, and tear down volumes cleanly.
+- **Change Proof Dashboard schemas:** See `.docs/change-proof/SCHEMAS.md` for the 3-stage pipeline (`facts.json`, `walkthrough.json`, `attestation.json`, `index.html`), trust boundaries, cross-file validation rules, and deterministic verdict derivation (`BLOCKED` / `NEEDS REVIEW` / `PASS`).
+- **Entry points:**
+  - `AGENTS.md` — mandatory repository instruction for agents.
+  - `.agents/skills/tuke-verify/SKILL.md` (symlinked at `.opencode/skills`) — skill loader wrapper.
+  - `.opencode/agents/verifier.md` — `verifier` subagent definition and permissions.
+  - `.opencode/commands/verify.md` — `/verify` slash-command launcher.

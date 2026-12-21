@@ -426,50 +426,10 @@ These tools keep the rules honest from day one:
   and missing-provider messages, `TukeStyleProvider` encapsulation, Effect error-channel rules in
   `services/`, and an explicit `.suppressions.txt` allowlist for any `biome-ignore` or `@ts-*`
   directive.
-- **Vitest (`@effect/vitest` + Vitest Browser Mode on Playwright Chromium):** exercises Effect
-  schemas, property tests, and in-memory `HttpApiTest` service seams in Node, and mounts React UI
-  components, contracts, and `apps/web` in headless Chromium. `scripts/check-files.mjs` (triggered
-  by `.opencode/plugins/code-check`) runs `vitest related` automatically on edited files.
-- **Playwright full-stack & observability verification (`apps/web/e2e/`, `task verify:e2e`):**
-  boots the real `@tuke/service-api` and production PWA build against ParadeDB, Redis, Grafana
-  Alloy, Loki, and Tempo; fails on any `console.error`, uncaught `pageerror`, failed request, or
-  HTTP `5xx`; runs `@axe-core/playwright` WCAG 2.1 AA + mobile viewport/touch ergonomics checks in
-  light and dark themes; exercises Service Worker prompt-update toast reload and offline app-shell
-  boot; and queries Tempo and Loki to confirm end-to-end distributed trace propagation
-  (`tuke-web` → `tuke-api`) and zero browser exceptions.
-- **Anti-greenwashing diff gates (`task check:coverage`, `task check:mutations`):** enforces V8
-  statement (≥90%) and branch (≥80%) coverage plus Stryker mutation testing (≥80% killed) on changed
-  lines in `git diff`.
-- **Commit & push verification gates (`.githooks/`, `.opencode/plugins/verify-gate`,
-  `scripts/verify-gate-guard.mjs`, `scripts/run-verify.mjs`, `scripts/verify-receipt.mjs`):**
-  `task verify` runs `scripts/run-verify.mjs`, which executes all mechanical gates in order, verifies
-  the working tree did not drift during the run, and stamps a `schemaVersion: 2` content-hashed
-  receipt in `.cache/verify-receipt.json` covering all non-doc/non-ticket files (`treeHash` excludes
-  `HEAD`, so receipts and attestations remain valid across `git add` and `git commit`). Agent commits
-  and pushes also require a separate-session `verifier` `PASS` attestation recorded via
-  `pnpm verify:attest` (`verifier.sessionId !== committerSessionId`). Git hooks
-  (`core.hooksPath = .githooks`) and the hardened `verify-gate` plugin (forwarding
-  `event.sessionID`) block `--no-verify` / `-n` / `core.hooksPath` bypasses, nested shell wrappers,
-  forged session env vars, and direct receipt edits, while changes touching **only** `.docs/**`
-  and/or `.tickets/**` fast-path with Biome lint/format checks only.
-- **Clean-room GitHub Actions CI (`.github/workflows/verify.yml`):** mirrors the local toolchain
-  (Node `24`, `pnpm/action-setup@v6` reading `packageManager`, Go-Task v3, `fetch-depth: 0`
-  checkouts, and pinned `compose.services.yaml` containers) on every pull request and push to
-  `main`. Changes touching **only** `.docs/**` or `.tickets/**` fast-path through `pnpm check:lint`;
-  all other changes run full `task verify` with `CI=true` and PR `TUKE_DIFF_BASE=origin/<base_ref>`
-  branch-diff enforcement, confirm the stamped receipt v2 via
-  `pnpm verify:receipt:check -- --mechanical-only`, dump Docker logs on failure, upload receipt and
-  Playwright artifacts, and tear down volumes cleanly.
-- **Conditional workflow checks (`scripts/check-workflows.mjs`):** when files under `.github/`
-  change, `check:files` runs pinned `rhysd/actionlint:1.7.12` (Docker, with bundled `shellcheck`),
-  and `task verify` runs `actionlint` plus a local `nektos/act` (`v0.2.99`) Docker smoke run of
-  `.github/workflows/verify.yml` against a synthetic docs-only `push` event (skipped inside
-  `CI=true` and skipped whenever `.github/` is untouched). On-demand commands: `task check:workflows`
-  and `task ci:local`.
-- **Independent adversarial review (`.agents/skills/tuke-verify/SKILL.md` symlinked at
-  `.opencode/skills`, `.opencode/agents/verifier.md`, `.opencode/commands/verify.md`):** a
-  read-only `verifier` subagent audits diffs in fresh context against `.docs/ARCHITECTURE.md`, user
-  requirements, test falsifiability, and runtime/visual evidence before completion.
+- **Agent verification workflow, gates, and CI:** See [`.docs/VERIFICATION.md`](./VERIFICATION.md)
+  for the full verification process (`task verify`, diff coverage and mutation gates, Playwright
+  full-stack/observability E2E, conditional workflow checks, receipt v2 and separate-session
+  `verifier` attestation, git hooks, `verify-gate`, and GitHub Actions CI).
 
 If you believe you need to introduce an additional enforcement tool (such as a dependency graph
 checker or custom lint plugin), or ignore a Biome/knip/jscpd rule, explain why before doing so.

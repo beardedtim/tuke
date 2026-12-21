@@ -1,6 +1,6 @@
 # Change Proof Schemas (v1)
 
-Concrete contracts for the 3-stage Change Proof Dashboard pipeline matching `.docs/change-proof/template-prototype.html` and `.cache/verify-receipt.json` (`schemaVersion: 2`).
+Concrete contracts for the 3-stage Change Proof Dashboard pipeline matching `.docs/change-proof/template-prototype.html` and `.cache/verify-receipt.json` (`schemaVersion: 2`). For the end-to-end verification workflow and attestation protocol, see [`../VERIFICATION.md`](../VERIFICATION.md).
 
 ## Canonical JSON Schemas
 
@@ -96,25 +96,17 @@ The HTML renderer computes the top-level verdict strictly from validated data (n
 
 ## Receipt v2 Compatibility
 
-`.cache/verify-receipt.json` keeps `schemaVersion: 2` and all existing required fields unchanged. When wired into `scripts/run-verify.mjs` and `scripts/verify-receipt.mjs`:
+`.cache/verify-receipt.json` keeps `schemaVersion: 2` and adds an optional `proof` pointer linking the generated bundle files:
 
-- Add optional `proof` pointer on the receipt:
-
-  ```json
-  {
-    "proof": {
-      "factsPath": ".verification/<treeHash>/facts.json",
-      "walkthroughPath": ".verification/<treeHash>/walkthrough.json",
-      "attestationPath": ".verification/<treeHash>/attestation.json",
-      "dashboardPath": ".verification/<treeHash>/index.html"
-    }
+```json
+{
+  "proof": {
+    "factsPath": ".verification/<treeHash>/facts.json",
+    "walkthroughPath": ".verification/<treeHash>/walkthrough.json",
+    "attestationPath": ".verification/<treeHash>/attestation.json",
+    "dashboardPath": ".verification/<treeHash>/index.html"
   }
-  ```
-- Extend `pnpm verify:attest` with an optional `--attestation <path|->` flag that validates `attestation.json` (using Node 24 built-ins, zero new root deps), enforces `treeHash` + `sessionId === OPENCODE_SESSION_ID` + `sessionId !== runnerSessionId` + `blockingFindings.length === 0` and zero `FAIL`/`WAIT` scorecard rows for `PASS`, saves `.verification/<treeHash>/attestation.json`, sets `receipt.proof.attestationPath`, and mirrors its summary into `receipt.verifier`.
+}
+```
 
-## Planned Implementation Units
-
-1. **Persist raw Stage 1 artifacts:** Keep `coverage-final.json` in `scripts/check-diff-coverage.mjs` and `mutation.json` in `scripts/check-diff-mutations.mjs` under `.verification/<treeHash>/artifacts/` (instead of deleting temp dirs only); capture passing Desktop/Pixel 7 Light/Dark screenshots and Tempo/Loki JSON payloads in `apps/web/e2e/full-stack.spec.ts` + `apps/web/e2e/telemetry.ts`.
-2. **Deterministic collector & validator (`scripts/proof-collect.mjs`, `scripts/proof-validate.mjs`):** Emit `facts.json` + branch `history.jsonl` inside `scripts/run-verify.mjs`, and validate all 3 JSON documents plus cross-file invariants with `node:test` coverage.
-3. **Verifier upgrade (`.opencode/agents/verifier.md`, `scripts/verify-receipt.mjs`):** Emit structured `attestation.json` and pass `--attestation` to `pnpm verify:attest`.
-4. **Locked HTML renderer (`scripts/proof-render.mjs`):** Render `.verification/<treeHash>/index.html` using `.docs/change-proof/template-prototype.html` layout/styles with zero external scripts or fonts and inline base64 PNG screenshots.
+For attestation submission and validation rules (including `pnpm verify:attest -- --attestation`), see [`../VERIFICATION.md`](../VERIFICATION.md).

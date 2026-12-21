@@ -5,7 +5,7 @@ agent: verifier
 subagent: true
 ---
 
-Verify the current `tuke` repository changes against `.docs/ARCHITECTURE.md` and the user focus below.
+Verify the current `tuke` repository changes following `.docs/VERIFICATION.md` against `.docs/ARCHITECTURE.md` and the user focus below.
 
 User focus: $ARGUMENTS
 
