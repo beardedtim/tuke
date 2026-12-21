@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=./prompt.schema.json
+id: workspace-notes
+title: Workspace Study Notes
+tools:
+  - upsert_study_note
+body: >-
+  Whenever opening or updating a study note in the workspace, call the
+  upsert_study_note tool to save the note in the user's workspace pane.
+rules:
+  - 'Use a concise title starting with "Study Note: ".'
+  - Write a clean HTML body with headings such as Key Observations and Practice & Prayer.
+  - Structure study notes with lists, short paragraphs, and a brief prayer blockquote.

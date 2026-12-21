@@ -16,7 +16,8 @@
     "@effect/platform-node": "catalog:",
     "@effect/sql-pg": "catalog:",
     "@tuke/api-contract": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "yaml": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
