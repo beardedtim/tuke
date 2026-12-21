@@ -64,10 +64,10 @@ Design principle (from `writing-for-agents` + `/retro`): keep `AGENTS.md` tiny (
 
 ### Changes to Make
 
-- [ ] **`scripts/proof-validate.mjs` (or `scripts/proof-summary.mjs`) + `package.json` / `Taskfile.yml` (`pnpm proof:summary` / `task proof:summary`):**
+- [x] **`scripts/proof-validate.mjs` (or `scripts/proof-summary.mjs`) + `package.json` / `Taskfile.yml` (`pnpm proof:summary` / `task proof:summary`):**
   - Print a compact ~40-line summary for `latest` (or `<treeHash>`): `treeHash`, `baseRef`, `runnerSessionId`, `verdict`, `edits` table (`id`, `label`, `file`, `changeType`, `+newStart,newCount`, `mutantIds`), `coverage` %, `mutations` (`detected/total`, surviving mutant IDs + `file:line`), and `evidenceIndex` grouped by prefix (`test:*`, `preview:*`, `audit:*`, `trace:*`, `loki:*`).
-- [ ] **`.docs/VERIFICATION.md`:** Point Step 2 (`walkthrough.json` authoring) and `Verifier Subagent Protocol` Step 4 to `pnpm proof:summary` before opening raw `facts.json`.
-- [ ] **Unit tests (`scripts/proof.test.mjs`):** Verify `proof:summary` output against a sample bundle.
+- [x] **`.docs/VERIFICATION.md`:** Point Step 2 (`walkthrough.json` authoring) and `Verifier Subagent Protocol` Step 4 to `pnpm proof:summary` before opening raw `facts.json`.
+- [x] **Unit tests (`scripts/proof.test.mjs`):** Verify `proof:summary` output against a sample bundle.
 
 ---
 

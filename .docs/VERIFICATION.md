@@ -23,7 +23,7 @@ Fix every failure instead of adding entries to `.suppressions.txt` or bypassing 
 
 ### 2. Author the Stage 2a Change Proof walkthrough (`walkthrough.json`)
 
-After `task verify` passes and writes `.verification/<treeHash>/facts.json`, author `.verification/<treeHash>/walkthrough.json` matching `.docs/change-proof/schemas/walkthrough.schema.json` (see `.docs/change-proof/SCHEMAS.md`):
+After `task verify` passes and writes `.verification/<treeHash>/facts.json`, run `pnpm proof:summary` (`task proof:summary`) to inspect `treeHash`, `edits[]` IDs, coverage/mutation summaries, and grouped `evidenceIndex` entries without reading raw `facts.json`. Then author `.verification/<treeHash>/walkthrough.json` matching `.docs/change-proof/schemas/walkthrough.schema.json` (see `.docs/change-proof/SCHEMAS.md`):
 
 - Set `treeHash` to the exact `facts.treeHash` and `authorSessionId` to your active agent session ID (`OPENCODE_SESSION_ID` or `ANTIGRAVITY_CONVERSATION_ID`).
 - **100% edit accounting:** Assign every `facts.edits[].id` (`chg_*`) to exactly one execution-ordered chapter in `chapters[].editIds` (no unexplained edits, no duplicates, no invented IDs). Use plain language (`Edit 1`, `edits` - never `hunk`/`hunks`, and avoid em dashes `—`).
@@ -78,7 +78,7 @@ Structure your completion summary with:
    - Ensure failure paths are tested (`Effect.flip` on typed errors, missing Context Contract provider throws, offline/`5xx` states).
 
 4. **Inspect `walkthrough.json`, visual, & telemetry evidence.**
-   - Read `.verification/<treeHash>/facts.json` and `.verification/<treeHash>/walkthrough.json` to review `layers`, `coverage`, `mutations`, `visuals`, `telemetry`, `timeline`, `evidenceIndex`, and 100% edit coverage across `walkthrough.chapters` (record a blocking finding if `walkthrough.json` is missing, leaves any `facts.edits[]` unexplained, or makes inaccurate claims about the diff).
+   - Run `pnpm proof:summary` first for a compact digest of `treeHash`, `edits[]`, `coverage`, `mutations` (including surviving mutants), `evidenceIndex`, and `verdict`, then read `.verification/<treeHash>/walkthrough.json` (and open raw `.verification/<treeHash>/facts.json` only if deeper detail is needed). Record a blocking finding if `walkthrough.json` is missing, leaves any `facts.edits[]` unexplained, or makes inaccurate claims about the diff.
    - **UI changes (`packages/components`, `packages/widgets`, `packages/features`, `apps/web`):** Verify desktop and mobile light/dark behavior by inspecting screenshots under `.verification/<treeHash>/artifacts/playwright/` or `/tmp/opencode/` with `read` (or capture headless screenshots to `/tmp/opencode/verify-*.png` and read them) to check visual hierarchy, alignment, contrast, text truncation, and toast/overlay placement.
    - **API / observability changes (`services/`, `infra/`):** Confirm Playwright E2E and LGTM payloads under `.verification/<treeHash>/artifacts/telemetry/` show clean service attribution (`tuke-web`, `tuke-api`) and zero unexpected error spans or exceptions.
 

@@ -181,6 +181,11 @@ tasks:
     cmds:
       - node scripts/serve-proof.mjs {{.CLI_ARGS}}
 
+  proof:summary:
+    desc: Print a compact Change Proof digest (treeHash, edits, coverage, mutations, and evidenceIndex) for latest or a given treeHash
+    cmds:
+      - node scripts/proof-summary.mjs {{.CLI_ARGS}}
+
   fmt:
     desc: Format files with Biome
     cmds:

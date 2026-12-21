@@ -33,6 +33,7 @@ import {
   renderProofHtml,
   serializeJsonForScript,
 } from "./proof-render.mjs";
+import { formatProofSummary, resolveProofBundleDir } from "./proof-summary.mjs";
 import {
   deriveProofVerdict,
   validateAttestation,
@@ -1875,6 +1876,178 @@ describe("serve-proof", () => {
       });
     } finally {
       rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("proof-summary", () => {
+  it("formats a compact digest with edits, coverage, surviving mutants, grouped evidenceIndex, and latest resolution", () => {
+    const root = makeTempDir("tuke-proof-summary-");
+    try {
+      const hash = makeHash("d");
+      const bundleDir = join(root, ".verification", hash);
+      mkdirSync(bundleDir, { recursive: true });
+      mkdirSync(join(root, ".cache"), { recursive: true });
+
+      const sampleFacts = {
+        schemaVersion: 1,
+        treeHash: hash,
+        head: "abcdef1234567890",
+        branch: "feat/summary",
+        baseRef: "origin/main",
+        fileCount: 2,
+        generatedAt: "2026-12-21T12:00:00.000Z",
+        runnerSessionId: "ses_runner",
+        status: "pass",
+        failedStep: null,
+        layers: [],
+        untouchedLayers: [],
+        edits: [
+          {
+            id: "chg_111111111111",
+            label: "Edit 1",
+            file: "services/api/src/routes.ts",
+            layer: "api",
+            ring: 1,
+            changeType: "modified",
+            oldStart: 10,
+            oldCount: 2,
+            newStart: 10,
+            newCount: 6,
+            lines: [],
+            mutantIds: ["M-1", "M-2"],
+          },
+        ],
+        evidenceIndex: [
+          "test:services/api/test/routes.test.ts",
+          "preview:desktop-light-sessions-home",
+          "audit:axe-desktop-chromium-sessions-home",
+          "trace:1234567890abcdef",
+          "loki:service_name=tuke-api",
+        ],
+        coverage: {
+          ok: true,
+          skipped: false,
+          statementPct: 95.5,
+          minStatementPct: 90,
+          coveredStatements: 19,
+          totalStatements: 20,
+          branchPct: 87.5,
+          minBranchPct: 80,
+          coveredBranches: 7,
+          totalBranches: 8,
+          unexecutedFiles: [],
+          uncovered: [],
+          reportPaths: [],
+        },
+        mutations: {
+          ok: true,
+          skipped: false,
+          scorePct: 83.33,
+          minScorePct: 80,
+          detected: 5,
+          undetected: 1,
+          errors: 0,
+          total: 6,
+          mutants: [
+            {
+              id: "M-1",
+              file: "services/api/src/routes.ts",
+              line: 12,
+              mutatorName: "ConditionalExpression",
+              status: "Killed",
+            },
+            {
+              id: "M-2",
+              file: "services/api/src/routes.ts",
+              line: 14,
+              mutatorName: "StringLiteral",
+              status: "Survived",
+            },
+          ],
+          reportPaths: [],
+        },
+        visuals: { captures: [], axeViolations: 0, layoutViolations: 0 },
+        telemetry: {
+          errorSpanCount: 0,
+          exceptionLogCount: 0,
+          services: ["tuke-api"],
+          traces: [],
+          logs: [],
+          lokiArtifactPaths: [],
+        },
+        timeline: [],
+        receipt: null,
+      };
+
+      writeFileSync(
+        join(bundleDir, "facts.json"),
+        JSON.stringify(sampleFacts, null, 2),
+        "utf8",
+      );
+      writeFileSync(
+        join(root, ".cache/verify-receipt.json"),
+        JSON.stringify({
+          schemaVersion: 2,
+          treeHash: hash,
+          runnerSessionId: "ses_runner",
+          verifier: null,
+        }),
+        "utf8",
+      );
+
+      assert.equal(resolveProofBundleDir(root, "latest"), bundleDir);
+      const summary = formatProofSummary(root, "latest");
+      assert.ok(summary.includes(`treeHash: ${hash}`));
+      assert.ok(summary.includes("baseRef: origin/main"));
+      assert.ok(summary.includes("runnerSessionId: ses_runner"));
+      assert.ok(summary.includes("verdict: BLOCKED (walkthrough: missing)"));
+      assert.ok(
+        summary.includes(
+          "chg_111111111111 | Edit 1 | services/api/src/routes.ts | modified | +10,6 | M-1,M-2",
+        ),
+      );
+      assert.ok(
+        summary.includes(
+          "coverage: statements 95.5% (19/20, min 90%), branches 87.5% (7/8, min 80%)",
+        ),
+      );
+      assert.ok(summary.includes("mutations: 5/6 detected (83.33%, min 80%)"));
+      assert.ok(
+        summary.includes(
+          "survivor: M-2 Survived services/api/src/routes.ts:14 (StringLiteral)",
+        ),
+      );
+      assert.ok(
+        summary.includes("test:* (1): test:services/api/test/routes.test.ts"),
+      );
+      assert.ok(
+        summary.includes("preview:* (1): preview:desktop-light-sessions-home"),
+      );
+      assert.ok(
+        summary.includes(
+          "audit:* (1): audit:axe-desktop-chromium-sessions-home",
+        ),
+      );
+      assert.ok(summary.includes("trace:* (1): trace:1234567890abcdef"));
+      assert.ok(summary.includes("loki:* (1): loki:service_name=tuke-api"));
+
+      // Invalid walkthrough.json syntax surfaces gracefully without throwing
+      writeFileSync(join(bundleDir, "walkthrough.json"), "{bad-json", "utf8");
+      const brokenSummary = formatProofSummary(root, hash);
+      assert.ok(
+        brokenSummary.includes("verdict: BLOCKED (walkthrough: invalid JSON"),
+      );
+
+      // CLI smoke test against explicit bundle path
+      const cliOut = execFileSync(
+        "node",
+        [resolve("scripts/proof-summary.mjs"), bundleDir],
+        { cwd: root, encoding: "utf8" },
+      );
+      assert.ok(cliOut.includes(`treeHash: ${hash}`));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });
