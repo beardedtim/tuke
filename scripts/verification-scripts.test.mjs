@@ -1687,11 +1687,18 @@ describe("git-identity and agy-pre-tool-hook", () => {
       "cd sub && git diff --stat",
       "/usr/bin/git fetch origin",
       "git log -n 1 --format='%h'",
+      "gh auth status",
+      "gh pr create --fill",
     ];
     const expectedPrefix = formatAgentGitExportPrefix("/home/test's dir");
     assert.ok(
       expectedPrefix.includes(
         "GIT_SSH_COMMAND='ssh -i /home/test'\\''s dir/.ssh/id_ed25519_machine -o IdentitiesOnly=yes'",
+      ),
+    );
+    assert.ok(
+      expectedPrefix.includes(
+        "GH_CONFIG_DIR='/home/test'\\''s dir/.config/gh-agent'",
       ),
     );
 
@@ -1930,8 +1937,14 @@ describe("git-identity and agy-pre-tool-hook", () => {
     assert.equal(parsed.decision, "allow");
     assert.match(
       parsed.overwrite.CommandLine,
-      /^export GIT_AUTHOR_NAME='beardedtim-agent'.*GIT_SSH_COMMAND='ssh -i .*id_ed25519_machine -o IdentitiesOnly=yes'\ngit status$/u,
+      /^export GIT_AUTHOR_NAME='beardedtim-agent'.*GIT_SSH_COMMAND='ssh -i .*id_ed25519_machine -o IdentitiesOnly=yes' GH_CONFIG_DIR='.*\/\.config\/gh-agent'\ngit status$/u,
     );
+
+    const openCodeGitIdentity = readFileSync(
+      ".opencode/plugins/git-identity/index.ts",
+      "utf8",
+    );
+    assert.ok(openCodeGitIdentity.includes("GH_CONFIG_DIR"));
 
     const denyEnvOut = execFileSync("sh", ["-c", hookCmd], {
       cwd: ".agents",

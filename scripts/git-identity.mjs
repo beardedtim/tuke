@@ -10,7 +10,7 @@ export const AGENT_GIT_EMAIL = "coding-agent@mck-p.com";
 export const AGENT_GIT_IDENT = `${AGENT_GIT_NAME} <${AGENT_GIT_EMAIL}>`;
 
 const GIT_INVOCATION_PATTERN =
-  /(?:^|[\s;&|(`])(?:\/[\w./-]+\/)?git(?=$|[\s;&|)`])/u;
+  /(?:^|[\s;&|(`])(?:\/[\w./-]+\/)?(?:git|gh)(?=$|[\s;&|)`])/u;
 
 export function shellSingleQuote(value) {
   return `'${String(value).replaceAll("'", "'\\''")}'`;
@@ -18,6 +18,10 @@ export function shellSingleQuote(value) {
 
 export function getAgentSshKeyPath(homeDir = homedir()) {
   return join(homeDir, ".ssh", "id_ed25519_machine");
+}
+
+export function getAgentGhConfigDir(homeDir = homedir()) {
+  return join(homeDir, ".config", "gh-agent");
 }
 
 export function getAgentGitEnv(homeDir = homedir()) {
@@ -28,6 +32,7 @@ export function getAgentGitEnv(homeDir = homedir()) {
     GIT_COMMITTER_NAME: AGENT_GIT_NAME,
     GIT_COMMITTER_EMAIL: AGENT_GIT_EMAIL,
     GIT_SSH_COMMAND: `ssh -i ${sshKeyPath} -o IdentitiesOnly=yes`,
+    GH_CONFIG_DIR: getAgentGhConfigDir(homeDir),
   };
 }
 
