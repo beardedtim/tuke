@@ -10,6 +10,8 @@ This is the single canonical guide for verifying agent work in `tuke`. Every cla
 
 ### 1. Run the mechanical bar (`task verify`)
 
+> **Fast inner loop:** During iteration, run `pnpm check:files -- <paths>` and `pnpm check:mutations -- <files>` instead of full `pnpm code-check` or `task verify`, then run full `task verify` once ready to verify and commit.
+
 Run `task verify` from the repository root (`node scripts/run-verify.mjs`, optionally passing `--base <ref>` to override diff base detection). It snapshots the working-tree hash, runs the gates below in sequence (stopping on first failure), confirms the working tree was not mutated during the run, stamps `.cache/verify-receipt.json` (`schemaVersion: 2`), collects Stage 1 proof facts, and renders the local Change Proof dashboard:
 
 1. **`pnpm code-check`** — Biome (`--error-on-warnings`), `scripts/check-architecture.mjs` (`.docs/ARCHITECTURE.md` rules + `.suppressions.txt`), TypeScript across all workspace packages, Knip, zero-threshold `jscpd`, script unit tests (`node --test 'scripts/*.test.mjs'`), and Vitest suites (Node `@effect/vitest` + Chromium `vitest-browser-react`).
