@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=./prompt.schema.json
+id: active-note
+title: Active Workspace Note
+vars:
+  noteTitle:
+    required: true
+  notePreview:
+    required: true
+body: >-
+  The user currently has the note "{{noteTitle}}" open in their workspace.
+  Current note preview: {{notePreview}}
+  Preserve the user's existing structure and build on it unless they explicitly ask for a fresh note.

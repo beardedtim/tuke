@@ -3,6 +3,7 @@ import { Config, Effect, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import { SqlClient } from "effect/sql";
+import { PromptRegistry } from "./prompts/registry.ts";
 import { AssistantEngine } from "./sessions/assistant.ts";
 import { SessionsApiHandlers } from "./sessions/handlers.ts";
 import { SessionRepository } from "./sessions/repository.ts";
@@ -139,7 +140,12 @@ export const AssistantEngineFromClient = Layer.unwrap(
 );
 
 export const AssistantEngineLive = AssistantEngineFromClient.pipe(
-  Layer.provide(FetchHttpClient.layer),
+  Layer.provide(
+    Layer.mergeAll(
+      FetchHttpClient.layer,
+      PromptRegistry.layerFromDefaultDir().pipe(Layer.orDie),
+    ),
+  ),
 );
 
 const SessionsLive = SessionsApiHandlers.pipe(

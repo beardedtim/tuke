@@ -5,12 +5,15 @@ import {
   type HttpClientError,
   HttpClientRequest,
 } from "effect/http";
+import { PromptRegistry } from "../prompts/registry.ts";
+import type { ToolName } from "../prompts/schema.ts";
 import {
   AssistantEngine,
   type AssistantTurnInput,
   type AssistantTurnStep,
   findTargetNote,
 } from "./assistant.ts";
+import { buildAssistantPrompt } from "./assistant-prompt.ts";
 
 export type TogetherReasoningEffort = "low" | "medium" | "high" | "max";
 
@@ -20,12 +23,6 @@ export interface TogetherAssistantConfig {
   readonly model: string;
   readonly reasoningEffort?: TogetherReasoningEffort;
 }
-
-const SYSTEM_PROMPT =
-  "You are tuke, a personal assistant helping the user grow as a disciple of Jesus. " +
-  "Be clear, thoughtful, and practical. Whenever opening or updating a study note in the workspace, " +
-  'call the upsert_study_note tool with a concise title starting with "Study Note: " and a clean HTML body ' +
-  "(including headings such as Key Observations and Practice & Prayer, lists, paragraphs, and a short prayer blockquote).";
 
 const UPSERT_STUDY_NOTE_TOOL = {
   type: "function",
@@ -43,6 +40,12 @@ const UPSERT_STUDY_NOTE_TOOL = {
     },
   },
 } as const;
+
+type OpenAiToolDefinition = typeof UPSERT_STUDY_NOTE_TOOL;
+
+const OPENAI_TOOLS: Record<ToolName, OpenAiToolDefinition> = {
+  upsert_study_note: UPSERT_STUDY_NOTE_TOOL,
+};
 
 const ToolCallDeltaSchema = Schema.Struct({
   index: Schema.optional(Schema.NullOr(Schema.Int)),
@@ -145,6 +148,7 @@ function extractHttpErrorMessage(status: number, bodyText: string): string {
 
 function buildInitialMessages(
   input: AssistantTurnInput,
+  systemPrompt: string,
 ): ReadonlyArray<OpenAiChatMessage> {
   const history: OpenAiChatMessage[] = input.session.messages.map((m) => ({
     role: m.role,
@@ -154,7 +158,7 @@ function buildInitialMessages(
   if (last?.role !== "user" || last.content !== input.prompt) {
     history.push({ role: "user", content: input.prompt });
   }
-  return [{ role: "system", content: SYSTEM_PROMPT }, ...history];
+  return [{ role: "system", content: systemPrompt }, ...history];
 }
 
 function buildNoteSteps(
@@ -204,6 +208,7 @@ function streamCompletionTurn(options: {
   readonly model: string;
   readonly reasoningEffort: TogetherReasoningEffort;
   readonly messages: ReadonlyArray<OpenAiChatMessage>;
+  readonly tools: ReadonlyArray<OpenAiToolDefinition>;
   readonly accumulator: TurnAccumulator;
 }): Stream.Stream<AssistantTurnStep, AssistantStreamError> {
   return Stream.unwrap(
@@ -221,7 +226,7 @@ function streamCompletionTurn(options: {
             stream: true,
             reasoning_effort: options.reasoningEffort,
             messages: options.messages,
-            tools: [UPSERT_STUDY_NOTE_TOOL],
+            ...(options.tools.length > 0 ? { tools: options.tools } : {}),
           }),
           "application/json",
         ),
@@ -309,7 +314,7 @@ function streamCompletionTurn(options: {
 
 export function layerTogether(
   config: TogetherAssistantConfig,
-): Layer.Layer<AssistantEngine, never, HttpClient.HttpClient> {
+): Layer.Layer<AssistantEngine, never, HttpClient.HttpClient | PromptRegistry> {
   const normalizedBaseUrl = config.baseUrl.replace(/\/+$/u, "");
   const reasoningEffort = config.reasoningEffort ?? "low";
 
@@ -317,12 +322,34 @@ export function layerTogether(
     AssistantEngine,
     Effect.gen(function* () {
       const client = yield* HttpClient.HttpClient;
+      const prompts = yield* PromptRegistry;
 
       return AssistantEngine.of({
         respond: (input) =>
           Stream.unwrap(
-            Effect.sync(() => {
-              const turn1Messages = buildInitialMessages(input);
+            Effect.gen(function* () {
+              const composed = yield* buildAssistantPrompt(input).pipe(
+                Effect.provideService(PromptRegistry, prompts),
+                Effect.mapError((err) =>
+                  toStreamError(
+                    `Failed to compose assistant prompt: ${err.message}`,
+                  ),
+                ),
+              );
+              yield* Effect.annotateCurrentSpan(
+                "tuke.prompt.ids",
+                composed.promptIds.join(","),
+              );
+              yield* Effect.logDebug("Composed assistant prompt", {
+                promptIds: composed.promptIds,
+                tools: composed.tools,
+              });
+
+              const tools = composed.tools.map((name) => OPENAI_TOOLS[name]);
+              const turn1Messages = buildInitialMessages(
+                input,
+                composed.systemPrompt,
+              );
               const turn1Accumulator: TurnAccumulator = {
                 text: "",
                 reasoningContent: "",
@@ -336,6 +363,7 @@ export function layerTogether(
                 model: config.model,
                 reasoningEffort,
                 messages: turn1Messages,
+                tools,
                 accumulator: turn1Accumulator,
               });
 
@@ -415,6 +443,7 @@ export function layerTogether(
                     model: config.model,
                     reasoningEffort,
                     messages: turn2Messages,
+                    tools,
                     accumulator: turn2Accumulator,
                   });
 

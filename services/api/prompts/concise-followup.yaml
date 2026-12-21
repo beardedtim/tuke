@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=./prompt.schema.json
+id: concise-followup
+title: Conversation Pacing
+body: >-
+  In longer conversations, stay concise and synthesize prior points rather than
+  repeating earlier explanations.

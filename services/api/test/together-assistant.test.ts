@@ -7,6 +7,7 @@ import {
   type HttpClientRequest,
   HttpServerResponse,
 } from "effect/http";
+import { PromptRegistry } from "../src/prompts/registry.ts";
 import {
   AssistantEngineFromClient,
   AssistantEngineLive,
@@ -91,6 +92,7 @@ function makeRecordingClient(
 function runWithFakeClient(options: {
   readonly baseUrl?: string;
   readonly reasoningEffort?: TogetherReasoningEffort;
+  readonly promptRegistryLayer?: Layer.Layer<PromptRegistry>;
   readonly respond: (
     call: CapturedCall,
     index: number,
@@ -101,6 +103,9 @@ function runWithFakeClient(options: {
   >;
 }) {
   const { fakeClient, calls } = makeRecordingClient(options.respond);
+  const promptLayer =
+    options.promptRegistryLayer ??
+    PromptRegistry.layerFromDefaultDir().pipe(Layer.orDie);
 
   const layer = layerTogether({
     baseUrl: options.baseUrl ?? "http://twin.local:3002/v1///",
@@ -109,7 +114,14 @@ function runWithFakeClient(options: {
     ...(options.reasoningEffort
       ? { reasoningEffort: options.reasoningEffort }
       : {}),
-  }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, fakeClient)));
+  }).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(HttpClient.HttpClient, fakeClient),
+        promptLayer,
+      ),
+    ),
+  );
 
   return { layer, calls };
 }
@@ -473,7 +485,12 @@ describe("layerTogether AssistantEngine", () => {
             ),
           );
           const layer = AssistantEngineFromClient.pipe(
-            Layer.provide(Layer.succeed(HttpClient.HttpClient, fakeClient)),
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.succeed(HttpClient.HttpClient, fakeClient),
+                PromptRegistry.layerFromDefaultDir().pipe(Layer.orDie),
+              ),
+            ),
             Layer.provide(
               ConfigProvider.layer(ConfigProvider.fromEnv({ env })),
             ),
@@ -669,6 +686,124 @@ describe("layerTogether AssistantEngine", () => {
           Effect.flip,
         );
         assert.strictEqual(liveErr._tag, "AssistantStreamError");
+      }),
+  );
+
+  it.effect(
+    "composes default, active-note, and long-conversation prompts, omits empty tools, and maps prompt failures to AssistantStreamError",
+    () =>
+      Effect.gen(function* () {
+        const simpleOkSse = () =>
+          Effect.succeed(
+            makeSseResponse([
+              `data: ${JSON.stringify({ choices: [{ delta: { content: "ok" } }] })}\n\n`,
+              "data: [DONE]\n\n",
+            ]),
+          );
+
+        const makeMessages = (count: number) =>
+          Array.from({ length: count }, (_, idx) => ({
+            id: `msg-${idx + 1}`,
+            role: idx % 2 === 0 ? ("user" as const) : ("assistant" as const),
+            content: `Turn ${idx + 1}`,
+            createdAt: "2026-12-21T00:00:00.000Z",
+            openedItemIds: [] as ReadonlyArray<string>,
+          }));
+
+        const getSystemPrompt = (call: CapturedCall | undefined): string => {
+          const messages = call?.body.messages as
+            | ReadonlyArray<{ content: string }>
+            | undefined;
+          return messages?.[0]?.content ?? "";
+        };
+
+        // (a) Default turn (empty workspace, 5 messages < 6): identity + workspace-notes + upsert_study_note tool
+        const defaultHarness = runWithFakeClient({ respond: simpleOkSse });
+        yield* collectSteps(
+          makeSession({ messages: makeMessages(5) }),
+          "Turn 5",
+        ).pipe(Effect.provide(defaultHarness.layer));
+
+        const defaultSystem = getSystemPrompt(defaultHarness.calls[0]);
+        assert.include(defaultSystem, "## Role & Mission");
+        assert.include(defaultSystem, "## Workspace Study Notes");
+        assert.notInclude(defaultSystem, "Active Workspace Note");
+        assert.notInclude(defaultSystem, "Conversation Pacing");
+        const defaultTools = defaultHarness.calls[0]?.body.tools as
+          | ReadonlyArray<{ function: { name: string } }>
+          | undefined;
+        assert.strictEqual(defaultTools?.length, 1);
+        assert.strictEqual(
+          defaultTools?.[0]?.function.name,
+          "upsert_study_note",
+        );
+
+        // (b) Active-note turn: includes Active Workspace Note with title & stripped HTML preview
+        const activeNoteHarness = runWithFakeClient({ respond: simpleOkSse });
+        yield* collectSteps(
+          makeSession({
+            workspaceItems: [
+              {
+                kind: "note",
+                id: "note-rom8",
+                title: "Study Note: Romans 8",
+                contentHtml:
+                  "<h2>Romans 8</h2><p>There is now   no condemnation.</p>",
+                updatedAt: "2026-12-21T00:00:00.000Z",
+              },
+            ],
+            activeWorkspaceItemId: "note-rom8",
+          }),
+          "Refine my Romans 8 note",
+        ).pipe(Effect.provide(activeNoteHarness.layer));
+
+        const activeNoteSystem = getSystemPrompt(activeNoteHarness.calls[0]);
+        assert.include(activeNoteSystem, "## Active Workspace Note");
+        assert.include(activeNoteSystem, '"Study Note: Romans 8"');
+        assert.include(
+          activeNoteSystem,
+          "Romans 8 There is now no condemnation.",
+        );
+
+        // (c) Long conversation (>= 6 messages): includes Conversation Pacing
+        const longHarness = runWithFakeClient({ respond: simpleOkSse });
+        yield* collectSteps(
+          makeSession({ messages: makeMessages(6) }),
+          "Turn 6",
+        ).pipe(Effect.provide(longHarness.layer));
+
+        const longSystem = getSystemPrompt(longHarness.calls[0]);
+        assert.include(longSystem, "## Conversation Pacing");
+        assert.include(longSystem, "stay concise and synthesize");
+
+        // (d) Broken PromptRegistry fails cleanly with AssistantStreamError
+        const brokenHarness = runWithFakeClient({
+          promptRegistryLayer: PromptRegistry.layerMemory([]),
+          respond: simpleOkSse,
+        });
+        const brokenErr = yield* collectSteps(makeSession(), "hi").pipe(
+          Effect.provide(brokenHarness.layer),
+          Effect.flip,
+        );
+        assert.strictEqual(brokenErr._tag, "AssistantStreamError");
+        assert.include(brokenErr.message, "Failed to compose assistant prompt");
+        assert.strictEqual(brokenHarness.calls.length, 0);
+
+        // (e) Empty tools omits `tools` from request payload
+        const noToolsHarness = runWithFakeClient({
+          promptRegistryLayer: PromptRegistry.layerMemory([
+            { id: "identity", body: "Minimal identity" },
+            { id: "workspace-notes", body: "Notes without tools" },
+          ]),
+          respond: simpleOkSse,
+        });
+        yield* collectSteps(makeSession(), "hi").pipe(
+          Effect.provide(noToolsHarness.layer),
+        );
+        assert.strictEqual(
+          "tools" in (noToolsHarness.calls[0]?.body ?? {}),
+          false,
+        );
       }),
   );
 });
