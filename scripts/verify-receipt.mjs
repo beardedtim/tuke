@@ -603,10 +603,9 @@ export function checkVerifyReceipt(rootDir = process.cwd(), options = {}) {
 
     const agentMode =
       !options.mechanicalOnly &&
-      process.env.CI !== "true" &&
-      (Boolean(options.agentMode) ||
-        isAgentSession() ||
-        Boolean(committerSessionId));
+      (options.agentMode === true ||
+        (process.env.CI !== "true" &&
+          (isAgentSession() || Boolean(committerSessionId))));
 
     if (agentMode) {
       const verifier = saved.verifier;

@@ -220,7 +220,9 @@ describe("git-diff-lines", () => {
   it("handles direct-on-main dirty diffs and clean-tree HEAD~1..HEAD fallback without origin", () => {
     mkdirSync(TMP_BASE, { recursive: true });
     const repo = mkdtempSync(join(TMP_BASE, "tuke-diff-dirty-test-"));
+    const prevDiffBase = process.env.TUKE_DIFF_BASE;
     try {
+      delete process.env.TUKE_DIFF_BASE;
       initApiRepo(repo, "main");
       writeFileSync(
         join(repo, "services/api/src/base.ts"),
@@ -275,6 +277,8 @@ describe("git-diff-lines", () => {
         false,
       );
     } finally {
+      if (prevDiffBase === undefined) delete process.env.TUKE_DIFF_BASE;
+      else process.env.TUKE_DIFF_BASE = prevDiffBase;
       rmSync(repo, { recursive: true, force: true });
     }
   });
@@ -672,13 +676,17 @@ describe("evaluateMutationReport", () => {
 function withSimpleRepo(prefix, fn) {
   mkdirSync(TMP_BASE, { recursive: true });
   const repo = mkdtempSync(join(TMP_BASE, prefix));
+  const prevDiffBase = process.env.TUKE_DIFF_BASE;
   try {
+    delete process.env.TUKE_DIFF_BASE;
     execFileSync("git", ["init", "-q"], { cwd: repo });
     writeFileSync(join(repo, ".gitignore"), ".cache/\n", "utf8");
     writeFileSync(join(repo, "app.ts"), "export const v = 1;\n", "utf8");
     commitAll(repo, "init");
     return fn(repo);
   } finally {
+    if (prevDiffBase === undefined) delete process.env.TUKE_DIFF_BASE;
+    else process.env.TUKE_DIFF_BASE = prevDiffBase;
     rmSync(repo, { recursive: true, force: true });
   }
 }
