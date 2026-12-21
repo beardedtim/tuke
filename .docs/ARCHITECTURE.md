@@ -460,6 +460,12 @@ These tools keep the rules honest from day one:
   branch-diff enforcement, confirm the stamped receipt v2 via
   `pnpm verify:receipt:check -- --mechanical-only`, dump Docker logs on failure, upload receipt and
   Playwright artifacts, and tear down volumes cleanly.
+- **Conditional workflow checks (`scripts/check-workflows.mjs`):** when files under `.github/`
+  change, `check:files` runs pinned `rhysd/actionlint:1.7.12` (Docker, with bundled `shellcheck`),
+  and `task verify` runs `actionlint` plus a local `nektos/act` (`v0.2.99`) Docker smoke run of
+  `.github/workflows/verify.yml` against a synthetic docs-only `push` event (skipped inside
+  `CI=true` and skipped whenever `.github/` is untouched). On-demand commands: `task check:workflows`
+  and `task ci:local`.
 - **Independent adversarial review (`.agents/skills/tuke-verify/SKILL.md` symlinked at
   `.opencode/skills`, `.opencode/agents/verifier.md`, `.opencode/commands/verify.md`):** a
   read-only `verifier` subagent audits diffs in fresh context against `.docs/ARCHITECTURE.md`, user

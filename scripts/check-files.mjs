@@ -133,6 +133,14 @@ export function planFileChecks(workspacePackages, canonicalFiles) {
     });
   }
 
+  if (canonicalFiles.some((file) => file.startsWith(".github/"))) {
+    checks.push({
+      label: "check:workflows (actionlint)",
+      cmd: "pnpm",
+      args: ["check:workflows"],
+    });
+  }
+
   const typecheckDirs = new Set();
   const knipDirs = new Set();
   const relatedTestsByDir = new Map();

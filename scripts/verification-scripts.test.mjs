@@ -17,7 +17,9 @@ import {
   planFileChecks,
   resolveCanonicalFiles,
 } from "./check-files.mjs";
+import { hasGithubChanges } from "./check-workflows.mjs";
 import {
+  collectChangedPaths,
   collectChangedTestableFiles,
   isEligibleTestableSource,
   parseUnifiedDiffChangedLines,
@@ -1125,6 +1127,79 @@ describe("github actions verify workflow", () => {
     assert.ok(!workflow.includes("corepack enable"));
     assert.ok(workflow.includes("--no-renames"));
     assert.ok(!workflow.includes("grep -Evq"));
+    assert.ok(
+      workflow.includes(
+        "always() && steps.changes.outputs.docs_only != 'true'",
+      ),
+    );
+  });
+
+  it("gates actionlint and act workflow checks strictly to .github/ changes", () => {
+    assert.equal(hasGithubChanges([".github/workflows/verify.yml"]), true);
+    assert.equal(hasGithubChanges([".github"]), true);
+    assert.equal(hasGithubChanges([".github\\workflows\\verify.yml"]), true);
+    assert.equal(hasGithubChanges(["apps/web/src/App.tsx"]), false);
+    assert.equal(hasGithubChanges(["docs/.github/note.md"]), false);
+
+    const ghPlan = planFileChecks([], [".github/workflows/verify.yml"]);
+    assert.equal(
+      ghPlan.some((c) => c.label === "check:workflows (actionlint)"),
+      true,
+    );
+    const nonGhPlan = planFileChecks([], ["scripts/check-files.mjs"]);
+    assert.equal(
+      nonGhPlan.some((c) => c.label === "check:workflows (actionlint)"),
+      false,
+    );
+
+    withSimpleRepo("tuke-gh-detect-", (repo) => {
+      assert.equal(hasGithubChanges(collectChangedPaths(repo).paths), false);
+
+      // Untracked workflow file triggers .github/ detection
+      mkdirSync(join(repo, ".github/workflows"), { recursive: true });
+      writeFileSync(
+        join(repo, ".github/workflows/verify.yml"),
+        "name: verify\non: push\n",
+        "utf8",
+      );
+      assert.equal(hasGithubChanges(collectChangedPaths(repo).paths), true);
+      commitAll(repo, "add workflow");
+
+      // Pure line deletion inside .github/ MUST still be detected
+      writeFileSync(
+        join(repo, ".github/workflows/verify.yml"),
+        "name: verify\n",
+        "utf8",
+      );
+      assert.equal(hasGithubChanges(collectChangedPaths(repo).paths), true);
+      commitAll(repo, "delete line in workflow");
+
+      // Rename out of .github/ MUST still be detected (--no-renames)
+      mkdirSync(join(repo, "docs"), { recursive: true });
+      execFileSync(
+        "git",
+        ["mv", ".github/workflows/verify.yml", "docs/verify.yml"],
+        { cwd: repo },
+      );
+      assert.equal(hasGithubChanges(collectChangedPaths(repo).paths), true);
+      commitAll(repo, "move workflow out of .github");
+
+      // Deleting a file under .github/ MUST still be detected
+      writeFileSync(
+        join(repo, ".github/workflows/old.yml"),
+        "name: old\n",
+        "utf8",
+      );
+      commitAll(repo, "add old workflow");
+      execFileSync("git", ["rm", ".github/workflows/old.yml"], { cwd: repo });
+      assert.equal(hasGithubChanges(collectChangedPaths(repo).paths), true);
+      commitAll(repo, "remove old workflow");
+
+      // Untracked non-source binary file is listed by collectChangedPaths without breaking testable-file filtering
+      writeFileSync(join(repo, "blob.bin"), Buffer.from([0, 255, 1, 2]));
+      assert.equal(collectChangedPaths(repo).paths.has("blob.bin"), true);
+      assert.equal(collectChangedTestableFiles(repo).changed.size, 0);
+    });
   });
 
   it("executes the workflow docs-only detection safely across large diffs, renames, and zero/empty pushes", () => {

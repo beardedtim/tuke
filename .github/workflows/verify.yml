@@ -121,5 +121,5 @@ jobs:
           retention-days: 7
 
       - name: Tear down Docker backing services
-        if: ${{ always() }}
+        if: ${{ always() && steps.changes.outputs.docs_only != 'true' }}
         run: docker compose -f compose.services.yaml down -v

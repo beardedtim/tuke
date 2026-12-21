@@ -4,6 +4,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { runDiffCoverageCheck } from "./check-diff-coverage.mjs";
 import { runDiffMutationCheck } from "./check-diff-mutations.mjs";
+import { runWorkflowChecks } from "./check-workflows.mjs";
 import {
   computeWorkingTreeHash,
   writeVerifyReceipt,
@@ -74,6 +75,15 @@ export function runVerify(rootDir = process.cwd(), options = {}) {
     return { ok: false, failedStep: "e2e" };
   }
 
+  process.stdout.write("\n==> verify: workflows\n");
+  const wfStart = Date.now();
+  const wfRes = runWorkflowChecks(rootDir, checkOptions);
+  const wfDurationMs = Date.now() - wfStart;
+  if (!wfRes.ok) {
+    process.stderr.write("\n✗ verify failed at step: workflows\n");
+    return { ok: false, failedStep: "workflows" };
+  }
+
   const after = computeWorkingTreeHash(rootDir);
   if (before.treeHash !== after.treeHash) {
     process.stderr.write(
@@ -83,7 +93,11 @@ export function runVerify(rootDir = process.cwd(), options = {}) {
   }
 
   const resolvedBase =
-    mutRes.resolvedBase ?? covRes.resolvedBase ?? baseRef ?? null;
+    mutRes.resolvedBase ??
+    covRes.resolvedBase ??
+    wfRes.resolvedBase ??
+    baseRef ??
+    null;
 
   const receipt = writeVerifyReceipt(rootDir, {
     snapshot: after,
@@ -105,6 +119,13 @@ export function runVerify(rootDir = process.cwd(), options = {}) {
         total: mutRes.total ?? 0,
       },
       e2e: { ok: true, durationMs: e2e.durationMs },
+      workflows: {
+        ok: true,
+        skipped: wfRes.skipped,
+        durationMs: wfDurationMs,
+        actionlint: wfRes.actionlint,
+        act: wfRes.act,
+      },
     },
   });
 

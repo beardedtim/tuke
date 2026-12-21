@@ -87,6 +87,16 @@ tasks:
     cmds:
       - pnpm check:dupes
 
+  check:workflows:
+    desc: Lint .github/workflows/* with pinned rhysd/actionlint Docker image (includes shellcheck)
+    cmds:
+      - pnpm check:workflows
+
+  ci:local:
+    desc: Smoke-test .github/workflows/verify.yml locally in Docker using nektos/act
+    cmds:
+      - pnpm ci:local
+
   check:coverage:
     desc: Enforce V8 statement (>=90%) and branch (>=80%) coverage on git diff lines
     cmds:

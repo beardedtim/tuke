@@ -160,41 +160,99 @@ function diffWorkingTreeAgainst(rootDir, baseRef, recordFileEntry) {
   return diff.trim().length > 0;
 }
 
-function addUntrackedFiles(rootDir, recordFileEntry) {
-  const untracked = execFileSync(
+function listUntrackedPaths(rootDir) {
+  return execFileSync(
     "git",
     ["ls-files", "-z", "--others", "--exclude-standard"],
     { cwd: rootDir, encoding: "utf8" },
   )
     .split("\0")
     .filter(Boolean);
-
-  for (const relPath of untracked) {
-    if (!isEligibleTestableSource(relPath)) continue;
-    const abs = resolve(rootDir, relPath);
-    if (!existsSync(abs)) continue;
-    const lineCount = readFileSync(abs, "utf8").split(/\r?\n/u).length;
-    if (lineCount <= 0) continue;
-    const lines = new Set();
-    for (let ln = 1; ln <= lineCount; ln++) lines.add(ln);
-    recordFileEntry(relPath, {
-      lines,
-      ranges: [{ start: 1, end: lineCount }],
-    });
-  }
-
-  return untracked.length > 0;
 }
 
-export function collectChangedTestableFiles(rootDir, options = {}) {
+function listDiffNameOnly(rootDir, args) {
+  return execFileSync(
+    "git",
+    ["diff", "--no-renames", "--name-only", "-z", ...args],
+    {
+      cwd: rootDir,
+      encoding: "utf8",
+    },
+  )
+    .split("\0")
+    .filter(Boolean);
+}
+
+function resolveDiffPlan(rootDir, options = {}) {
   const rawExplicitBase =
     options.baseRef !== undefined
       ? options.baseRef
       : process.env.TUKE_DIFF_BASE;
   const explicitBase =
     typeof rawExplicitBase === "string" ? rawExplicitBase.trim() : "";
+
+  if (explicitBase) {
+    const mergeBase = gitRefExists(rootDir, "HEAD")
+      ? gitMergeBase(rootDir, "HEAD", explicitBase)
+      : null;
+    const resolvedBase = mergeBase ?? explicitBase;
+    return { mode: "base", resolvedBase };
+  }
+
+  const defaultRef = gitRefExists(rootDir, "origin/main")
+    ? "origin/main"
+    : gitRefExists(rootDir, "main")
+      ? "main"
+      : null;
+  const headSha = gitRevParse(rootDir, "HEAD");
+  const mergeBase =
+    defaultRef && headSha ? gitMergeBase(rootDir, "HEAD", defaultRef) : null;
+
+  if (mergeBase && headSha && mergeBase !== headSha) {
+    return { mode: "base", resolvedBase: mergeBase };
+  }
+
+  return { mode: "head", resolvedBase: headSha ? "HEAD" : null, headSha };
+}
+
+export function collectChangedPaths(rootDir, options = {}) {
+  const plan = resolveDiffPlan(rootDir, options);
+  const paths = new Set();
+
+  if (plan.mode === "base") {
+    for (const rel of listDiffNameOnly(rootDir, [plan.resolvedBase])) {
+      paths.add(rel);
+    }
+    for (const rel of listUntrackedPaths(rootDir)) {
+      paths.add(rel);
+    }
+    return { paths, resolvedBase: plan.resolvedBase };
+  }
+
+  let hasWorkingTreeChanges = false;
+  if (plan.headSha) {
+    const headChanged = listDiffNameOnly(rootDir, ["HEAD"]);
+    if (headChanged.length > 0) hasWorkingTreeChanges = true;
+    for (const rel of headChanged) paths.add(rel);
+  }
+  const untracked = listUntrackedPaths(rootDir);
+  if (untracked.length > 0) hasWorkingTreeChanges = true;
+  for (const rel of untracked) paths.add(rel);
+
+  if (!hasWorkingTreeChanges && gitRefExists(rootDir, "HEAD~1")) {
+    for (const rel of listDiffNameOnly(rootDir, ["HEAD~1", "HEAD"])) {
+      paths.add(rel);
+    }
+    return { paths, resolvedBase: "HEAD~1..HEAD" };
+  }
+
+  return { paths, resolvedBase: plan.resolvedBase };
+}
+
+export function collectChangedTestableFiles(rootDir, options = {}) {
+  const plan = resolveDiffPlan(rootDir, options);
   const changed = new Map();
-  let resolvedBase = null;
+  let resolvedBase = plan.resolvedBase;
 
   const recordFileEntry = (relPath, entry) => {
     if (!isEligibleTestableSource(relPath)) return;
@@ -212,55 +270,51 @@ export function collectChangedTestableFiles(rootDir, options = {}) {
     existing.ranges = mergeLineRanges([...existing.ranges, ...entry.ranges]);
   };
 
-  if (explicitBase) {
-    const mergeBase = gitRefExists(rootDir, "HEAD")
-      ? gitMergeBase(rootDir, "HEAD", explicitBase)
-      : null;
-    resolvedBase = mergeBase ?? explicitBase;
-    diffWorkingTreeAgainst(rootDir, resolvedBase, recordFileEntry);
-    addUntrackedFiles(rootDir, recordFileEntry);
-  } else {
-    const defaultRef = gitRefExists(rootDir, "origin/main")
-      ? "origin/main"
-      : gitRefExists(rootDir, "main")
-        ? "main"
-        : null;
-    const headSha = gitRevParse(rootDir, "HEAD");
-    const mergeBase =
-      defaultRef && headSha ? gitMergeBase(rootDir, "HEAD", defaultRef) : null;
+  const addUntrackedTestableFiles = () => {
+    const untracked = listUntrackedPaths(rootDir);
+    for (const relPath of untracked) {
+      if (!isEligibleTestableSource(relPath)) continue;
+      const abs = resolve(rootDir, relPath);
+      if (!existsSync(abs)) continue;
+      const lineCount = readFileSync(abs, "utf8").split(/\r?\n/u).length;
+      if (lineCount <= 0) continue;
+      const lines = new Set();
+      for (let ln = 1; ln <= lineCount; ln++) lines.add(ln);
+      recordFileEntry(relPath, {
+        lines,
+        ranges: [{ start: 1, end: lineCount }],
+      });
+    }
+    return untracked.length > 0;
+  };
 
-    if (mergeBase && headSha && mergeBase !== headSha) {
-      resolvedBase = mergeBase;
-      diffWorkingTreeAgainst(rootDir, mergeBase, recordFileEntry);
-      addUntrackedFiles(rootDir, recordFileEntry);
-    } else {
-      let hasWorkingTreeChanges = false;
-      if (headSha) {
-        resolvedBase = "HEAD";
-        if (diffWorkingTreeAgainst(rootDir, "HEAD", recordFileEntry)) {
-          hasWorkingTreeChanges = true;
-        }
-      }
-      if (addUntrackedFiles(rootDir, recordFileEntry)) {
+  if (plan.mode === "base") {
+    diffWorkingTreeAgainst(rootDir, plan.resolvedBase, recordFileEntry);
+    addUntrackedTestableFiles();
+  } else {
+    let hasWorkingTreeChanges = false;
+    if (plan.headSha) {
+      if (diffWorkingTreeAgainst(rootDir, "HEAD", recordFileEntry)) {
         hasWorkingTreeChanges = true;
       }
+    }
+    if (addUntrackedTestableFiles()) {
+      hasWorkingTreeChanges = true;
+    }
 
-      if (
-        !hasWorkingTreeChanges &&
-        changed.size === 0 &&
-        gitRefExists(rootDir, "HEAD~1")
-      ) {
-        resolvedBase = "HEAD~1..HEAD";
-        const commitDiff = execFileSync(
-          "git",
-          ["diff", "--unified=0", "--no-color", "HEAD~1", "HEAD"],
-          { cwd: rootDir, encoding: "utf8" },
-        );
-        for (const [relPath, entry] of parseUnifiedDiffChangedLines(
-          commitDiff,
-        )) {
-          recordFileEntry(relPath, entry);
-        }
+    if (
+      !hasWorkingTreeChanges &&
+      changed.size === 0 &&
+      gitRefExists(rootDir, "HEAD~1")
+    ) {
+      resolvedBase = "HEAD~1..HEAD";
+      const commitDiff = execFileSync(
+        "git",
+        ["diff", "--unified=0", "--no-color", "HEAD~1", "HEAD"],
+        { cwd: rootDir, encoding: "utf8" },
+      );
+      for (const [relPath, entry] of parseUnifiedDiffChangedLines(commitDiff)) {
+        recordFileEntry(relPath, entry);
       }
     }
   }

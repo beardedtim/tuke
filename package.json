@@ -15,6 +15,8 @@
     "check:types": "pnpm --recursive --parallel check:types",
     "check:unused": "knip",
     "check:dupes": "jscpd",
+    "check:workflows": "node scripts/check-workflows.mjs --lint-only --force",
+    "ci:local": "node scripts/check-workflows.mjs --act-only --force",
     "check:coverage": "node scripts/check-diff-coverage.mjs",
     "check:mutations": "node scripts/check-diff-mutations.mjs",
     "verify:receipt:check": "node scripts/verify-receipt.mjs check",
