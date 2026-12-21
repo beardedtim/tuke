@@ -1,0 +1,492 @@
+{
+  "eras": [
+    {
+      "key": "to-300",
+      "label": "Origins to Constantine (to c. 300)",
+      "start": null,
+      "end": 300
+    },
+    {
+      "key": "300-600",
+      "label": "Constantine to c. 600",
+      "start": 300,
+      "end": 600
+    },
+    {
+      "key": "600-1100",
+      "label": "Early medieval (c. 600-1100)",
+      "start": 600,
+      "end": 1100
+    },
+    {
+      "key": "1100-1500",
+      "label": "Later medieval (c. 1100-1500)",
+      "start": 1100,
+      "end": 1500
+    },
+    {
+      "key": "1500-1660",
+      "label": "Reform and expansion (1500-1660)",
+      "start": 1500,
+      "end": 1660
+    },
+    {
+      "key": "1660-1815",
+      "label": "Enlightenment, reawakening and revolution (1660-1815)",
+      "start": 1660,
+      "end": 1815
+    },
+    {
+      "key": "1815-1914",
+      "label": "World Christianities (c. 1815-1914)",
+      "start": 1815,
+      "end": 1914
+    },
+    {
+      "key": "1914-2000",
+      "label": "World Christianities (c. 1914-2000)",
+      "start": 1914,
+      "end": 2000
+    },
+    {
+      "key": "since-2000",
+      "label": "Since 2000",
+      "start": 2000,
+      "end": null
+    }
+  ],
+  "traditions": {
+    "early-church": "Early church",
+    "catholic": "Catholic",
+    "orthodox": "Eastern Orthodox",
+    "oriental-orthodox": "Oriental Orthodox",
+    "church-of-the-east": "Church of the East",
+    "protestant": "Protestant",
+    "other-christian": "Other Christian",
+    "jewish": "Jewish"
+  },
+  "families": {
+    "early-church": {
+      "greek": "Greek",
+      "latin": "Latin",
+      "syriac": "Syriac"
+    },
+    "protestant": {
+      "anglican": "Anglican",
+      "lutheran": "Lutheran",
+      "reformed": "Reformed",
+      "congregational": "Congregational",
+      "baptist": "Baptist",
+      "methodist": "Methodist",
+      "anabaptist": "Anabaptist",
+      "quaker": "Quaker",
+      "brethren": "Brethren",
+      "adventist": "Adventist",
+      "remonstrant": "Remonstrant"
+    },
+    "other-christian": {
+      "tolstoyan": "Tolstoyan"
+    }
+  },
+  "traditionKeys": [
+    "early-church",
+    "catholic",
+    "orthodox",
+    "oriental-orthodox",
+    "church-of-the-east",
+    "protestant",
+    "other-christian",
+    "jewish",
+    "greek",
+    "latin",
+    "syriac",
+    "anglican",
+    "lutheran",
+    "reformed",
+    "congregational",
+    "baptist",
+    "methodist",
+    "anabaptist",
+    "quaker",
+    "brethren",
+    "adventist",
+    "remonstrant",
+    "tolstoyan"
+  ],
+  "wikidataReligions": {
+    "Q6423963": ["protestant", "anglican"],
+    "Q82708": ["protestant", "anglican"],
+    "Q682443": ["protestant", "anglican"],
+    "Q9592": ["catholic", null],
+    "Q1841": ["catholic", null],
+    "Q1287": ["catholic", null],
+    "Q23540": ["protestant", null],
+    "Q346575": ["protestant", null],
+    "Q1144064": ["protestant", null],
+    "Q178169": ["protestant", "reformed"],
+    "Q101849": ["protestant", "reformed"],
+    "Q20011081": ["protestant", "reformed"],
+    "Q137073": ["protestant", "reformed"],
+    "Q3046878": ["protestant", "reformed"],
+    "Q922480": ["protestant", "reformed"],
+    "Q204009": ["protestant", "reformed"],
+    "Q1062789": ["protestant", "congregational"],
+    "Q18245005": ["protestant", "congregational"],
+    "Q1188651": ["protestant", "congregational"],
+    "Q75809": ["protestant", "lutheran"],
+    "Q93191": ["protestant", "baptist"],
+    "Q2122370": ["protestant", "baptist"],
+    "Q33203": ["protestant", "methodist"],
+    "Q5024548": ["protestant", "methodist"],
+    "Q1189165": ["protestant", "methodist"],
+    "Q170208": ["protestant", "quaker"],
+    "Q685812": ["protestant", "brethren"],
+    "Q165580": ["protestant", "anabaptist"],
+    "Q110223": ["protestant", "anabaptist"],
+    "Q104319": ["protestant", "adventist"],
+    "Q284561": ["protestant", "remonstrant"],
+    "Q3333484": ["orthodox", null],
+    "Q35032": ["orthodox", null],
+    "Q60995": ["orthodox", null],
+    "Q80292": ["early-church", "syriac"],
+    "Q9268": ["jewish", null],
+    "Q1366914": ["jewish", null],
+    "Q657907": ["other-christian", "tolstoyan"]
+  },
+  "ignoredWikidataReligions": {
+    "Q5043": "Christianity",
+    "Q2965829": "Nicene Christianity",
+    "Q194253": "Evangelicalism",
+    "Q13446873": "Arminianism",
+    "Q19001724": "universalism",
+    "Q262109": "Jewish Christian",
+    "Q138681": "Montanism",
+    "Q131165": "Manichaeism"
+  },
+  "sefariaCollections": [
+    {
+      "prefix": ["Mishnah"],
+      "key": "mishnah",
+      "name": "Mishnah",
+      "era": "to-300",
+      "year": 200
+    },
+    {
+      "prefix": ["Tosefta"],
+      "key": "tosefta",
+      "name": "Tosefta",
+      "era": "to-300",
+      "year": 250
+    },
+    {
+      "prefix": ["Talmud", "Bavli"],
+      "key": "bavli",
+      "name": "Babylonian Talmud",
+      "era": "300-600",
+      "year": 500
+    },
+    {
+      "prefix": ["Talmud", "Yerushalmi"],
+      "key": "yerushalmi",
+      "name": "Jerusalem Talmud",
+      "era": "300-600",
+      "year": 400
+    },
+    {
+      "prefix": ["Midrash", "Halakhah"],
+      "key": "midrash-halakhah",
+      "name": "Halakhic Midrash",
+      "era": "to-300",
+      "year": 250
+    },
+    {
+      "prefix": ["Midrash", "Aggadah"],
+      "key": "midrash-aggadah",
+      "name": "Aggadic Midrash",
+      "era": null,
+      "year": null
+    },
+    {
+      "prefix": ["Tanakh", "Targum"],
+      "key": "targum",
+      "name": "Targum",
+      "era": null,
+      "year": null
+    },
+    {
+      "prefix": ["Second Temple"],
+      "key": "second-temple",
+      "name": "Second Temple literature",
+      "era": "to-300",
+      "year": 0
+    }
+  ],
+  "filterValues": {
+    "eras": [
+      {
+        "key": "to-300",
+        "name": "Origins to Constantine (to c. 300)"
+      },
+      {
+        "key": "300-600",
+        "name": "Constantine to c. 600"
+      },
+      {
+        "key": "600-1100",
+        "name": "Early medieval (c. 600-1100)"
+      },
+      {
+        "key": "1100-1500",
+        "name": "Later medieval (c. 1100-1500)"
+      },
+      {
+        "key": "1500-1660",
+        "name": "Reform and expansion (1500-1660)"
+      },
+      {
+        "key": "1660-1815",
+        "name": "Enlightenment, reawakening and revolution (1660-1815)"
+      },
+      {
+        "key": "1815-1914",
+        "name": "World Christianities (c. 1815-1914)"
+      },
+      {
+        "key": "1914-2000",
+        "name": "World Christianities (c. 1914-2000)"
+      },
+      {
+        "key": "since-2000",
+        "name": "Since 2000"
+      }
+    ],
+    "traditions": [
+      {
+        "key": "early-church",
+        "name": "Early church"
+      },
+      {
+        "key": "greek",
+        "name": "Greek",
+        "parent": "early-church"
+      },
+      {
+        "key": "latin",
+        "name": "Latin",
+        "parent": "early-church"
+      },
+      {
+        "key": "syriac",
+        "name": "Syriac",
+        "parent": "early-church"
+      },
+      {
+        "key": "catholic",
+        "name": "Catholic"
+      },
+      {
+        "key": "orthodox",
+        "name": "Eastern Orthodox"
+      },
+      {
+        "key": "oriental-orthodox",
+        "name": "Oriental Orthodox"
+      },
+      {
+        "key": "church-of-the-east",
+        "name": "Church of the East"
+      },
+      {
+        "key": "protestant",
+        "name": "Protestant"
+      },
+      {
+        "key": "anglican",
+        "name": "Anglican",
+        "parent": "protestant"
+      },
+      {
+        "key": "lutheran",
+        "name": "Lutheran",
+        "parent": "protestant"
+      },
+      {
+        "key": "reformed",
+        "name": "Reformed",
+        "parent": "protestant"
+      },
+      {
+        "key": "congregational",
+        "name": "Congregational",
+        "parent": "protestant"
+      },
+      {
+        "key": "baptist",
+        "name": "Baptist",
+        "parent": "protestant"
+      },
+      {
+        "key": "methodist",
+        "name": "Methodist",
+        "parent": "protestant"
+      },
+      {
+        "key": "anabaptist",
+        "name": "Anabaptist",
+        "parent": "protestant"
+      },
+      {
+        "key": "quaker",
+        "name": "Quaker",
+        "parent": "protestant"
+      },
+      {
+        "key": "brethren",
+        "name": "Brethren",
+        "parent": "protestant"
+      },
+      {
+        "key": "adventist",
+        "name": "Adventist",
+        "parent": "protestant"
+      },
+      {
+        "key": "remonstrant",
+        "name": "Remonstrant",
+        "parent": "protestant"
+      },
+      {
+        "key": "other-christian",
+        "name": "Other Christian"
+      },
+      {
+        "key": "tolstoyan",
+        "name": "Tolstoyan",
+        "parent": "other-christian"
+      },
+      {
+        "key": "jewish",
+        "name": "Jewish"
+      }
+    ],
+    "collections": [
+      {
+        "key": "mishnah",
+        "name": "Mishnah"
+      },
+      {
+        "key": "tosefta",
+        "name": "Tosefta"
+      },
+      {
+        "key": "bavli",
+        "name": "Babylonian Talmud"
+      },
+      {
+        "key": "yerushalmi",
+        "name": "Jerusalem Talmud"
+      },
+      {
+        "key": "midrash-halakhah",
+        "name": "Halakhic Midrash"
+      },
+      {
+        "key": "midrash-aggadah",
+        "name": "Aggadic Midrash"
+      },
+      {
+        "key": "targum",
+        "name": "Targum"
+      },
+      {
+        "key": "second-temple",
+        "name": "Second Temple literature"
+      }
+    ],
+    "none": []
+  },
+  "sourceSpecs": [
+    {
+      "key": "ccel",
+      "name": "Christian Classics Ethereal Library",
+      "description": "The Church Fathers and later Christian writers.",
+      "filters": [
+        {
+          "key": "author",
+          "name": "Author",
+          "kind": "choice",
+          "options": "per-search",
+          "description": "Books credited to one person. Editorial sections are left out.",
+          "values": "none"
+        },
+        {
+          "key": "era",
+          "name": "Era",
+          "kind": "choice",
+          "options": "fixed",
+          "description": "The era of the book's author, where known. Editorial sections are left out.",
+          "values": "eras"
+        },
+        {
+          "key": "tradition",
+          "name": "Tradition",
+          "kind": "choice",
+          "options": "fixed",
+          "description": "The church tradition of the book's author, where known. Editorial sections are left out.",
+          "values": "traditions"
+        }
+      ]
+    },
+    {
+      "key": "bible",
+      "name": "Bible translations",
+      "description": "CEB, NET, NIV and NRSVUE, one passage per verse.",
+      "filters": [
+        {
+          "key": "translation",
+          "name": "Translation",
+          "kind": "choice",
+          "options": "per-search",
+          "values": "none"
+        }
+      ]
+    },
+    {
+      "key": "sefaria",
+      "name": "Sefaria",
+      "description": "The Talmuds, Mishnah, Tosefta, Midrash, Targums and Second Temple works.",
+      "filters": [
+        {
+          "key": "collection",
+          "name": "Collection",
+          "kind": "choice",
+          "options": "fixed",
+          "values": "collections"
+        },
+        {
+          "key": "era",
+          "name": "Era",
+          "kind": "choice",
+          "options": "fixed",
+          "description": "The era of the work, where its dating is settled.",
+          "values": "eras"
+        }
+      ]
+    },
+    {
+      "key": "pseudepigrapha",
+      "name": "Old Testament Pseudepigrapha",
+      "description": "Jewish and early Christian works outside the Bible, such as 1 Enoch and 2 Baruch.",
+      "filters": [
+        {
+          "key": "era",
+          "name": "Era",
+          "kind": "choice",
+          "options": "fixed",
+          "description": "The era of the work, where its dating is settled.",
+          "values": "eras"
+        }
+      ]
+    }
+  ]
+}

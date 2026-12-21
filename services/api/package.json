@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env.dev --watch src/main.ts",
     "start": "node src/main.ts",
+    "corpus": "node --env-file-if-exists=.env.dev bin/corpus.ts",
     "check:types": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage.enabled=true --coverage.provider=v8 --coverage.reporter=json",
@@ -17,6 +18,8 @@
     "@effect/sql-pg": "catalog:",
     "@tuke/api-contract": "workspace:*",
     "effect": "catalog:",
+    "htmlparser2": "catalog:",
+    "smol-toml": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {

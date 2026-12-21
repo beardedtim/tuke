@@ -13,6 +13,7 @@
       "!**/reports",
       "!**/playwright-report",
       "!**/test-results",
+      "!**/data",
       "!pnpm-lock.yaml"
     ]
   },

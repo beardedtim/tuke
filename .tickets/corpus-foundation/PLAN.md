@@ -1,5 +1,7 @@
 # Epic 1: Corpus Foundation — Gitignored `/data/` Exclusions, Readers, ParadeDB Schema & Direct Ingestion
 
+> **Status: Completed.** All tickets (01–03) are implemented and verified on `feat/corpus-foundation`.
+
 - **Recommended Branch:** `feat/corpus-foundation`
 - **Depends on:** None
 - **Unlocks:** [`../together-twin-embeddings/PLAN.md`](../together-twin-embeddings/PLAN.md) and [`../corpus-api-and-assistant/PLAN.md`](../corpus-api-and-assistant/PLAN.md)

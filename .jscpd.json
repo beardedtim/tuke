@@ -10,6 +10,7 @@
     "**/reports/**",
     "**/playwright-report/**",
     "**/test-results/**",
+    "data/**",
     ".docs/**",
     ".tickets/**",
     "**/package.json",

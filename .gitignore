@@ -38,3 +38,6 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# Local theological corpus & catalogue (never committed)
+/data/
