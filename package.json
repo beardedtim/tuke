@@ -22,6 +22,7 @@
     "check:mutations": "node scripts/check-diff-mutations.mjs",
     "verify:receipt:check": "node scripts/verify-receipt.mjs check",
     "verify:attest": "node scripts/verify-receipt.mjs attest",
+    "proof:render": "node scripts/proof-render.mjs",
     "proof:serve": "node scripts/serve-proof.mjs",
     "test": "pnpm --recursive --workspace-concurrency=1 test",
     "test:e2e": "pnpm --filter @tuke/app-web test:e2e",

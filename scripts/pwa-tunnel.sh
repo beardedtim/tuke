@@ -3,8 +3,10 @@ set -euo pipefail
 
 PREVIEW_PORT="${PREVIEW_PORT:-4173}"
 API_PORT="${API_PORT:-3001}"
+TWIN_PORT="${TWIN_PORT:-3002}"
 TUNNEL_LOG="$(mktemp -t tuke-cloudflared-XXXXXX.log)"
 
+TWIN_PID=""
 API_PID=""
 WEB_PID=""
 TUNNEL_PID=""
@@ -12,7 +14,7 @@ TUNNEL_PID=""
 cleanup() {
   echo ""
   echo "Shutting down..."
-  for pid in "$WEB_PID" "$API_PID" "$TUNNEL_PID"; do
+  for pid in "$WEB_PID" "$API_PID" "$TWIN_PID" "$TUNNEL_PID"; do
     if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
       kill "$pid" 2>/dev/null || true
     fi
@@ -61,15 +63,27 @@ VITE_API_URL="$TUNNEL_URL" \
 VITE_FARO_URL="${TUNNEL_URL}/faro/collect" \
   pnpm build
 
-echo "==> Starting API on port ${API_PORT}..."
-PORT="$API_PORT" \
-DATABASE_URL="postgres://tuke:tuke@localhost:5432/tuke" \
-REDIS_URL="redis://localhost:6379" \
+echo "==> Starting Together digital twin on port ${TWIN_PORT}..."
+PORT="$TWIN_PORT" \
+AIMOCK_BASE_URL="http://localhost:4010" \
 OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318" \
 OTEL_TRACES_EXPORTER="otlp" \
 OTEL_METRICS_EXPORTER="otlp" \
 OTEL_LOGS_EXPORTER="otlp" \
-  pnpm --filter @tuke/service-api start &
+  pnpm --filter @tuke/service-together-twin start &
+TWIN_PID=$!
+
+echo "==> Starting API on port ${API_PORT} (loads services/api/.env.dev; defaults to Together.ai)..."
+PORT="$API_PORT" \
+DATABASE_URL="postgres://tuke:tuke@localhost:5432/tuke" \
+REDIS_URL="redis://localhost:6379" \
+DEFAULT_ASSISTANT_PROVIDER="together" \
+TOGETHER_TWIN_URL="http://localhost:${TWIN_PORT}/v1" \
+OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318" \
+OTEL_TRACES_EXPORTER="otlp" \
+OTEL_METRICS_EXPORTER="otlp" \
+OTEL_LOGS_EXPORTER="otlp" \
+  pnpm --filter @tuke/service-api exec node --env-file-if-exists=.env.dev src/main.ts &
 API_PID=$!
 
 echo "==> Starting Vite preview server on port ${PREVIEW_PORT}..."

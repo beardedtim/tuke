@@ -2,10 +2,36 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { assertContainedPath, getVerificationRootDir } from "./proof-paths.mjs";
+import { renderProofBundle } from "./proof-render.mjs";
+
+export function refreshProofHtmlIfNeeded(htmlPath, rootDir = process.cwd()) {
+  const bundleDir = dirname(htmlPath);
+  const factsPath = join(bundleDir, "facts.json");
+  if (!existsSync(factsPath)) {
+    return false;
+  }
+
+  const htmlMtime = existsSync(htmlPath) ? statSync(htmlPath).mtimeMs : 0;
+  const inputs = [
+    factsPath,
+    join(bundleDir, "walkthrough.json"),
+    join(bundleDir, "attestation.json"),
+    resolve(rootDir, ".cache/verify-receipt.json"),
+  ];
+  const needsRender =
+    htmlMtime === 0 ||
+    inputs.some((p) => existsSync(p) && statSync(p).mtimeMs > htmlMtime);
+
+  if (needsRender) {
+    renderProofBundle(rootDir, bundleDir);
+    return true;
+  }
+  return false;
+}
 
 export function resolveProofHtmlPath(
   rootDir = process.cwd(),
@@ -14,13 +40,18 @@ export function resolveProofHtmlPath(
   const verificationRoot = getVerificationRootDir(rootDir);
 
   if (target && target !== "latest") {
-    const candidate = resolve(verificationRoot, target, "index.html");
+    const bundleDir = resolve(verificationRoot, target);
+    const candidate = resolve(bundleDir, "index.html");
     assertContainedPath(verificationRoot, candidate, "dashboardPath");
+    if (!existsSync(candidate) && existsSync(join(bundleDir, "facts.json"))) {
+      renderProofBundle(rootDir, bundleDir);
+    }
     if (!existsSync(candidate)) {
       throw new Error(
         `Verification dashboard not found for "${target}": ${candidate}`,
       );
     }
+    refreshProofHtmlIfNeeded(candidate, rootDir);
     return candidate;
   }
 
@@ -35,7 +66,14 @@ export function resolveProofHtmlPath(
     if (rel) {
       const candidate = resolve(rootDir, rel);
       assertContainedPath(verificationRoot, candidate, "dashboardPath");
+      if (
+        !existsSync(candidate) &&
+        existsSync(join(dirname(candidate), "facts.json"))
+      ) {
+        renderProofBundle(rootDir, dirname(candidate));
+      }
       if (existsSync(candidate)) {
+        refreshProofHtmlIfNeeded(candidate, rootDir);
         return candidate;
       }
     }
@@ -48,6 +86,7 @@ export function resolveProofHtmlPath(
       .filter((filePath) => existsSync(filePath))
       .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
     if (candidates[0]) {
+      refreshProofHtmlIfNeeded(candidates[0], rootDir);
       return candidates[0];
     }
   }
@@ -72,13 +111,15 @@ export function getNetworkUrls(port, ifaces = networkInterfaces()) {
   return urls;
 }
 
-export function createProofServer(htmlPath) {
+export function createProofServer(htmlPath, options = {}) {
+  const rootDir = options.rootDir ?? process.cwd();
   return createServer((req, res) => {
     const urlPath = (req.url ?? "/").split("?")[0];
     if (
       (req.method === "GET" || req.method === "HEAD") &&
       (urlPath === "/" || urlPath === "/index.html")
     ) {
+      refreshProofHtmlIfNeeded(htmlPath, rootDir);
       const html = readFileSync(htmlPath);
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",

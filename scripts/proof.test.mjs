@@ -5,7 +5,9 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
@@ -41,10 +43,12 @@ import {
 import {
   createProofServer,
   getNetworkUrls,
+  refreshProofHtmlIfNeeded,
   resolveProofHtmlPath,
 } from "./serve-proof.mjs";
 import {
   attestVerifyReceipt,
+  checkVerifyReceipt,
   computeWorkingTreeHash,
   writeVerifyReceipt,
 } from "./verify-receipt.mjs";
@@ -58,6 +62,41 @@ function makeHash(char = "a") {
 function makeTempDir(prefix) {
   mkdirSync(TMP_BASE, { recursive: true });
   return mkdtempSync(join(TMP_BASE, prefix));
+}
+
+function initProofGitRepo(repo, appSource) {
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+  writeFileSync(join(repo, ".gitignore"), ".cache/\n.verification/\n");
+  writeFileSync(join(repo, "app.ts"), appSource);
+  execFileSync("git", ["add", "-A"], { cwd: repo });
+  execFileSync(
+    "git",
+    [
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-q",
+      "-m",
+      "init",
+    ],
+    { cwd: repo },
+  );
+}
+
+async function withProofHttpServer(htmlPath, options, fn) {
+  const server = createProofServer(htmlPath, options);
+  await new Promise((resolveListen) =>
+    server.listen(0, "127.0.0.1", resolveListen),
+  );
+  try {
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    await fn(port);
+  } finally {
+    await new Promise((resolveClose) => server.close(resolveClose));
+  }
 }
 
 function makePassingScorecard(evidenceIds = []) {
@@ -955,24 +994,7 @@ describe("structured verifier attestation", () => {
   it("validates, persists .verification/<treeHash>/attestation.json, mirrors receipt v2, and blocks forgery", () => {
     const repo = makeTempDir("tuke-structured-attest-");
     try {
-      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
-      writeFileSync(join(repo, ".gitignore"), ".cache/\n.verification/\n");
-      writeFileSync(join(repo, "app.ts"), "export const ok = true;\n");
-      execFileSync("git", ["add", "-A"], { cwd: repo });
-      execFileSync(
-        "git",
-        [
-          "-c",
-          "user.name=test",
-          "-c",
-          "user.email=test@example.com",
-          "commit",
-          "-q",
-          "-m",
-          "init",
-        ],
-        { cwd: repo },
-      );
+      initProofGitRepo(repo, "export const ok = true;\n");
 
       const snapshot = computeWorkingTreeHash(repo);
       const { facts } = collectProofFacts(repo, {
@@ -1598,13 +1620,7 @@ describe("serve-proof", () => {
       ]);
 
       // Serves HTML on / and /index.html and returns 404 elsewhere
-      const server = createProofServer(htmlPath);
-      await new Promise((resolveListen) =>
-        server.listen(0, "127.0.0.1", resolveListen),
-      );
-      try {
-        const addr = server.address();
-        const port = typeof addr === "object" && addr ? addr.port : 0;
+      await withProofHttpServer(htmlPath, undefined, async (port) => {
         const rootRes = await fetch(`http://127.0.0.1:${port}/`);
         assert.equal(rootRes.status, 200);
         assert.ok(
@@ -1622,11 +1638,171 @@ describe("serve-proof", () => {
 
         const missingRes = await fetch(`http://127.0.0.1:${port}/secret`);
         assert.equal(missingRes.status, 404);
-      } finally {
-        await new Promise((resolveClose) => server.close(resolveClose));
-      }
+      });
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces walkthrough.json in agent receipt checks and auto-rerenders index.html on verify:attest and serve-proof", async () => {
+    const repo = makeTempDir("tuke-proof-autorerender-");
+    try {
+      initProofGitRepo(repo, "export const v = 1;\n");
+
+      // Modify app.ts so facts.edits contains a real diff edit
+      writeFileSync(join(repo, "app.ts"), "export const v = 2;\n");
+      const snapshot = computeWorkingTreeHash(repo);
+      const { facts } = collectProofFacts(repo, {
+        snapshot,
+        branch: "main",
+        status: "pass",
+        runnerSessionId: "ses_build",
+        generatedAt: "2026-12-21T05:00:00.000Z",
+      });
+      assert.equal(facts.edits.length, 1);
+
+      const receipt = writeVerifyReceipt(repo, {
+        snapshot,
+        runnerSessionId: "ses_build",
+        proof: {
+          factsPath: `.verification/${snapshot.treeHash}/facts.json`,
+          dashboardPath: `.verification/${snapshot.treeHash}/index.html`,
+        },
+      });
+      const initialRender = renderProofBundle(repo, snapshot.treeHash, {
+        receipt,
+      });
+      assert.equal(initialRender.verdict, "BLOCKED");
+
+      const validAtt = {
+        schemaVersion: 1,
+        status: "PASS",
+        treeHash: snapshot.treeHash,
+        sessionId: "ses_verify",
+        attestedAt: "2026-12-21T05:05:00.000Z",
+        summary: "Verified all mechanical and runtime evidence.",
+        scorecard: makePassingScorecard([]),
+        blockingFindings: [],
+        nonBlockingNotes: [],
+      };
+
+      // Attesting before walkthrough.json exists auto-renders index.html (still BLOCKED due to missing walkthrough),
+      // and checkVerifyReceipt in agentMode rejects until walkthrough.json explains 100% of facts.edits[]
+      const preWtAttest = attestVerifyReceipt(repo, {
+        sessionId: "ses_verify",
+        attestation: validAtt,
+      });
+      assert.equal(preWtAttest.ok, true);
+      assert.equal(preWtAttest.dashboardVerdict, "BLOCKED");
+
+      const missingWtCheck = checkVerifyReceipt(repo, {
+        agentMode: true,
+        committerSessionId: "ses_build",
+      });
+      assert.equal(missingWtCheck.ok, false);
+      assert.match(missingWtCheck.reason, /Missing Change Proof walkthrough/u);
+
+      // Malformed/incomplete walkthrough.json is rejected by both attestVerifyReceipt and checkVerifyReceipt
+      const bundleDir = join(repo, ".verification", snapshot.treeHash);
+      const wtPath = join(bundleDir, "walkthrough.json");
+      writeFileSync(
+        wtPath,
+        JSON.stringify({
+          schemaVersion: 1,
+          treeHash: snapshot.treeHash,
+          generatedAt: "2026-12-21T05:06:00.000Z",
+          authorSessionId: "ses_build",
+          title: "Incomplete walkthrough",
+          lead: "Missing the required editId from facts.edits.",
+          flow: [],
+          claims: [],
+          chapters: [],
+        }),
+        "utf8",
+      );
+      assert.equal(
+        attestVerifyReceipt(repo, {
+          sessionId: "ses_verify",
+          attestation: validAtt,
+        }).ok,
+        false,
+      );
+      const invalidWtCheck = checkVerifyReceipt(repo, {
+        agentMode: true,
+        committerSessionId: "ses_build",
+      });
+      assert.equal(invalidWtCheck.ok, false);
+      assert.match(invalidWtCheck.reason, /Invalid Change Proof walkthrough/u);
+
+      // Valid walkthrough explaining 100% of facts.edits[] -> attestVerifyReceipt auto-renders PASS dashboard
+      // and checkVerifyReceipt passes in agentMode
+      const validWalkthrough = {
+        schemaVersion: 1,
+        treeHash: snapshot.treeHash,
+        generatedAt: "2026-12-21T05:07:00.000Z",
+        authorSessionId: "ses_build",
+        title: "Bump exported version value",
+        lead: "Updates the exported constant in app.ts and verifies receipt wiring.",
+        flow: [
+          {
+            title: "app.ts",
+            sub: "Constant update",
+            note: "Bumps v from 1 to 2",
+            tone: "neutral",
+          },
+        ],
+        claims: [],
+        chapters: [
+          {
+            id: "ch-bump",
+            order: 1,
+            title: "Update exported constant",
+            prose: "Updates v in app.ts so downstream callers see version 2.",
+            editIds: [facts.edits[0].id],
+          },
+        ],
+      };
+      writeFileSync(wtPath, JSON.stringify(validWalkthrough, null, 2), "utf8");
+
+      const fullAttest = attestVerifyReceipt(repo, {
+        sessionId: "ses_verify",
+        attestation: validAtt,
+      });
+      assert.equal(fullAttest.ok, true);
+      assert.equal(fullAttest.dashboardVerdict, "PASS");
+      assert.equal(
+        fullAttest.receipt.proof.walkthroughPath,
+        `.verification/${snapshot.treeHash}/walkthrough.json`,
+      );
+      assert.ok(
+        readFileSync(fullAttest.dashboardPath, "utf8").includes(
+          "Bump exported version value",
+        ),
+      );
+
+      const passingCheck = checkVerifyReceipt(repo, {
+        agentMode: true,
+        committerSessionId: "ses_build",
+      });
+      assert.equal(passingCheck.ok, true);
+
+      // serve-proof auto-refreshes stale index.html when walkthrough.json is updated on disk
+      const htmlPath = fullAttest.dashboardPath;
+      const past = new Date("2026-12-21T05:00:00.000Z");
+      const future = new Date("2026-12-21T05:10:00.000Z");
+      writeFileSync(htmlPath, "<!doctype html><p>stale</p>", "utf8");
+      utimesSync(htmlPath, past, past);
+      utimesSync(wtPath, future, future);
+
+      await withProofHttpServer(htmlPath, { rootDir: repo }, async (port) => {
+        const res = await fetch(`http://127.0.0.1:${port}/`);
+        assert.equal(res.status, 200);
+        const body = await res.text();
+        assert.ok(body.includes("Bump exported version value"));
+        assert.equal(refreshProofHtmlIfNeeded(htmlPath, repo), false);
+      });
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
     }
   });
 });

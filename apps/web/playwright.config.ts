@@ -88,6 +88,7 @@ export default defineConfig({
                 process.env.DATABASE_URL ??
                 "postgres://tuke:tuke@localhost:5432/tuke",
               REDIS_URL: process.env.REDIS_URL ?? "redis://localhost:6379",
+              ASSISTANT_PROVIDER: "twin",
               TOGETHER_BASE_URL: `http://localhost:${twinPort}/v1`,
               TOGETHER_API_KEY: "tuke-local-twin",
               TOGETHER_MODEL: "zai-org/GLM-5.3-Flash",

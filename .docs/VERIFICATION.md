@@ -17,31 +17,40 @@ Run `task verify` from the repository root (`node scripts/run-verify.mjs`, optio
 3. **`pnpm check:mutations`** — Stryker mutation testing on changed line ranges requiring **≥ 80% mutants killed**.
 4. **`task verify:e2e`** — Starts ParadeDB, Redis, Grafana Alloy, and LGTM (`compose.services.yaml`) and runs Playwright across `desktop-chromium` and `mobile-chromium` (Pixel 7) with zero-tolerance console/`pageerror`/failed-request/`5xx` checks, `@axe-core/playwright` WCAG 2.1 AA audits (light and dark themes), mobile viewport/touch ergonomics, Service Worker prompt-update/offline lifecycle checks, and Tempo + Loki telemetry assertions (`tuke-web` → `tuke-api`, zero unexpected exceptions).
 5. **Conditional workflow checks (`scripts/check-workflows.mjs`)** — When files under `.github/` change, runs pinned `rhysd/actionlint:1.7.12` (Docker, with bundled `shellcheck`) and, outside `CI=true`, a local `nektos/act` (`v0.2.99`) Docker smoke run of `.github/workflows/verify.yml` against a synthetic docs-only `push` event (both are skipped whenever `.github/` is untouched). On-demand commands: `task check:workflows` and `task ci:local`.
-6. **Receipt & proof outputs** — Writes `.cache/verify-receipt.json` (`schemaVersion: 2`: `head`, `treeHash`, `baseRef`, `runnerSessionId`, per-step metrics/durations, `proof` paths, and clears any stale `verifier` attestation), `.verification/<treeHash>/facts.json`, and `.verification/<treeHash>/index.html`. On failure, `facts.json` and `index.html` are still written for inspection.
+6. **Receipt & proof outputs** — Writes `.cache/verify-receipt.json` (`schemaVersion: 2`: `head`, `treeHash`, `baseRef`, `runnerSessionId`, per-step metrics/durations, `proof` paths, and clears any stale `verifier` attestation), `.verification/<treeHash>/facts.json`, and an initial Stage 1 `.verification/<treeHash>/index.html`. On failure, `facts.json` and `index.html` are still written for inspection.
 
 Fix every failure instead of adding entries to `.suppressions.txt` or bypassing hooks.
 
-### 2. Run an independent adversarial review (`verifier` subagent)
+### 2. Author the Stage 2a Change Proof walkthrough (`walkthrough.json`)
+
+After `task verify` passes and writes `.verification/<treeHash>/facts.json`, author `.verification/<treeHash>/walkthrough.json` matching `.docs/change-proof/schemas/walkthrough.schema.json` (see `.docs/change-proof/SCHEMAS.md`):
+
+- Set `treeHash` to the exact `facts.treeHash` and `authorSessionId` to your active agent session ID (`OPENCODE_SESSION_ID` or `ANTIGRAVITY_CONVERSATION_ID`).
+- **100% edit accounting:** Assign every `facts.edits[].id` (`chg_*`) to exactly one execution-ordered chapter in `chapters[].editIds` (no unexplained edits, no duplicates, no invented IDs). Use plain language (`Edit 1`, `edits` - never `hunk`/`hunks`, and avoid em dashes `—`).
+- **Verifiable acceptance claims:** Populate `claims[]` citing only real IDs from `facts.evidenceIndex` (`test:*`, `e2e:*`, `mutant:*`, `trace:*`, `loki:*`, `preview:*`, `audit:*`, `workflow:*`) and linking each claim to a valid `chapterId`.
+- Run `pnpm proof:render` (`task proof:render`) to validate `walkthrough.json` against `facts.json` and render the explained code tour into `.verification/<treeHash>/index.html` before spawning `verifier`.
+
+### 3. Run an independent adversarial review (`verifier` subagent)
 
 Spawn the read-only `verifier` subagent (`.opencode/agents/verifier.md`, or `/verify`) via the `subagent` tool:
 
 - Pass the user's **original verbatim request** and any explicit decisions made during the conversation.
-- Do **not** lead the witness with excuses or self-grading; let `verifier` inspect the diff, tests, screenshots, and telemetry with fresh context.
+- Do **not** lead the witness with excuses or self-grading; let `verifier` inspect the diff, tests, `walkthrough.json`, screenshots, and telemetry with fresh context.
 - Wait for the `<background-result kind="subagent">` verdict before committing or declaring completion.
 
-### 3. Close every blocking finding
+### 4. Close every blocking finding
 
 If `verifier` returns `VERDICT: FAIL`:
 
-- Fix every blocking finding in code or tests.
-- Re-run `task verify` so all gates pass and `.cache/verify-receipt.json` matches the new working tree.
+- Fix every blocking finding in code, tests, or `walkthrough.json`.
+- Re-run `task verify` so all gates pass and `.cache/verify-receipt.json` matches the new working tree, then update `.verification/<newTreeHash>/walkthrough.json` for the new `facts.edits[]` and run `pnpm proof:render`.
 - Resume the same `verifier` child session (`sessionID`) to confirm the fixes and re-attest `PASS`.
 
-### 4. Audit the full git diff before committing
+### 5. Audit the full git diff before committing
 
-Run `git status -s` and `git diff` (plus `git diff --staged` after staging). Confirm every hunk is intentional and no scratch files, debug logs, or leftover artifacts remain. After committing, verify `git status -s` and `git log -1 --oneline`.
+Run `pnpm verify:receipt:check`, `git status -s`, and `git diff` (plus `git diff --staged` after staging). Confirm every hunk is intentional and no scratch files, debug logs, or leftover artifacts remain. After committing, verify `git status -s` and `git log -1 --oneline`.
 
-### 5. Report evidence separately from reasoning
+### 6. Report evidence separately from reasoning
 
 Structure your completion summary with:
 
@@ -68,8 +77,8 @@ Structure your completion summary with:
    - Flag tautological or shallow assertions (`toBeDefined()`, testing mocks instead of real Effect `Layer` seams, or ignoring the error channel).
    - Ensure failure paths are tested (`Effect.flip` on typed errors, missing Context Contract provider throws, offline/`5xx` states).
 
-4. **Inspect visual & telemetry evidence when applicable.**
-   - Read `.verification/<treeHash>/facts.json` (when present) to review `layers`, `coverage`, `mutations`, `visuals`, `telemetry`, `timeline`, and `evidenceIndex`.
+4. **Inspect `walkthrough.json`, visual, & telemetry evidence.**
+   - Read `.verification/<treeHash>/facts.json` and `.verification/<treeHash>/walkthrough.json` to review `layers`, `coverage`, `mutations`, `visuals`, `telemetry`, `timeline`, `evidenceIndex`, and 100% edit coverage across `walkthrough.chapters` (record a blocking finding if `walkthrough.json` is missing, leaves any `facts.edits[]` unexplained, or makes inaccurate claims about the diff).
    - **UI changes (`packages/components`, `packages/widgets`, `packages/features`, `apps/web`):** Verify desktop and mobile light/dark behavior by inspecting screenshots under `.verification/<treeHash>/artifacts/playwright/` or `/tmp/opencode/` with `read` (or capture headless screenshots to `/tmp/opencode/verify-*.png` and read them) to check visual hierarchy, alignment, contrast, text truncation, and toast/overlay placement.
    - **API / observability changes (`services/`, `infra/`):** Confirm Playwright E2E and LGTM payloads under `.verification/<treeHash>/artifacts/telemetry/` show clean service attribution (`tuke-web`, `tuke-api`) and zero unexpected error spans or exceptions.
 
@@ -102,7 +111,7 @@ Structure your completion summary with:
    - `status: "PASS"` requires `blockingFindings: []` and zero scorecard rows marked `"FAIL"` or `"WAIT"`.
    - `sessionId` must match the active agent session ID (`OPENCODE_SESSION_ID` or `ANTIGRAVITY_CONVERSATION_ID`, available via `pnpm exec node -p "process.env.OPENCODE_SESSION_ID ?? process.env.ANTIGRAVITY_CONVERSATION_ID ?? ''"`) and differ from `runnerSessionId`.
    - Record `"FAIL"` with populated `blockingFindings` (`location`, `category`, `summary`, `requiredEvidence`) whenever any blocking issue remains.
-   - `pnpm verify:attest` writes `.verification/<treeHash>/attestation.json` and mirrors its summary into `.cache/verify-receipt.json`. (The legacy `--verdict PASS|FAIL --summary "..."` flag form is still accepted by `scripts/verify-receipt.mjs`, but `verifier` should use `--attestation`.)
+   - `pnpm verify:attest` writes `.verification/<treeHash>/attestation.json`, mirrors its summary into `.cache/verify-receipt.json`, validates `.verification/<treeHash>/walkthrough.json` when present, and automatically re-renders `.verification/<treeHash>/index.html`. (The legacy `--verdict PASS|FAIL --summary "..."` flag form is still accepted by `scripts/verify-receipt.mjs`, but `verifier` should use `--attestation`.)
 
 6. **Respond in this exact output format:**
 

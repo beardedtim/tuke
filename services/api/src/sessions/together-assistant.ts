@@ -12,16 +12,20 @@ import {
   findTargetNote,
 } from "./assistant.ts";
 
+export type TogetherReasoningEffort = "low" | "medium" | "high" | "max";
+
 export interface TogetherAssistantConfig {
   readonly baseUrl: string;
   readonly apiKey: string;
   readonly model: string;
+  readonly reasoningEffort?: TogetherReasoningEffort;
 }
 
 const SYSTEM_PROMPT =
   "You are tuke, a personal assistant helping the user grow as a disciple of Jesus. " +
   "Be clear, thoughtful, and practical. Whenever opening or updating a study note in the workspace, " +
-  "call the upsert_study_note tool with a concise title and clean HTML body.";
+  'call the upsert_study_note tool with a concise title starting with "Study Note: " and a clean HTML body ' +
+  "(including headings such as Key Observations and Practice & Prayer, lists, paragraphs, and a short prayer blockquote).";
 
 const UPSERT_STUDY_NOTE_TOOL = {
   type: "function",
@@ -41,13 +45,16 @@ const UPSERT_STUDY_NOTE_TOOL = {
 } as const;
 
 const ToolCallDeltaSchema = Schema.Struct({
-  index: Schema.optional(Schema.Int),
-  id: Schema.optional(Schema.String),
+  index: Schema.optional(Schema.NullOr(Schema.Int)),
+  id: Schema.optional(Schema.NullOr(Schema.String)),
+  type: Schema.optional(Schema.NullOr(Schema.String)),
   function: Schema.optional(
-    Schema.Struct({
-      name: Schema.optional(Schema.String),
-      arguments: Schema.optional(Schema.String),
-    }),
+    Schema.NullOr(
+      Schema.Struct({
+        name: Schema.optional(Schema.NullOr(Schema.String)),
+        arguments: Schema.optional(Schema.NullOr(Schema.String)),
+      }),
+    ),
   ),
 });
 
@@ -57,7 +64,11 @@ const ChatCompletionChunkSchema = Schema.fromJsonString(
       Schema.Struct({
         delta: Schema.Struct({
           content: Schema.optional(Schema.NullOr(Schema.String)),
-          tool_calls: Schema.optional(Schema.Array(ToolCallDeltaSchema)),
+          reasoning_content: Schema.optional(Schema.NullOr(Schema.String)),
+          reasoning: Schema.optional(Schema.NullOr(Schema.String)),
+          tool_calls: Schema.optional(
+            Schema.NullOr(Schema.Array(ToolCallDeltaSchema)),
+          ),
         }),
         finish_reason: Schema.optional(Schema.NullOr(Schema.String)),
       }),
@@ -85,6 +96,7 @@ type OpenAiChatMessage =
   | {
       readonly role: "assistant";
       readonly content: string | null;
+      readonly reasoning_content?: string;
       readonly tool_calls: ReadonlyArray<{
         readonly id: string;
         readonly type: "function";
@@ -108,6 +120,7 @@ interface AccumulatedToolCall {
 
 interface TurnAccumulator {
   text: string;
+  reasoningContent: string;
   readonly toolCalls: Map<number, AccumulatedToolCall>;
 }
 
@@ -189,6 +202,7 @@ function streamCompletionTurn(options: {
   readonly baseUrl: string;
   readonly apiKey: string;
   readonly model: string;
+  readonly reasoningEffort: TogetherReasoningEffort;
   readonly messages: ReadonlyArray<OpenAiChatMessage>;
   readonly accumulator: TurnAccumulator;
 }): Stream.Stream<AssistantTurnStep, AssistantStreamError> {
@@ -205,6 +219,7 @@ function streamCompletionTurn(options: {
           JSON.stringify({
             model: options.model,
             stream: true,
+            reasoning_effort: options.reasoningEffort,
             messages: options.messages,
             tools: [UPSERT_STUDY_NOTE_TOOL],
           }),
@@ -248,6 +263,14 @@ function streamCompletionTurn(options: {
             Effect.map((chunk) => {
               const deltas: AssistantTurnStep[] = [];
               for (const choice of chunk.choices) {
+                const reasoningDelta =
+                  choice.delta.reasoning_content ?? choice.delta.reasoning;
+                if (
+                  typeof reasoningDelta === "string" &&
+                  reasoningDelta.length > 0
+                ) {
+                  options.accumulator.reasoningContent += reasoningDelta;
+                }
                 const textDelta = choice.delta.content;
                 if (typeof textDelta === "string" && textDelta.length > 0) {
                   options.accumulator.text += textDelta;
@@ -288,6 +311,7 @@ export function layerTogether(
   config: TogetherAssistantConfig,
 ): Layer.Layer<AssistantEngine, never, HttpClient.HttpClient> {
   const normalizedBaseUrl = config.baseUrl.replace(/\/+$/u, "");
+  const reasoningEffort = config.reasoningEffort ?? "low";
 
   return Layer.effect(
     AssistantEngine,
@@ -301,6 +325,7 @@ export function layerTogether(
               const turn1Messages = buildInitialMessages(input);
               const turn1Accumulator: TurnAccumulator = {
                 text: "",
+                reasoningContent: "",
                 toolCalls: new Map(),
               };
 
@@ -309,6 +334,7 @@ export function layerTogether(
                 baseUrl: normalizedBaseUrl,
                 apiKey: config.apiKey,
                 model: config.model,
+                reasoningEffort,
                 messages: turn1Messages,
                 accumulator: turn1Accumulator,
               });
@@ -348,6 +374,12 @@ export function layerTogether(
                         turn1Accumulator.text.length > 0
                           ? turn1Accumulator.text
                           : null,
+                      ...(turn1Accumulator.reasoningContent.length > 0
+                        ? {
+                            reasoning_content:
+                              turn1Accumulator.reasoningContent,
+                          }
+                        : {}),
                       tool_calls: [
                         {
                           id: callId,
@@ -372,6 +404,7 @@ export function layerTogether(
 
                   const turn2Accumulator: TurnAccumulator = {
                     text: "",
+                    reasoningContent: "",
                     toolCalls: new Map(),
                   };
 
@@ -380,6 +413,7 @@ export function layerTogether(
                     baseUrl: normalizedBaseUrl,
                     apiKey: config.apiKey,
                     model: config.model,
+                    reasoningEffort,
                     messages: turn2Messages,
                     accumulator: turn2Accumulator,
                   });

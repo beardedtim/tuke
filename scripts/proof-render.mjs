@@ -218,7 +218,9 @@ const EXTRA_CSS = `
 `;
 
 export function extractPrototypeStyles(rootDir = process.cwd()) {
-  const templatePath = resolve(rootDir, TEMPLATE_REL_PATH);
+  const candidate = resolve(rootDir, TEMPLATE_REL_PATH);
+  const fallback = resolve(import.meta.dirname, "..", TEMPLATE_REL_PATH);
+  const templatePath = existsSync(candidate) ? candidate : fallback;
   if (!existsSync(templatePath)) {
     throw new Error(
       `Missing dashboard template at ${TEMPLATE_REL_PATH}; cannot extract base styles.`,

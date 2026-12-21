@@ -27,9 +27,16 @@ interface TogetherErrorEnvelope {
     readonly message: string;
     readonly type: string;
     readonly param: string | null;
-    readonly code: string;
+    readonly code?: string;
   };
 }
+
+const EXPECTED_MISSING_KEY_MSG =
+  "Missing API key. You need to provide your API key in an Authorization header using Bearer auth (i.e. Authorization: Bearer YOUR_KEY) You can find your API key at https://api.together.ai/settings/api-keys.";
+const EXPECTED_INVALID_KEY_MSG =
+  "Invalid API key provided. You can find your API key at https://api.together.ai/settings/api-keys.";
+const EXPECTED_EMPTY_MESSAGES_MSG =
+  "messages: Invalid 'messages': empty array. Expected an array with minimum length 1, but got an empty array instead.";
 
 function makeChatRequest(
   body: string | Record<string, unknown>,
@@ -108,67 +115,126 @@ function makeTransportError(
 
 describe("together-twin policy helpers", () => {
   it.effect(
-    "accepts trimmed Bearer tokens and rejects invalid auth headers",
+    "distinguishes missing_api_key vs invalid_api_key matching real Together 401 envelopes",
     () =>
       Effect.gen(function* () {
         const ok = yield* validateBearerAuth("  Bearer tuke-local-twin  ");
         assert.strictEqual(ok, "Bearer tuke-local-twin");
 
-        for (const bad of [
-          undefined,
-          "",
-          "   ",
+        for (const missing of [undefined, "", "   "]) {
+          const err = yield* validateBearerAuth(missing).pipe(Effect.flip);
+          assert.strictEqual(err.status, 401);
+          assert.strictEqual(err.errorType, "invalid_request_error");
+          assert.strictEqual(err.param, null);
+          assert.strictEqual(err.code, "missing_api_key");
+          assert.strictEqual(err.message, EXPECTED_MISSING_KEY_MSG);
+        }
+
+        for (const invalid of [
           "Basic dGVzdDp0ZXN0",
           "Bearer",
           "Bearer   ",
           "Bearer token extra",
         ]) {
-          const err = yield* validateBearerAuth(bad).pipe(Effect.flip);
+          const err = yield* validateBearerAuth(invalid).pipe(Effect.flip);
           assert.strictEqual(err.status, 401);
-          assert.strictEqual(err.errorType, "authentication_error");
+          assert.strictEqual(err.errorType, "invalid_request_error");
           assert.strictEqual(err.param, null);
           assert.strictEqual(err.code, "invalid_api_key");
-          assert.strictEqual(
-            err.message,
-            "Missing or invalid Authorization Bearer token.",
-          );
+          assert.strictEqual(err.message, EXPECTED_INVALID_KEY_MSG);
         }
       }),
   );
 
   it.effect(
-    "validates payload structure, model namespace, and strips store",
+    "validates JSON syntax, model, messages, reasoning_effort, and strips Together-only fields",
     () =>
       Effect.gen(function* () {
-        const valid = yield* validateChatCompletionPayload(
-          JSON.stringify({
-            model: "zai-org/GLM-5.3-Flash",
-            messages: [{ role: "user", content: "Psalm 23" }],
-            store: true,
-            stream: true,
-            temperature: 0.2,
-          }),
-        );
-        assert.strictEqual(valid.model, "zai-org/GLM-5.3-Flash");
-        const parsed = JSON.parse(valid.forwardBodyJson) as Record<
-          string,
-          unknown
-        >;
-        assert.strictEqual("store" in parsed, false);
-        assert.strictEqual(parsed.stream, true);
-        assert.strictEqual(parsed.temperature, 0.2);
+        for (const effort of ["low", "medium", "high", "max"] as const) {
+          const valid = yield* validateChatCompletionPayload(
+            JSON.stringify({
+              model: "zai-org/GLM-5.3-Flash",
+              messages: [{ role: "user", content: "Psalm 23" }],
+              store: true,
+              reasoning_effort: effort,
+              chat_template_kwargs: { clear_thinking: false },
+              stream: true,
+              temperature: 0.2,
+            }),
+          );
+          assert.strictEqual(valid.model, "zai-org/GLM-5.3-Flash");
+          const parsed = JSON.parse(valid.forwardBodyJson) as Record<
+            string,
+            unknown
+          >;
+          assert.strictEqual("store" in parsed, false);
+          assert.strictEqual("reasoning_effort" in parsed, false);
+          assert.strictEqual("chat_template_kwargs" in parsed, false);
+          assert.strictEqual(parsed.stream, true);
+          assert.strictEqual(parsed.temperature, 0.2);
+        }
 
-        const badJson = yield* validateChatCompletionPayload("{not-json").pipe(
-          Effect.flip,
-        );
-        assert.strictEqual(badJson.status, 400);
-        assert.strictEqual(badJson.code, "invalid_request");
+        for (const badJson of ["{not-json", "[]"]) {
+          const err = yield* validateChatCompletionPayload(badJson).pipe(
+            Effect.flip,
+          );
+          assert.strictEqual(err.status, 400);
+          assert.strictEqual(err.errorType, "invalid_request_error");
+          assert.strictEqual(err.param, null);
+          assert.strictEqual(err.code, "json_syntax_error");
+          assert.strictEqual(err.message, "Invalid JSON payload");
+        }
 
-        const nonObject = yield* validateChatCompletionPayload("[]").pipe(
-          Effect.flip,
+        for (const missingModel of [
+          { messages: [{ role: "user", content: "hi" }] },
+          { model: "", messages: [{ role: "user", content: "hi" }] },
+          { model: 123, messages: [{ role: "user", content: "hi" }] },
+        ]) {
+          const err = yield* validateChatCompletionPayload(
+            JSON.stringify(missingModel),
+          ).pipe(Effect.flip);
+          assert.strictEqual(err.status, 400);
+          assert.strictEqual(err.param, "model");
+          assert.strictEqual(err.code, "invalid_request");
+        }
+
+        for (const badMessages of [
+          { model: "zai-org/GLM-5.3-Flash" },
+          { model: "zai-org/GLM-5.3-Flash", messages: "hello" },
+          { model: "zai-org/GLM-5.3-Flash", messages: ["raw"] },
+        ]) {
+          const err = yield* validateChatCompletionPayload(
+            JSON.stringify(badMessages),
+          ).pipe(Effect.flip);
+          assert.strictEqual(err.status, 400);
+          assert.strictEqual(err.param, "messages");
+          assert.strictEqual(err.code, "invalid_request");
+        }
+
+        const emptyMessagesErr = yield* validateChatCompletionPayload(
+          JSON.stringify({ model: "zai-org/GLM-5.3-Flash", messages: [] }),
+        ).pipe(Effect.flip);
+        assert.strictEqual(emptyMessagesErr.status, 400);
+        assert.strictEqual(emptyMessagesErr.errorType, "invalid_request_error");
+        assert.strictEqual(emptyMessagesErr.param, "messages");
+        assert.strictEqual(emptyMessagesErr.code, "empty_array");
+        assert.strictEqual(
+          emptyMessagesErr.message,
+          EXPECTED_EMPTY_MESSAGES_MSG,
         );
-        assert.strictEqual(nonObject.status, 400);
-        assert.strictEqual(nonObject.code, "invalid_request");
+
+        for (const badEffort of ["ultra", "", 42, null]) {
+          const err = yield* validateChatCompletionPayload(
+            JSON.stringify({
+              model: "zai-org/GLM-5.3-Flash",
+              messages: [{ role: "user", content: "hi" }],
+              reasoning_effort: badEffort,
+            }),
+          ).pipe(Effect.flip);
+          assert.strictEqual(err.status, 400);
+          assert.strictEqual(err.param, "reasoning_effort");
+          assert.strictEqual(err.code, "invalid_value");
+        }
 
         for (const invalidModel of [
           "gpt-4o",
@@ -184,10 +250,10 @@ describe("together-twin policy helpers", () => {
             }),
           ).pipe(Effect.flip);
           assert.strictEqual(err.status, 404);
-          assert.strictEqual(err.errorType, "invalid_request_error");
-          assert.strictEqual(err.param, "model");
-          assert.strictEqual(err.code, "model_not_found");
-          assert.include(err.message, invalidModel);
+          assert.strictEqual(err.errorType, "not_found");
+          assert.strictEqual(err.param, null);
+          assert.strictEqual(err.code, null);
+          assert.strictEqual(err.message, "Model not found");
         }
       }),
   );
@@ -293,22 +359,46 @@ describe("TwinRoutes HTTP seam", () => {
     }
   });
 
-  it("rejects missing, empty, and non-Bearer Authorization headers with 401 Together error JSON", async () => {
+  it("returns Together-exact 401 JSON envelopes for missing vs malformed Authorization headers", async () => {
     const app = makeWebApp({
       respond: () => Effect.succeed(HttpServerResponse.empty({ status: 200 })),
     });
     try {
-      const headersList: ReadonlyArray<Record<string, string>> = [
-        {},
-        { authorization: "" },
-        { authorization: "Basic abc123" },
-        { authorization: "Bearer   " },
+      const cases: ReadonlyArray<{
+        readonly headers: Record<string, string>;
+        readonly code: string;
+        readonly message: string;
+      }> = [
+        {
+          headers: {},
+          code: "missing_api_key",
+          message: EXPECTED_MISSING_KEY_MSG,
+        },
+        {
+          headers: { authorization: "" },
+          code: "missing_api_key",
+          message: EXPECTED_MISSING_KEY_MSG,
+        },
+        {
+          headers: { authorization: "Basic abc123" },
+          code: "invalid_api_key",
+          message: EXPECTED_INVALID_KEY_MSG,
+        },
+        {
+          headers: { authorization: "Bearer   " },
+          code: "invalid_api_key",
+          message: EXPECTED_INVALID_KEY_MSG,
+        },
       ];
-      for (const headers of headersList) {
+
+      for (const testCase of cases) {
         const res = await app.handler(
           new Request("http://twin.local/v1/chat/completions", {
             method: "POST",
-            headers: { "content-type": "application/json", ...headers },
+            headers: {
+              "content-type": "application/json",
+              ...testCase.headers,
+            },
             body: JSON.stringify({
               model: "zai-org/GLM-5.3-Flash",
               messages: [{ role: "user", content: "Hello" }],
@@ -318,10 +408,10 @@ describe("TwinRoutes HTTP seam", () => {
         assert.strictEqual(res.status, 401);
         assert.deepStrictEqual(await res.json(), {
           error: {
-            message: "Missing or invalid Authorization Bearer token.",
-            type: "authentication_error",
+            message: testCase.message,
+            type: "invalid_request_error",
             param: null,
-            code: "invalid_api_key",
+            code: testCase.code,
           },
         });
       }
@@ -331,75 +421,72 @@ describe("TwinRoutes HTTP seam", () => {
     }
   });
 
-  it("rejects malformed JSON, missing model, or empty messages with 400 Together error JSON", async () => {
+  it("returns Together-exact 400 JSON envelopes for malformed JSON, empty messages, and invalid fields", async () => {
     const app = makeWebApp({
       respond: () => Effect.succeed(HttpServerResponse.empty({ status: 200 })),
     });
     try {
-      const invalidBodies = [
-        "{bad json",
-        JSON.stringify({ messages: [{ role: "user", content: "hi" }] }),
-        JSON.stringify({ model: "zai-org/GLM-5.3-Flash", messages: [] }),
-        JSON.stringify({ model: "zai-org/GLM-5.3-Flash", messages: ["raw"] }),
-      ];
+      const badJsonRes = await app.handler(makeChatRequest("{bad json"));
+      assert.strictEqual(badJsonRes.status, 400);
+      assert.deepStrictEqual(await badJsonRes.json(), {
+        error: {
+          message: "Invalid JSON payload",
+          type: "invalid_request_error",
+          param: null,
+          code: "json_syntax_error",
+        },
+      });
 
-      for (const body of invalidBodies) {
-        const res = await app.handler(
-          new Request("http://twin.local/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              authorization: "Bearer tuke-local-twin",
-            },
-            body,
-          }),
-        );
-        assert.strictEqual(res.status, 400);
-        const json = (await res.json()) as {
-          error: {
-            message: string;
-            type: string;
-            param: string | null;
-            code: string;
-          };
-        };
-        assert.strictEqual(json.error.type, "invalid_request_error");
-        assert.strictEqual(json.error.param, null);
-        assert.strictEqual(json.error.code, "invalid_request");
-        assert.isAbove(json.error.message.length, 0);
-      }
+      const emptyMsgsRes = await app.handler(
+        makeChatRequest({ model: "zai-org/GLM-5.3-Flash", messages: [] }),
+      );
+      assert.strictEqual(emptyMsgsRes.status, 400);
+      assert.deepStrictEqual(await emptyMsgsRes.json(), {
+        error: {
+          message: EXPECTED_EMPTY_MESSAGES_MSG,
+          type: "invalid_request_error",
+          param: "messages",
+          code: "empty_array",
+        },
+      });
+
+      const badEffortRes = await app.handler(
+        makeChatRequest({
+          model: "zai-org/GLM-5.3-Flash",
+          messages: [{ role: "user", content: "hi" }],
+          reasoning_effort: "extreme",
+        }),
+      );
+      assert.strictEqual(badEffortRes.status, 400);
+      const effortBody = (await badEffortRes.json()) as TogetherErrorEnvelope;
+      assert.strictEqual(effortBody.error.param, "reasoning_effort");
+      assert.strictEqual(effortBody.error.code, "invalid_value");
+
       assert.strictEqual(app.captured.length, 0);
     } finally {
       await app.dispose();
     }
   });
 
-  it("rejects non-namespaced OpenAI model names with 404 model_not_found", async () => {
+  it("rejects non-namespaced OpenAI model names with Together's exact 404 not_found envelope (without code key)", async () => {
     const app = makeWebApp({
       respond: () => Effect.succeed(HttpServerResponse.empty({ status: 200 })),
     });
     try {
       for (const model of ["gpt-4o", "zai-org/", "/GLM-5.3"]) {
         const res = await app.handler(
-          new Request("http://twin.local/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              authorization: "Bearer tuke-local-twin",
-            },
-            body: JSON.stringify({
-              model,
-              messages: [{ role: "user", content: "Psalm 23" }],
-            }),
+          makeChatRequest({
+            model,
+            messages: [{ role: "user", content: "Psalm 23" }],
           }),
         );
         assert.strictEqual(res.status, 404);
-        assert.deepStrictEqual(await res.json(), {
+        const body = (await res.json()) as Record<string, unknown>;
+        assert.deepStrictEqual(body, {
           error: {
-            message: `Unable to access non-namespaced model "${model}". Together AI requires "<org>/<model>" identifiers.`,
-            type: "invalid_request_error",
-            param: "model",
-            code: "model_not_found",
+            message: "Model not found",
+            type: "not_found",
+            param: null,
           },
         });
       }
@@ -409,10 +496,10 @@ describe("TwinRoutes HTTP seam", () => {
     }
   });
 
-  it("strips store, preserves tools + stream, forwards Bearer auth, and streams multi-chunk SSE bytes intact", async () => {
+  it("strips Together-only fields, preserves tools + stream, forwards Bearer auth, and streams multi-chunk SSE bytes intact", async () => {
     const sseChunks = [
-      'data: {"choices":[{"delta":{"content":"Let\'s look "}}]}\n\n',
-      'data: {"choices":[{"delta":{"content":"at Psalm 23."}}]}\n\n',
+      'data: {"choices":[{"delta":{"reasoning_content":"Thinking..."}}]}\n\n',
+      'data: {"choices":[{"delta":{"content":"Let\'s look at Psalm 23."}}]}\n\n',
       "data: [DONE]\n\n",
     ];
     const encoder = new TextEncoder();
@@ -440,6 +527,8 @@ describe("TwinRoutes HTTP seam", () => {
         model: "zai-org/GLM-5.3-Flash",
         stream: true,
         store: true,
+        reasoning_effort: "low",
+        chat_template_kwargs: { clear_thinking: false },
         tool_choice: "auto",
         tools: [
           {
@@ -453,16 +542,7 @@ describe("TwinRoutes HTTP seam", () => {
         messages: [{ role: "user", content: "Draft a study note on Psalm 23" }],
       };
 
-      const res = await app.handler(
-        new Request("http://twin.local/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: "Bearer tuke-local-twin",
-          },
-          body: JSON.stringify(requestPayload),
-        }),
-      );
+      const res = await app.handler(makeChatRequest(requestPayload));
 
       assert.strictEqual(res.status, 200);
       assert.strictEqual(res.headers.get("content-type"), "text/event-stream");
@@ -484,6 +564,8 @@ describe("TwinRoutes HTTP seam", () => {
         unknown
       >;
       assert.strictEqual("store" in forwardedBody, false);
+      assert.strictEqual("reasoning_effort" in forwardedBody, false);
+      assert.strictEqual("chat_template_kwargs" in forwardedBody, false);
       assert.strictEqual(forwardedBody.model, "zai-org/GLM-5.3-Flash");
       assert.strictEqual(forwardedBody.stream, true);
       assert.strictEqual(forwardedBody.tool_choice, "auto");

@@ -12,7 +12,8 @@ import { dirname, resolve } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { getProofDir } from "./proof-paths.mjs";
-import { validateAttestation } from "./proof-validate.mjs";
+import { renderProofBundle } from "./proof-render.mjs";
+import { validateAttestation, validateWalkthrough } from "./proof-validate.mjs";
 
 const RECEIPT_REL_PATH = ".cache/verify-receipt.json";
 const RECEIPT_SCHEMA_VERSION = 2;
@@ -231,10 +232,16 @@ export function writeVerifyReceipt(rootDir = process.cwd(), metadata = {}) {
     e2e: { ok: true, durationMs: 0 },
   };
 
+  const walkthroughRelPath = `.verification/${snapshot.treeHash}/walkthrough.json`;
+  const hasWalkthroughOnDisk = existsSync(resolve(rootDir, walkthroughRelPath));
+
   const proof =
-    metadata.proof || existingVerifier?.attestationPath
+    metadata.proof || existingVerifier?.attestationPath || hasWalkthroughOnDisk
       ? {
           ...(metadata.proof ?? {}),
+          ...(hasWalkthroughOnDisk
+            ? { walkthroughPath: walkthroughRelPath }
+            : {}),
           ...(existingVerifier?.attestationPath
             ? { attestationPath: existingVerifier.attestationPath }
             : {}),
@@ -414,6 +421,31 @@ export function attestVerifyReceipt(rootDir = process.cwd(), options = {}) {
         };
       }
 
+      const walkthroughAbsPath = resolve(proofDir, "walkthrough.json");
+      const walkthroughRelPath = `.verification/${current.treeHash}/walkthrough.json`;
+      let hasWalkthrough = false;
+      if (existsSync(walkthroughAbsPath)) {
+        let parsedWalkthrough;
+        try {
+          parsedWalkthrough = JSON.parse(
+            readFileSync(walkthroughAbsPath, "utf8"),
+          );
+        } catch (err) {
+          return {
+            ok: false,
+            reason: `Could not parse walkthrough.json (${err.message}).`,
+          };
+        }
+        const wtValidation = validateWalkthrough(parsedWalkthrough, facts);
+        if (!wtValidation.ok) {
+          return {
+            ok: false,
+            reason: `Invalid walkthrough.json: ${wtValidation.errors.join("; ")}`,
+          };
+        }
+        hasWalkthrough = true;
+      }
+
       mkdirSync(proofDir, { recursive: true });
       const attestationAbsPath = resolve(proofDir, "attestation.json");
       const attestationRelPath = `.verification/${current.treeHash}/attestation.json`;
@@ -427,7 +459,15 @@ export function attestVerifyReceipt(rootDir = process.cwd(), options = {}) {
         ...saved,
         proof: {
           ...(saved.proof ?? {}),
+          ...(hasWalkthrough ? { walkthroughPath: walkthroughRelPath } : {}),
           attestationPath: attestationRelPath,
+          ...(facts
+            ? {
+                dashboardPath:
+                  saved.proof?.dashboardPath ??
+                  `.verification/${current.treeHash}/index.html`,
+              }
+            : {}),
         },
         verifier: {
           status: structuredAttestation.status,
@@ -443,11 +483,26 @@ export function attestVerifyReceipt(rootDir = process.cwd(), options = {}) {
         `${JSON.stringify(updated, null, 2)}\n`,
         "utf8",
       );
+
+      let renderedDashboard = null;
+      if (facts) {
+        renderedDashboard = renderProofBundle(rootDir, current.treeHash, {
+          receipt: updated,
+        });
+      }
+
       return {
         ok: true,
         receipt: updated,
         attestationPath: attestationAbsPath,
         attestationRelPath,
+        ...(renderedDashboard
+          ? {
+              dashboardPath: renderedDashboard.htmlPath,
+              dashboardRelPath: renderedDashboard.htmlRelPath,
+              dashboardVerdict: renderedDashboard.verdict,
+            }
+          : {}),
       };
     }
 
@@ -568,6 +623,37 @@ export function checkVerifyReceipt(rootDir = process.cwd(), options = {}) {
             "Self-attestation is forbidden: verifier session must differ from the committing session.",
         };
       }
+
+      if (saved.proof?.factsPath) {
+        const factsAbsPath = resolve(rootDir, saved.proof.factsPath);
+        if (!existsSync(factsAbsPath)) {
+          return {
+            ok: false,
+            reason: `Missing facts.json declared at "${saved.proof.factsPath}". Re-run \`task verify\`.`,
+          };
+        }
+        const facts = JSON.parse(readFileSync(factsAbsPath, "utf8"));
+        const walkthroughRelPath =
+          saved.proof.walkthroughPath ??
+          `.verification/${current.treeHash}/walkthrough.json`;
+        const walkthroughAbsPath = resolve(rootDir, walkthroughRelPath);
+        if (!existsSync(walkthroughAbsPath)) {
+          return {
+            ok: false,
+            reason: `Missing Change Proof walkthrough at "${walkthroughRelPath}". Author walkthrough.json covering 100% of facts.edits[] and run \`pnpm proof:render\`.`,
+          };
+        }
+        const walkthrough = JSON.parse(
+          readFileSync(walkthroughAbsPath, "utf8"),
+        );
+        const wtRes = validateWalkthrough(walkthrough, facts);
+        if (!wtRes.ok) {
+          return {
+            ok: false,
+            reason: `Invalid Change Proof walkthrough (${walkthroughRelPath}): ${wtRes.errors.join("; ")}`,
+          };
+        }
+      }
     }
 
     return {
@@ -613,9 +699,14 @@ if (isMain) {
       process.stderr.write(`✗ ${res.reason}\n`);
       process.exit(1);
     }
-    const extra = res.attestationRelPath
-      ? `, saved ${res.attestationRelPath}`
-      : "";
+    const extraParts = [];
+    if (res.attestationRelPath) {
+      extraParts.push(`saved ${res.attestationRelPath}`);
+    }
+    if (res.dashboardVerdict) {
+      extraParts.push(`dashboard: ${res.dashboardVerdict}`);
+    }
+    const extra = extraParts.length > 0 ? `, ${extraParts.join(", ")}` : "";
     process.stdout.write(
       `✓ Verifier attestation recorded (${res.receipt.verifier.status}, ${res.receipt.treeHash.slice(0, 12)}${extra}).\n`,
     );

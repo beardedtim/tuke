@@ -10,16 +10,29 @@ tasks:
       - test -f apps/web/.env || cp apps/web/.env.example apps/web/.env
 
   dev:
-    desc: Start backing services (db, cache), then run the API and web UI concurrently
+    desc: Start backing services, then run the web UI and API (defaults to live Together.ai via services/api/.env.dev)
     cmds:
       - task: services:up
       - task: dev:local
+
+  dev:mock:
+    desc: Start backing services, together-twin, API, and web UI against offline aimock fixtures (agent tight loop)
+    cmds:
+      - task: services:up
+      - task: dev:local:mock
 
   dev:local:
     internal: true
     deps:
       - dev:twin
       - dev:api
+      - dev:web
+
+  dev:local:mock:
+    internal: true
+    deps:
+      - dev:twin
+      - dev:api:mock
       - dev:web
 
   dev:twin:
@@ -43,14 +56,28 @@ tasks:
       - pnpm dev
 
   dev:api:
-    desc: Start the API dev server
+    desc: Start the API dev server (loads services/api/.env.dev; defaults to live Together.ai)
     env:
       PORT: "3001"
       DATABASE_URL: postgres://tuke:tuke@localhost:5432/tuke
       REDIS_URL: redis://localhost:6379
-      TOGETHER_BASE_URL: http://localhost:3002/v1
-      TOGETHER_API_KEY: tuke-local-twin
-      TOGETHER_MODEL: zai-org/GLM-5.3-Flash
+      DEFAULT_ASSISTANT_PROVIDER: together
+      TOGETHER_TWIN_URL: http://localhost:3002/v1
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+    cmds:
+      - pnpm dev:api
+
+  dev:api:mock:
+    internal: true
+    env:
+      PORT: "3001"
+      DATABASE_URL: postgres://tuke:tuke@localhost:5432/tuke
+      REDIS_URL: redis://localhost:6379
+      ASSISTANT_PROVIDER: twin
+      TOGETHER_TWIN_URL: http://localhost:3002/v1
       OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318
       OTEL_TRACES_EXPORTER: otlp
       OTEL_METRICS_EXPORTER: otlp
@@ -143,6 +170,11 @@ tasks:
     desc: Run all static checks, diff coverage, diff mutation tests, E2E + observability checks, and stamp verification receipt v2
     cmds:
       - node scripts/run-verify.mjs {{.CLI_ARGS}}
+
+  proof:render:
+    desc: Re-render the latest Change Proof verification HTML from facts.json, walkthrough.json, and attestation.json
+    cmds:
+      - node scripts/proof-render.mjs {{.CLI_ARGS}}
 
   proof:serve:
     desc: Serve the latest Change Proof verification HTML over the local network (pass optional treeHash or --port after --)

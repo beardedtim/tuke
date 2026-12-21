@@ -33,16 +33,16 @@ services:
     image: node:24-slim
     working_dir: /app
     environment:
-      PORT: "3001"
-      DATABASE_URL: postgres://tuke:tuke@db:5432/tuke
-      REDIS_URL: redis://cache:6379
-      TOGETHER_BASE_URL: http://together-twin:3002/v1
-      TOGETHER_API_KEY: tuke-local-twin
-      TOGETHER_MODEL: zai-org/GLM-5.3-Flash
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
-      OTEL_TRACES_EXPORTER: otlp
-      OTEL_METRICS_EXPORTER: otlp
-      OTEL_LOGS_EXPORTER: otlp
+      - PORT=3001
+      - DATABASE_URL=postgres://tuke:tuke@db:5432/tuke
+      - REDIS_URL=redis://cache:6379
+      - DEFAULT_ASSISTANT_PROVIDER=together
+      - ASSISTANT_PROVIDER
+      - TOGETHER_TWIN_URL=http://together-twin:3002/v1
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy:4318
+      - OTEL_TRACES_EXPORTER=otlp
+      - OTEL_METRICS_EXPORTER=otlp
+      - OTEL_LOGS_EXPORTER=otlp
     depends_on:
       db:
         condition: service_healthy

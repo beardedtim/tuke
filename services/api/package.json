@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/main.ts",
+    "dev": "node --env-file-if-exists=.env.dev --watch src/main.ts",
     "start": "node src/main.ts",
     "check:types": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
