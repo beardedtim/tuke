@@ -1,0 +1,28 @@
+{
+  "verify-gate-and-git-identity": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|read_file|view_file|edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ../scripts/agy-pre-tool-hook.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ../scripts/agy-post-tool-hook.mjs",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

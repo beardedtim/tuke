@@ -58,7 +58,7 @@
     },
     "runnerSessionId": {
       "type": ["string", "null"],
-      "description": "OPENCODE_SESSION_ID of the session that ran task verify, if present."
+      "description": "Active agent session ID (OPENCODE_SESSION_ID or ANTIGRAVITY_CONVERSATION_ID) that ran task verify, if present."
     },
     "status": {
       "enum": ["pass", "fail"],

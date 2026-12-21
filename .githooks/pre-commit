@@ -4,6 +4,8 @@ set -euo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
+node scripts/git-identity.mjs check --hook=pre-commit
+
 if node scripts/verify-receipt.mjs is-exempt >/dev/null 2>&1; then
   echo "==> pre-commit: .docs/ or .tickets/-only change; running Biome check..."
   pnpm check:lint

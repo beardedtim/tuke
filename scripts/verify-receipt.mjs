@@ -421,29 +421,39 @@ export function attestVerifyReceipt(rootDir = process.cwd(), options = {}) {
         };
       }
 
+      const isPassAttestation = structuredAttestation.status === "PASS";
       const walkthroughAbsPath = resolve(proofDir, "walkthrough.json");
       const walkthroughRelPath = `.verification/${current.treeHash}/walkthrough.json`;
       let hasWalkthrough = false;
       if (existsSync(walkthroughAbsPath)) {
         let parsedWalkthrough;
+        let parseFailed = false;
         try {
           parsedWalkthrough = JSON.parse(
             readFileSync(walkthroughAbsPath, "utf8"),
           );
         } catch (err) {
-          return {
-            ok: false,
-            reason: `Could not parse walkthrough.json (${err.message}).`,
-          };
+          parseFailed = true;
+          if (isPassAttestation) {
+            return {
+              ok: false,
+              reason: `Could not parse walkthrough.json (${err.message}).`,
+            };
+          }
         }
-        const wtValidation = validateWalkthrough(parsedWalkthrough, facts);
-        if (!wtValidation.ok) {
-          return {
-            ok: false,
-            reason: `Invalid walkthrough.json: ${wtValidation.errors.join("; ")}`,
-          };
+        if (!parseFailed) {
+          const wtValidation = validateWalkthrough(parsedWalkthrough, facts);
+          if (!wtValidation.ok) {
+            if (isPassAttestation) {
+              return {
+                ok: false,
+                reason: `Invalid walkthrough.json: ${wtValidation.errors.join("; ")}`,
+              };
+            }
+          } else {
+            hasWalkthrough = true;
+          }
         }
-        hasWalkthrough = true;
       }
 
       mkdirSync(proofDir, { recursive: true });
@@ -455,20 +465,22 @@ export function attestVerifyReceipt(rootDir = process.cwd(), options = {}) {
         "utf8",
       );
 
+      const nextProof = { ...(saved.proof ?? {}) };
+      if (hasWalkthrough) {
+        nextProof.walkthroughPath = walkthroughRelPath;
+      } else {
+        delete nextProof.walkthroughPath;
+      }
+      nextProof.attestationPath = attestationRelPath;
+      if (facts) {
+        nextProof.dashboardPath =
+          saved.proof?.dashboardPath ??
+          `.verification/${current.treeHash}/index.html`;
+      }
+
       const updated = {
         ...saved,
-        proof: {
-          ...(saved.proof ?? {}),
-          ...(hasWalkthrough ? { walkthroughPath: walkthroughRelPath } : {}),
-          attestationPath: attestationRelPath,
-          ...(facts
-            ? {
-                dashboardPath:
-                  saved.proof?.dashboardPath ??
-                  `.verification/${current.treeHash}/index.html`,
-              }
-            : {}),
-        },
+        proof: nextProof,
         verifier: {
           status: structuredAttestation.status,
           treeHash: current.treeHash,
@@ -591,10 +603,9 @@ export function checkVerifyReceipt(rootDir = process.cwd(), options = {}) {
 
     const agentMode =
       !options.mechanicalOnly &&
-      process.env.CI !== "true" &&
-      (Boolean(options.agentMode) ||
-        isAgentSession() ||
-        Boolean(committerSessionId));
+      (options.agentMode === true ||
+        (process.env.CI !== "true" &&
+          (isAgentSession() || Boolean(committerSessionId))));
 
     if (agentMode) {
       const verifier = saved.verifier;

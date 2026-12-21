@@ -1,5 +1,7 @@
 # Epic: Verification Harness — Trust & Speed Foundation
 
+> **Status: Completed.** All tickets (`01`–`05`) are implemented and enforced across both OpenCode and Antigravity. See [`.docs/VERIFICATION.md`](../../.docs/VERIFICATION.md) for the live verification workflow.
+
 ## Context & Goal
 
 `tuke` already enforces static checks (`biome`, `knip`, `jscpd`, `scripts/check-architecture.mjs`, `.suppressions.txt`), V8 diff coverage, Stryker diff mutation testing, Vitest (`@effect/vitest` + Chromium Browser Mode), full-stack Playwright E2E with WCAG/ergonomics + PWA + LGTM (Tempo/Loki) checks, OpenCode plugins (`code-check`, `verify-gate`), and an adversarial `verifier` subagent.

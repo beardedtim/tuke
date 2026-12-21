@@ -4,6 +4,8 @@ set -euo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
+node scripts/git-identity.mjs check --hook=pre-push
+
 if node scripts/verify-receipt.mjs is-exempt --for-push >/dev/null 2>&1; then
   echo "✓ pre-push: .docs/ or .tickets/-only push; skipping full task verify."
   exit 0

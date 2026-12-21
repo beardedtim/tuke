@@ -135,6 +135,11 @@ tasks:
     cmds:
       - pnpm check:workflows
 
+  aimock:validate:
+    desc: Validate infra/aimock/fixtures/*.json with pinned aimock container and jscpd
+    cmds:
+      - pnpm aimock:validate
+
   ci:local:
     desc: Smoke-test .github/workflows/verify.yml locally in Docker using nektos/act
     cmds:
@@ -180,6 +185,11 @@ tasks:
     desc: Serve the latest Change Proof verification HTML over the local network (pass optional treeHash or --port after --)
     cmds:
       - node scripts/serve-proof.mjs {{.CLI_ARGS}}
+
+  proof:summary:
+    desc: Print a compact Change Proof digest (treeHash, edits, coverage, mutations, and evidenceIndex) for latest or a given treeHash
+    cmds:
+      - node scripts/proof-summary.mjs {{.CLI_ARGS}}
 
   fmt:
     desc: Format files with Biome

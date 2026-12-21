@@ -10,6 +10,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { handlePostToolUse } from "./agy-post-tool-hook.mjs";
+import {
+  handlePreToolUse,
+  VERIFIER_WRITE_DENY_REASON,
+} from "./agy-pre-tool-hook.mjs";
 import {
   evaluateDiffCoverage,
   persistCoverageArtifact,
@@ -31,6 +36,15 @@ import {
   parseUnifiedDiffChangedLines,
 } from "./git-diff-lines.mjs";
 import {
+  AGENT_GIT_EMAIL,
+  AGENT_GIT_IDENT,
+  AGENT_GIT_NAME,
+  checkAgentGitIdentity,
+  formatAgentGitExportPrefix,
+  hasGitInvocation,
+  injectAgentGitEnv,
+} from "./git-identity.mjs";
+import {
   getProofArtifactsDir,
   getProofDir,
   persistProofArtifactCopy,
@@ -38,7 +52,12 @@ import {
   sanitizeProofSlug,
   toBundleRelativePath,
 } from "./proof-paths.mjs";
-import { inspectAgentShellCommand } from "./verify-gate-guard.mjs";
+import {
+  ENV_SECRET_DENY_REASON,
+  inspectAgentFileRead,
+  inspectAgentShellCommand,
+  isProtectedEnvPath,
+} from "./verify-gate-guard.mjs";
 import {
   attestVerifyReceipt,
   checkVerifyReceipt,
@@ -201,7 +220,9 @@ describe("git-diff-lines", () => {
   it("handles direct-on-main dirty diffs and clean-tree HEAD~1..HEAD fallback without origin", () => {
     mkdirSync(TMP_BASE, { recursive: true });
     const repo = mkdtempSync(join(TMP_BASE, "tuke-diff-dirty-test-"));
+    const prevDiffBase = process.env.TUKE_DIFF_BASE;
     try {
+      delete process.env.TUKE_DIFF_BASE;
       initApiRepo(repo, "main");
       writeFileSync(
         join(repo, "services/api/src/base.ts"),
@@ -256,6 +277,8 @@ describe("git-diff-lines", () => {
         false,
       );
     } finally {
+      if (prevDiffBase === undefined) delete process.env.TUKE_DIFF_BASE;
+      else process.env.TUKE_DIFF_BASE = prevDiffBase;
       rmSync(repo, { recursive: true, force: true });
     }
   });
@@ -653,13 +676,17 @@ describe("evaluateMutationReport", () => {
 function withSimpleRepo(prefix, fn) {
   mkdirSync(TMP_BASE, { recursive: true });
   const repo = mkdtempSync(join(TMP_BASE, prefix));
+  const prevDiffBase = process.env.TUKE_DIFF_BASE;
   try {
+    delete process.env.TUKE_DIFF_BASE;
     execFileSync("git", ["init", "-q"], { cwd: repo });
     writeFileSync(join(repo, ".gitignore"), ".cache/\n", "utf8");
     writeFileSync(join(repo, "app.ts"), "export const v = 1;\n", "utf8");
     commitAll(repo, "init");
     return fn(repo);
   } finally {
+    if (prevDiffBase === undefined) delete process.env.TUKE_DIFF_BASE;
+    else process.env.TUKE_DIFF_BASE = prevDiffBase;
     rmSync(repo, { recursive: true, force: true });
   }
 }
@@ -1415,6 +1442,8 @@ describe("github actions verify workflow", () => {
         "always() && steps.changes.outputs.docs_only != 'true'",
       ),
     );
+    assert.ok(workflow.includes("include-hidden-files: true"));
+    assert.ok(workflow.includes(".verification/"));
   });
 
   it("gates actionlint and act workflow checks strictly to .github/ changes", () => {
@@ -1552,5 +1581,497 @@ describe("github actions verify workflow", () => {
       commitAll(repo, "big mixed diff");
       assert.equal(runDetect({ BEFORE_SHA: preBigSha }), "docs_only=false");
     });
+  });
+});
+
+describe("git-identity and agy-pre-tool-hook", () => {
+  const baseNonAgentEnv = {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+  };
+
+  it("enforces agent git author and committer identity only inside agent sessions", () => {
+    withSimpleRepo("tuke-git-id-", (repo) => {
+      execFileSync("git", ["config", "user.name", "Personal User"], {
+        cwd: repo,
+      });
+      execFileSync("git", ["config", "user.email", "personal@example.com"], {
+        cwd: repo,
+      });
+
+      const human = checkAgentGitIdentity(repo, { env: baseNonAgentEnv });
+      assert.equal(human.ok, true);
+      assert.equal(human.skipped, true);
+
+      const agentTriggers = [
+        { ANTIGRAVITY_AGENT: "1" },
+        { TUKE_AGENT_SESSION: "1" },
+        { OPENCODE_SESSION_ID: "ses_123" },
+        { ANTIGRAVITY_CONVERSATION_ID: "conv_123" },
+      ];
+      for (const trigger of agentTriggers) {
+        const mismatch = checkAgentGitIdentity(repo, {
+          env: { ...baseNonAgentEnv, ...trigger },
+          homeDir: "/home/agent",
+        });
+        assert.equal(mismatch.ok, false);
+        assert.equal(mismatch.skipped, false);
+        assert.match(
+          mismatch.reason,
+          /beardedtim-agent <coding-agent@mck-p\.com>/u,
+        );
+        assert.match(mismatch.reason, /GIT_AUTHOR_NAME='beardedtim-agent'/u);
+      }
+
+      // Partial mismatch (author right, committer wrong) still fails
+      const committerMismatch = checkAgentGitIdentity(repo, {
+        env: {
+          ...baseNonAgentEnv,
+          ANTIGRAVITY_AGENT: "1",
+          GIT_AUTHOR_NAME: AGENT_GIT_NAME,
+          GIT_AUTHOR_EMAIL: AGENT_GIT_EMAIL,
+        },
+      });
+      assert.equal(committerMismatch.ok, false);
+      assert.match(committerMismatch.reason, /GIT_COMMITTER_IDENT=/u);
+
+      // Spoofed email suffix fails exact boundary check
+      const spoofed = checkAgentGitIdentity(repo, {
+        env: {
+          ...baseNonAgentEnv,
+          ANTIGRAVITY_AGENT: "1",
+          GIT_AUTHOR_NAME: AGENT_GIT_NAME,
+          GIT_AUTHOR_EMAIL: `${AGENT_GIT_EMAIL}.evil`,
+          GIT_COMMITTER_NAME: AGENT_GIT_NAME,
+          GIT_COMMITTER_EMAIL: `${AGENT_GIT_EMAIL}.evil`,
+        },
+      });
+      assert.equal(spoofed.ok, false);
+
+      // Matching agent identity passes
+      const matching = checkAgentGitIdentity(repo, {
+        env: {
+          ...baseNonAgentEnv,
+          ANTIGRAVITY_AGENT: "1",
+          GIT_AUTHOR_NAME: AGENT_GIT_NAME,
+          GIT_AUTHOR_EMAIL: AGENT_GIT_EMAIL,
+          GIT_COMMITTER_NAME: AGENT_GIT_NAME,
+          GIT_COMMITTER_EMAIL: AGENT_GIT_EMAIL,
+        },
+      });
+      assert.equal(matching.ok, true);
+      assert.equal(matching.skipped, false);
+      assert.ok(matching.authorIdent.startsWith(`${AGENT_GIT_IDENT} `));
+      assert.ok(matching.committerIdent.startsWith(`${AGENT_GIT_IDENT} `));
+    });
+  });
+
+  it("rewrites only git run_command payloads via PreToolUse overwrite and stays idempotent", () => {
+    const nonGitCommands = [
+      "pnpm test",
+      "ls -la .gitignore .githooks",
+      "echo digital github legit",
+    ];
+    for (const cmd of nonGitCommands) {
+      assert.equal(hasGitInvocation(cmd), false);
+      assert.deepEqual(
+        handlePreToolUse(
+          { toolCall: { name: "run_command", args: { CommandLine: cmd } } },
+          { homeDir: "/home/tester" },
+        ),
+        { decision: "allow" },
+      );
+    }
+
+    assert.deepEqual(
+      handlePreToolUse({
+        toolCall: { name: "read_file", args: { Path: "/tmp/a.txt" } },
+      }),
+      { decision: "allow" },
+    );
+
+    const gitCommands = [
+      "git status",
+      "cd sub && git diff --stat",
+      "/usr/bin/git fetch origin",
+      "git log -n 1 --format='%h'",
+      "gh auth status",
+      "gh pr create --fill",
+    ];
+    const expectedPrefix = formatAgentGitExportPrefix("/home/test's dir");
+    assert.ok(
+      expectedPrefix.includes(
+        "GIT_SSH_COMMAND='ssh -i /home/test'\\''s dir/.ssh/id_ed25519_machine -o IdentitiesOnly=yes'",
+      ),
+    );
+    assert.ok(
+      expectedPrefix.includes(
+        "GH_CONFIG_DIR='/home/test'\\''s dir/.config/gh-agent'",
+      ),
+    );
+
+    for (const cmd of gitCommands) {
+      const res = handlePreToolUse(
+        { toolCall: { name: "run_command", args: { CommandLine: cmd } } },
+        { homeDir: "/home/test's dir" },
+      );
+      assert.equal(res.decision, "allow");
+      assert.equal(res.overwrite?.CommandLine, `${expectedPrefix}\n${cmd}`);
+
+      // Running the hook again on an already-prefixed command is a no-op
+      const second = injectAgentGitEnv(
+        res.overwrite.CommandLine,
+        "/home/test's dir",
+      );
+      assert.equal(second.rewritten, false);
+    }
+  });
+
+  it("enforces verify-gate and .env secret denylist across Antigravity and OpenCode guards", () => {
+    // Protected .env paths are blocked, .env.example and regular files are allowed
+    for (const secretPath of [
+      ".env",
+      "services/api/.env.dev",
+      "/home/mothew/Projects/tuke/services/api/.env.dev",
+      "apps/web/.env.local",
+      "services\\api\\.env.production",
+    ]) {
+      assert.equal(isProtectedEnvPath(secretPath), true);
+      assert.equal(inspectAgentFileRead(secretPath), ENV_SECRET_DENY_REASON);
+      for (const toolName of ["read_file", "view_file"]) {
+        assert.deepEqual(
+          handlePreToolUse({
+            toolCall: { name: toolName, args: { Path: secretPath } },
+          }),
+          { decision: "deny", reason: ENV_SECRET_DENY_REASON },
+        );
+      }
+    }
+
+    for (const allowedPath of [
+      ".env.example",
+      "services/api/.env.example",
+      "services/api/src/env.dev.ts",
+      "README.md",
+    ]) {
+      assert.equal(isProtectedEnvPath(allowedPath), false);
+      assert.equal(inspectAgentFileRead(allowedPath), undefined);
+      assert.deepEqual(
+        handlePreToolUse({
+          toolCall: { name: "read_file", args: { Path: allowedPath } },
+        }),
+        { decision: "allow" },
+      );
+    }
+
+    withSimpleRepo("tuke-agy-guard-", (repo) => {
+      // Direct shell reads of .env secret files are denied
+      const forbiddenShellCommands = [
+        "cat services/api/.env.dev",
+        "head -n 5 .env",
+        "grep TOGETHER services/api/.env.dev",
+        "rg KEY services/api/.env.local",
+        "source services/api/.env.dev",
+        ". services/api/.env.dev",
+        "cat < services/api/.env.dev",
+        'sh -c "cat services/api/.env.dev"',
+        `node -e "console.log(fs.readFileSync('services/api/.env.dev', 'utf8'))"`,
+        `python3 -c "print(open('services/api/.env.dev').read())"`,
+      ];
+      for (const cmd of forbiddenShellCommands) {
+        assert.equal(
+          inspectAgentShellCommand(repo, cmd, {
+            committerSessionId: "conv_1",
+          }),
+          ENV_SECRET_DENY_REASON,
+          `expected deny for: ${cmd}`,
+        );
+        const hookRes = handlePreToolUse({
+          cwd: repo,
+          conversationId: "conv_1",
+          toolCall: { name: "run_command", args: { CommandLine: cmd } },
+        });
+        assert.deepEqual(hookRes, {
+          decision: "deny",
+          reason: ENV_SECRET_DENY_REASON,
+        });
+      }
+
+      // Allowed .env.example reads and Node --env-file local dev invocations pass
+      const allowedShellCommands = [
+        "cat services/api/.env.example",
+        "grep TOGETHER services/api/.env.example",
+        "node --env-file-if-exists=.env.dev --watch src/main.ts",
+        "node --env-file=.env.dev src/main.ts",
+        "node --env-file-if-exists services/api/.env.dev src/main.ts",
+      ];
+      for (const cmd of allowedShellCommands) {
+        assert.equal(
+          inspectAgentShellCommand(repo, cmd, {
+            committerSessionId: "conv_1",
+          }),
+          undefined,
+          `expected allow for: ${cmd}`,
+        );
+        const hookRes = handlePreToolUse({
+          cwd: repo,
+          conversationId: "conv_1",
+          toolCall: { name: "run_command", args: { CommandLine: cmd } },
+        });
+        assert.equal(hookRes.decision, "allow");
+      }
+
+      // Unverified git commit and --no-verify bypass are denied by verify-gate via PreToolUse
+      writeFileSync(join(repo, "app.ts"), "export const v = 2;\n", "utf8");
+      const unverifiedCommit = handlePreToolUse({
+        cwd: repo,
+        conversationId: "conv_1",
+        toolCall: {
+          name: "run_command",
+          args: { CommandLine: 'git commit -m "unverified"' },
+        },
+      });
+      assert.equal(unverifiedCommit.decision, "deny");
+      assert.match(unverifiedCommit.reason, /Cannot run `git commit`/u);
+
+      const noVerifyCommit = handlePreToolUse({
+        cwd: repo,
+        conversationId: "conv_1",
+        toolCall: {
+          name: "run_command",
+          args: { CommandLine: 'git commit --no-verify -m "bypass"' },
+        },
+      });
+      assert.equal(noVerifyCommit.decision, "deny");
+      assert.match(noVerifyCommit.reason, /Bypassing git verification hooks/u);
+
+      // Read-only verifier guard denies edit_file/write_file during active verification pass
+      writeVerifyReceipt(repo, {
+        runnerSessionId: "ses_builder",
+      });
+      for (const writeTool of ["edit_file", "write_file"]) {
+        assert.deepEqual(
+          handlePreToolUse({
+            cwd: repo,
+            conversationId: "ses_verifier",
+            toolCall: { name: writeTool, args: { Path: join(repo, "app.ts") } },
+          }),
+          { decision: "deny", reason: VERIFIER_WRITE_DENY_REASON },
+        );
+        // Builder session itself is allowed to write
+        assert.deepEqual(
+          handlePreToolUse({
+            cwd: repo,
+            conversationId: "ses_builder",
+            toolCall: { name: writeTool, args: { Path: join(repo, "app.ts") } },
+          }),
+          { decision: "allow" },
+        );
+      }
+
+      // After verifier attests PASS, verifier remains read-only while a new builder session is allowed
+      attestVerifyReceipt(repo, {
+        sessionId: "ses_verifier",
+        verdict: "PASS",
+        summary: "Verified",
+      });
+      assert.deepEqual(
+        handlePreToolUse({
+          cwd: repo,
+          conversationId: "ses_verifier",
+          toolCall: { name: "edit_file", args: { Path: join(repo, "app.ts") } },
+        }),
+        { decision: "deny", reason: VERIFIER_WRITE_DENY_REASON },
+      );
+      assert.deepEqual(
+        handlePreToolUse({
+          cwd: repo,
+          conversationId: "ses_next_builder",
+          toolCall: { name: "edit_file", args: { Path: join(repo, "app.ts") } },
+        }),
+        { decision: "allow" },
+      );
+
+      // Explicit verifier session env denies edits unconditionally
+      assert.deepEqual(
+        handlePreToolUse(
+          {
+            cwd: repo,
+            conversationId: "ses_any",
+            toolCall: {
+              name: "write_file",
+              args: { Path: join(repo, "app.ts") },
+            },
+          },
+          { env: { TUKE_VERIFIER_SESSION: "1" } },
+        ),
+        { decision: "deny", reason: VERIFIER_WRITE_DENY_REASON },
+      );
+    });
+
+    // OpenCode verify-gate plugin wires inspectAgentFileRead for read tool parity
+    const openCodePlugin = readFileSync(
+      ".opencode/plugins/verify-gate/index.ts",
+      "utf8",
+    );
+    assert.ok(openCodePlugin.includes("inspectAgentFileRead"));
+  });
+
+  it("executes .agents/hooks.json command end-to-end and wires pre-commit/pre-push before is-exempt", () => {
+    const hooksConfig = JSON.parse(readFileSync(".agents/hooks.json", "utf8"));
+    const group = hooksConfig["verify-gate-and-git-identity"].PreToolUse[0];
+    assert.equal(
+      group.matcher,
+      "run_command|read_file|view_file|edit_file|write_file",
+    );
+    const hookCmd = group.hooks[0].command;
+    assert.equal(hookCmd, "node ../scripts/agy-pre-tool-hook.mjs");
+
+    const stdout = execFileSync("sh", ["-c", hookCmd], {
+      cwd: ".agents",
+      input: JSON.stringify({
+        hookEventName: "PreToolUse",
+        cwd: process.cwd(),
+        conversationId: "conv_test",
+        toolCall: {
+          id: "call_1",
+          name: "run_command",
+          args: { CommandLine: "git status" },
+        },
+      }),
+      encoding: "utf8",
+    });
+    const parsed = JSON.parse(stdout);
+    assert.equal(parsed.decision, "allow");
+    assert.match(
+      parsed.overwrite.CommandLine,
+      /^export GIT_AUTHOR_NAME='beardedtim-agent'.*GIT_SSH_COMMAND='ssh -i .*id_ed25519_machine -o IdentitiesOnly=yes' GH_CONFIG_DIR='.*\/\.config\/gh-agent'\ngit status$/u,
+    );
+
+    const openCodeGitIdentity = readFileSync(
+      ".opencode/plugins/git-identity/index.ts",
+      "utf8",
+    );
+    assert.ok(openCodeGitIdentity.includes("GH_CONFIG_DIR"));
+
+    const denyEnvOut = execFileSync("sh", ["-c", hookCmd], {
+      cwd: ".agents",
+      input: JSON.stringify({
+        hookEventName: "PreToolUse",
+        toolCall: {
+          id: "call_2",
+          name: "read_file",
+          args: { Path: "/home/mothew/Projects/tuke/services/api/.env.dev" },
+        },
+      }),
+      encoding: "utf8",
+    });
+    assert.deepEqual(JSON.parse(denyEnvOut), {
+      decision: "deny",
+      reason: ENV_SECRET_DENY_REASON,
+    });
+
+    // Malformed stdin fails open with {"decision":"allow"}
+    const fallbackOut = execFileSync("sh", ["-c", hookCmd], {
+      cwd: ".agents",
+      input: "{not-json",
+      encoding: "utf8",
+    });
+    assert.deepEqual(JSON.parse(fallbackOut), { decision: "allow" });
+
+    // Both git hooks invoke git-identity check before is-exempt
+    for (const hookName of ["pre-commit", "pre-push"]) {
+      const hookSrc = readFileSync(`.githooks/${hookName}`, "utf8");
+      const idIdx = hookSrc.indexOf(
+        `node scripts/git-identity.mjs check --hook=${hookName}`,
+      );
+      const exemptIdx = hookSrc.indexOf("scripts/verify-receipt.mjs is-exempt");
+      assert.ok(idIdx >= 0, `${hookName} missing git-identity check`);
+      assert.ok(
+        idIdx < exemptIdx,
+        `${hookName} must enforce git-identity before docs-only exemption`,
+      );
+    }
+  });
+
+  it("wires PostToolUse inner-loop checks and mirrors chakra-ui MCP in .agents/mcp_config.json", () => {
+    const hooksConfig = JSON.parse(readFileSync(".agents/hooks.json", "utf8"));
+    const postGroup =
+      hooksConfig["verify-gate-and-git-identity"].PostToolUse[0];
+    assert.equal(postGroup.matcher, "edit_file|write_file");
+    assert.equal(
+      postGroup.hooks[0].command,
+      "node ../scripts/agy-post-tool-hook.mjs",
+    );
+
+    const mcpConfig = JSON.parse(
+      readFileSync(".agents/mcp_config.json", "utf8"),
+    );
+    assert.deepEqual(mcpConfig.mcpServers["chakra-ui"], {
+      command: "pnpm",
+      args: ["dlx", "@chakra-ui/react-mcp"],
+    });
+
+    // PostToolUse skips errored edits, non-edit tools, and ignored paths
+    assert.deepEqual(
+      handlePostToolUse({
+        error: "edit failed",
+        toolCall: {
+          name: "edit_file",
+          args: { Path: "scripts/git-identity.mjs" },
+        },
+      }),
+      {},
+    );
+    assert.deepEqual(
+      handlePostToolUse({
+        toolCall: {
+          name: "read_file",
+          args: { Path: "scripts/git-identity.mjs" },
+        },
+      }),
+      {},
+    );
+    assert.deepEqual(
+      handlePostToolUse({
+        cwd: process.cwd(),
+        toolCall: {
+          name: "write_file",
+          args: { Path: ".docs/VERIFICATION.md" },
+        },
+      }),
+      {},
+    );
+
+    // Passing check leaves result untouched; failing check surfaces diagnostics via overwriteResult
+    assert.deepEqual(
+      handlePostToolUse(
+        {
+          cwd: process.cwd(),
+          toolCall: {
+            name: "edit_file",
+            args: { Path: "scripts/git-identity.mjs" },
+          },
+        },
+        { runChecks: () => [] },
+      ),
+      {},
+    );
+    const failed = handlePostToolUse(
+      {
+        cwd: process.cwd(),
+        toolCall: {
+          name: "edit_file",
+          args: { Path: "scripts/git-identity.mjs" },
+        },
+      },
+      { runChecks: () => ["[biome] formatting error"] },
+    );
+    assert.match(
+      failed.overwriteResult,
+      /Edit applied to scripts\/git-identity\.mjs.*\[biome\] formatting error/su,
+    );
   });
 });

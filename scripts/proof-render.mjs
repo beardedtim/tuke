@@ -493,13 +493,14 @@ function buildAttentionQueue(verdictResult, facts, walkthrough, attestation) {
 export function buildProofViewModel({
   facts,
   walkthrough = null,
+  walkthroughParseError = null,
   attestation = null,
   receipt = null,
   bundleDir = null,
   repoRoot = null,
   committerSessionId = null,
 }) {
-  const verdictResult = deriveProofVerdict({
+  const baseVerdictResult = deriveProofVerdict({
     facts,
     walkthrough,
     attestation,
@@ -507,6 +508,15 @@ export function buildProofViewModel({
     bundleDir,
     committerSessionId,
   });
+  const verdictResult = walkthroughParseError
+    ? {
+        ...baseVerdictResult,
+        verdict: "BLOCKED",
+        tone: "fail",
+        reasons: [walkthroughParseError, ...(baseVerdictResult.reasons ?? [])],
+        errors: [walkthroughParseError, ...(baseVerdictResult.errors ?? [])],
+      }
+    : baseVerdictResult;
 
   const { chapters, explainedCount, totalEdits } = buildChapters(
     facts,
@@ -1902,8 +1912,19 @@ export function renderProofBundle(rootDir, target, options = {}) {
     existsSync(filePath) ? JSON.parse(readFileSync(filePath, "utf8")) : null;
 
   const facts = JSON.parse(readFileSync(factsPath, "utf8"));
-  const walkthrough =
-    options.walkthrough ?? readOptional(join(bundleDir, "walkthrough.json"));
+  let walkthrough = options.walkthrough ?? null;
+  let walkthroughParseError = null;
+  if (options.walkthrough === undefined) {
+    const walkthroughPath = join(bundleDir, "walkthrough.json");
+    if (existsSync(walkthroughPath)) {
+      try {
+        walkthrough = JSON.parse(readFileSync(walkthroughPath, "utf8"));
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        walkthroughParseError = `walkthrough.json is not valid JSON (${detail})`;
+      }
+    }
+  }
   const attestation =
     options.attestation ?? readOptional(join(bundleDir, "attestation.json"));
   let receipt = options.receipt !== undefined ? options.receipt : null;
@@ -1919,6 +1940,7 @@ export function renderProofBundle(rootDir, target, options = {}) {
   const viewModel = buildProofViewModel({
     facts,
     walkthrough,
+    walkthroughParseError,
     attestation,
     receipt,
     bundleDir,
