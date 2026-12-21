@@ -10,3 +10,9 @@ for the docs in code.
 Before claiming any code, UI, API, or infrastructure task is complete — and before running
 `git commit` on changes outside `.docs/` or `.tickets/` — load the `tuke-verify` skill and follow
 `.docs/VERIFICATION.md` (including the `.docs/**` / `.tickets/**` fast-path).
+
+# Git Workflow
+
+Before creating branches, writing commit messages, or opening pull requests, read and follow
+`.docs/GIT_WORKFLOW.md` (branch prefixes, active imperative commit subjects with summary bodies,
+PR-only merges into `main`, and squash merges).
