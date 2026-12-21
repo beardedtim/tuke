@@ -1,0 +1,209 @@
+import { Console, Effect, Option } from "effect";
+import { Argument, Command, Flag } from "effect/cli";
+import { type IndexSourceTarget, indexCorpus } from "./indexer.ts";
+import { CorpusService } from "./service.ts";
+import type { PublicSourceKey } from "./taxonomy.ts";
+
+const PUBLIC_SOURCES = ["ccel", "bible", "sefaria", "pseudepigrapha"] as const;
+const INDEX_TARGETS = [
+  "all",
+  "ccel",
+  "bible",
+  "sefaria",
+  "pseudepigrapha",
+  "openbible",
+] as const;
+
+const indexCommand = Command.make(
+  "index",
+  {
+    source: Argument.String("source").pipe(
+      Argument.optional,
+      Argument.withDescription(
+        "Corpus source to index: all, ccel, bible, sefaria, pseudepigrapha, openbible",
+      ),
+    ),
+    force: Flag.Boolean("force").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Re-index files even when sha256 matches"),
+    ),
+    limit: Flag.Int("limit").pipe(
+      Flag.optional,
+      Flag.withDescription("Optional document/row limit for smoke runs"),
+    ),
+  },
+  Effect.fn("corpus.cli.index")(function* ({ source, force, limit }) {
+    const chosen = Option.isSome(source) ? source.value : "all";
+    const target: IndexSourceTarget = (
+      INDEX_TARGETS as ReadonlyArray<string>
+    ).includes(chosen)
+      ? (chosen as IndexSourceTarget)
+      : "all";
+    const reports = yield* indexCorpus({
+      source: target,
+      force,
+      ...(Option.isSome(limit) ? { limit: limit.value } : {}),
+    });
+    yield* Console.log(JSON.stringify(reports, null, 2));
+  }),
+).pipe(
+  Command.withDescription("Index local gitignored data/corpus into ParadeDB"),
+);
+
+const statsCommand = Command.make(
+  "stats",
+  {},
+  Effect.fn("corpus.cli.stats")(function* () {
+    const service = yield* CorpusService;
+    const overview = yield* service.describeCorpus();
+    yield* Console.log(JSON.stringify(overview, null, 2));
+  }),
+).pipe(Command.withDescription("Show indexed corpus counts"));
+
+const searchCommand = Command.make(
+  "search",
+  {
+    query: Argument.String("query").pipe(
+      Argument.withDescription("Keywords or phrase to search"),
+    ),
+    source: Flag.Literals("source", PUBLIC_SOURCES).pipe(Flag.optional),
+    author: Flag.String("author").pipe(Flag.optional),
+    era: Flag.String("era").pipe(Flag.optional),
+    tradition: Flag.String("tradition").pipe(Flag.optional),
+    translation: Flag.String("translation").pipe(Flag.optional),
+    collection: Flag.String("collection").pipe(Flag.optional),
+    mode: Flag.Literals("mode", ["any", "all", "phrase"]).pipe(
+      Flag.withDefault("any"),
+    ),
+    limit: Flag.Int("limit").pipe(Flag.withDefault(10)),
+    json: Flag.Boolean("json").pipe(Flag.withDefault(false)),
+  },
+  Effect.fn("corpus.cli.search")(function* (args) {
+    const service = yield* CorpusService;
+    const filters: Record<string, string> = {};
+    if (Option.isSome(args.author)) filters.author = args.author.value;
+    if (Option.isSome(args.era)) filters.era = args.era.value;
+    if (Option.isSome(args.tradition)) filters.tradition = args.tradition.value;
+    if (Option.isSome(args.translation)) {
+      filters.translation = args.translation.value;
+    }
+    if (Option.isSome(args.collection)) {
+      filters.collection = args.collection.value;
+    }
+    const scopes = Option.isSome(args.source)
+      ? [{ source: args.source.value as PublicSourceKey, filters }]
+      : undefined;
+    const result = yield* service.searchPassages({
+      query: args.query,
+      mode: args.mode,
+      limit: args.limit,
+      ...(scopes ? { scopes } : {}),
+    });
+    if (args.json) {
+      yield* Console.log(JSON.stringify(result, null, 2));
+      return;
+    }
+    yield* Console.log(`Found ${result.total} passage(s):`);
+    for (const hit of result.hits) {
+      yield* Console.log(`- [${hit.source}] ${hit.where} (${hit.by})`);
+      yield* Console.log(`  ${hit.snippet}`);
+    }
+  }),
+).pipe(Command.withDescription("Search indexed passages with BM25"));
+
+const scriptureCommand = Command.make(
+  "scripture",
+  {
+    ref: Argument.String("ref").pipe(
+      Argument.withDescription('Scripture reference (e.g. "John 3:16")'),
+    ),
+    translations: Flag.String("translations").pipe(Flag.optional),
+    json: Flag.Boolean("json").pipe(Flag.withDefault(false)),
+  },
+  Effect.fn("corpus.cli.scripture")(function* ({ ref, translations, json }) {
+    const service = yield* CorpusService;
+    const list = Option.isSome(translations)
+      ? translations.value
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : undefined;
+    const result = yield* service.readScripture({
+      ref,
+      ...(list && list.length > 0 ? { translations: list } : {}),
+    });
+    if (json) {
+      yield* Console.log(JSON.stringify(result, null, 2));
+      return;
+    }
+    yield* Console.log(
+      `${result.displayLabel} (${result.osisRef}) — ${result.verses.length} verse(s), ${result.crossReferences.length} cross-ref(s), ${result.citingClassics.length} classic citation(s)`,
+    );
+    for (const v of result.verses) {
+      yield* Console.log(`[${v.translation}] ${v.label}: ${v.text}`);
+    }
+  }),
+).pipe(
+  Command.withDescription("Read a Scripture reference with cross-references"),
+);
+
+const outlineCommand = Command.make(
+  "outline",
+  {
+    source: Argument.Literals("source", PUBLIC_SOURCES),
+    workId: Argument.String("workId"),
+    json: Flag.Boolean("json").pipe(Flag.withDefault(false)),
+  },
+  Effect.fn("corpus.cli.outline")(function* ({ source, workId, json }) {
+    const service = yield* CorpusService;
+    const outline = yield* service.getWorkOutline(source, workId);
+    if (json) {
+      yield* Console.log(JSON.stringify(outline, null, 2));
+      return;
+    }
+    yield* Console.log(`${outline.work.title} (${outline.units.length} units)`);
+    for (const unit of outline.units) {
+      yield* Console.log(
+        `${"  ".repeat(unit.depth)}- ${unit.unitKey}: ${unit.title}`,
+      );
+    }
+  }),
+).pipe(Command.withDescription("Print a work's hierarchical outline"));
+
+const readCommand = Command.make(
+  "read",
+  {
+    source: Argument.Literals("source", PUBLIC_SOURCES),
+    workId: Argument.String("workId"),
+    unitKey: Argument.String("unitKey"),
+    json: Flag.Boolean("json").pipe(Flag.withDefault(false)),
+  },
+  Effect.fn("corpus.cli.read")(function* ({ source, workId, unitKey, json }) {
+    const service = yield* CorpusService;
+    const unit = yield* service.readWorkUnit(source, workId, unitKey);
+    if (json) {
+      yield* Console.log(JSON.stringify(unit, null, 2));
+      return;
+    }
+    yield* Console.log(`${unit.work.title} — ${unit.title}`);
+    for (const block of unit.blocks) {
+      if ("text" in block) {
+        yield* Console.log(block.text);
+      } else if (block.kind === "poetry") {
+        yield* Console.log(block.lines.join("\n"));
+      }
+    }
+  }),
+).pipe(Command.withDescription("Read a full work unit with notes and refs"));
+
+export const corpusCommand = Command.make("corpus").pipe(
+  Command.withDescription("Direct theological corpus indexer and reader CLI"),
+  Command.withSubcommands([
+    indexCommand,
+    statsCommand,
+    searchCommand,
+    scriptureCommand,
+    outlineCommand,
+    readCommand,
+  ]),
+);

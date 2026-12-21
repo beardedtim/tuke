@@ -20,8 +20,14 @@ import {
   persistCoverageArtifact,
 } from "./check-diff-coverage.mjs";
 import {
+  detectNodeVitestPool,
   evaluateMutationReport,
+  filterByPackageFiles,
+  mergeMutationReports,
+  parseMutationCliArgs,
+  partitionByPackageShard,
   persistMutationArtifact,
+  resolveStrykerConcurrency,
 } from "./check-diff-mutations.mjs";
 import {
   computeTransitiveDependents,
@@ -669,6 +675,223 @@ describe("evaluateMutationReport", () => {
       assert.equal(errorRes.ok, false);
       assert.equal(errorRes.errors.length, 1);
       assert.ok(errorRes.errors[0].includes(`[${errorStatus} /`));
+    }
+  });
+});
+
+describe("check-diff-mutations scoping, concurrency, sharding, and merging", () => {
+  it("parses CLI flags, positional file filters, incremental toggles, and rejects invalid shards", () => {
+    assert.deepEqual(
+      parseMutationCliArgs(
+        [
+          "--",
+          "--base",
+          "origin/main",
+          "--files",
+          "./src/a.ts,src/b.ts",
+          "--shard=2/4",
+          "--report-out",
+          ".cache/shards/2",
+          "--no-incremental",
+          "src\\c.ts",
+        ],
+        {},
+      ),
+      {
+        baseRef: "origin/main",
+        files: ["src/a.ts", "src/b.ts", "src/c.ts"],
+        shard: { index: 2, total: 4 },
+        reportOutDir: ".cache/shards/2",
+        incremental: false,
+      },
+    );
+
+    assert.equal(
+      parseMutationCliArgs([], { TUKE_STRYKER_NO_INCREMENTAL: "1" })
+        .incremental,
+      false,
+    );
+    assert.equal(
+      parseMutationCliArgs(["--incremental"], {
+        TUKE_STRYKER_NO_INCREMENTAL: "1",
+      }).incremental,
+      true,
+    );
+    assert.deepEqual(
+      parseMutationCliArgs(["--merge-reports=.cache/shards"], {}),
+      {
+        mergeReportsDir: ".cache/shards",
+        incremental: true,
+      },
+    );
+    assert.throws(() => parseMutationCliArgs(["--shard", "5/4"]), /1 <= index/);
+    assert.throws(() => parseMutationCliArgs(["--shard", "0/4"]), /Invalid/);
+    assert.throws(() => parseMutationCliArgs(["--bogus"]), /Unknown option/);
+  });
+
+  it("computes hardware-aware Stryker concurrency and honors override env", () => {
+    assert.equal(resolveStrykerConcurrency({}, 16), 12);
+    assert.equal(resolveStrykerConcurrency({}, 4), 2);
+    assert.equal(resolveStrykerConcurrency({ CI: "true" }, 4), 4);
+    assert.equal(resolveStrykerConcurrency({ CI: "true" }, 1), 2);
+    assert.equal(
+      resolveStrykerConcurrency({ TUKE_STRYKER_CONCURRENCY: "6" }, 16),
+      6,
+    );
+    assert.equal(
+      resolveStrykerConcurrency({ TUKE_STRYKER_CONCURRENCY: "0" }, 16),
+      12,
+    );
+  });
+
+  it("uses vmThreads only for non-browser Vitest configs", () => {
+    mkdirSync(TMP_BASE, { recursive: true });
+    const root = mkdtempSync(join(TMP_BASE, "tuke-pool-"));
+    try {
+      mkdirSync(join(root, "services/api"), { recursive: true });
+      writeFileSync(
+        join(root, "services/api/vitest.config.ts"),
+        'export default { test: { environment: "node" } };\n',
+        "utf8",
+      );
+      mkdirSync(join(root, "apps/web"), { recursive: true });
+      writeFileSync(
+        join(root, "apps/web/vitest.config.ts"),
+        "export default { test: { browser: { enabled: true } } };\n",
+        "utf8",
+      );
+      assert.equal(detectNodeVitestPool(root, "services/api"), "vmThreads");
+      assert.equal(detectNodeVitestPool(root, "apps/web"), undefined);
+      assert.equal(detectNodeVitestPool(root, "packages/missing"), undefined);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("filters by exact file or directory prefix and balances shards deterministically", () => {
+    const makeEntry = (size) => ({
+      relInPkg: "src/x.ts",
+      lines: new Set(Array.from({ length: size }, (_, i) => i + 1)),
+      ranges: [{ start: 1, end: size }],
+    });
+    const byPackage = new Map([
+      [
+        "services/api",
+        {
+          pkg: { dir: "services/api", name: "@tuke/service-api" },
+          files: new Map([
+            ["services/api/src/a.ts", makeEntry(100)],
+            ["services/api/src/readers/b.ts", makeEntry(60)],
+            ["services/api/src/readers/c.ts", makeEntry(50)],
+            ["services/api/src/d.ts", makeEntry(40)],
+            ["services/api/src/e.ts", makeEntry(30)],
+          ]),
+        },
+      ],
+    ]);
+
+    const filtered = filterByPackageFiles(byPackage, [
+      "./services/api/src/a.ts",
+      "services/api/src/readers",
+      "services/api/src/missing.ts",
+    ]);
+    assert.deepEqual([...filtered.get("services/api").files.keys()].sort(), [
+      "services/api/src/a.ts",
+      "services/api/src/readers/b.ts",
+      "services/api/src/readers/c.ts",
+    ]);
+
+    const seen = [];
+    for (let i = 1; i <= 4; i++) {
+      const part = partitionByPackageShard(byPackage, i, 4);
+      for (const [, grp] of part) {
+        seen.push(...grp.files.keys());
+      }
+    }
+    assert.deepEqual(
+      seen.sort(),
+      [...byPackage.get("services/api").files.keys()].sort(),
+    );
+    assert.equal(partitionByPackageShard(byPackage, 4, 4).size, 1);
+
+    const tiny = new Map([
+      [
+        "services/api",
+        {
+          pkg: { dir: "services/api", name: "@tuke/service-api" },
+          files: new Map([["services/api/src/only.ts", makeEntry(10)]]),
+        },
+      ],
+    ]);
+    assert.equal(partitionByPackageShard(tiny, 2, 4).size, 0);
+  });
+
+  it("merges shard mutation reports, enforces global threshold, fails on mutant errors, and passes empty dirs", () => {
+    mkdirSync(TMP_BASE, { recursive: true });
+    const dir = mkdtempSync(join(TMP_BASE, "tuke-merge-"));
+    try {
+      const empty = mergeMutationReports(dir, join(dir, "none"), 80);
+      assert.equal(empty.ok, true);
+      assert.equal(empty.reportCount, 0);
+      assert.equal(empty.scorePct, 100);
+
+      const writeShard = (sub, pkgDir, statuses) => {
+        const outDir = join(dir, sub);
+        mkdirSync(outDir, { recursive: true });
+        writeFileSync(
+          join(outDir, "services_api.mutation.json"),
+          JSON.stringify({
+            pkgDir,
+            report: {
+              files: {
+                "src/a.ts": {
+                  mutants: statuses.map((status, idx) => ({
+                    status,
+                    mutatorName: "StringLiteral",
+                    replacement: '""',
+                    location: { start: { line: idx + 1, column: 1 } },
+                  })),
+                },
+              },
+            },
+          }),
+          "utf8",
+        );
+      };
+
+      // Shard 1 is 60% (3/5), shard 2 is 93.3% (14/15) -> combined 17/20 = 85% >= 80%
+      writeShard("s1", "services/api", [
+        "Killed",
+        "Killed",
+        "Killed",
+        "Survived",
+        "Survived",
+      ]);
+      writeShard("s2", "services/api", [
+        ...Array(14).fill("Killed"),
+        "Survived",
+      ]);
+      const mergedPass = mergeMutationReports(dir, dir, 80);
+      assert.equal(mergedPass.ok, true);
+      assert.equal(mergedPass.detected, 17);
+      assert.equal(mergedPass.total, 20);
+      assert.equal(mergedPass.scorePct, 85);
+
+      // Adding a RuntimeError fails even when score stays high
+      writeShard("s3", "services/api", ["Killed", "RuntimeError"]);
+      const mergedErr = mergeMutationReports(dir, dir, 80);
+      assert.equal(mergedErr.ok, false);
+      assert.equal(mergedErr.errors.length, 1);
+
+      // Below global threshold fails
+      rmSync(join(dir, "s3"), { recursive: true, force: true });
+      writeShard("s2", "services/api", ["Killed", "Survived"]);
+      const mergedFail = mergeMutationReports(dir, dir, 80);
+      assert.equal(mergedFail.ok, false);
+      assert.equal(mergedFail.detected, 4);
+      assert.equal(mergedFail.total, 7);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
@@ -1402,10 +1625,14 @@ describe("check-files planning & canonicalization", () => {
 });
 
 describe("github actions verify workflow", () => {
-  it("pins the clean-room CI toolchain, ordering, docs fast-path, and receipt check", () => {
+  it("pins the clean-room CI toolchain, ordering, docs fast-path, and per-job Playwright setup", () => {
     const workflow = readFileSync(".github/workflows/verify.yml", "utf8");
-    const pnpmSetupIdx = workflow.indexOf("pnpm/action-setup@v6");
-    const nodeSetupIdx = workflow.indexOf("actions/setup-node@v4");
+    const setupAction = readFileSync(
+      ".github/actions/setup-workspace/action.yml",
+      "utf8",
+    );
+    const pnpmSetupIdx = setupAction.indexOf("pnpm/action-setup@v6");
+    const nodeSetupIdx = setupAction.indexOf("actions/setup-node@v4");
 
     assert.ok(pnpmSetupIdx > 0, "expected pnpm/action-setup@v6");
     assert.ok(nodeSetupIdx > 0, "expected actions/setup-node@v4");
@@ -1413,20 +1640,43 @@ describe("github actions verify workflow", () => {
       pnpmSetupIdx < nodeSetupIdx,
       "pnpm/action-setup@v6 must run before actions/setup-node@v4",
     );
+    assert.ok(workflow.includes("uses: ./.github/actions/setup-workspace"));
     assert.ok(workflow.includes("fetch-depth: 0"));
-    assert.ok(workflow.includes('node-version: "24"'));
-    assert.ok(workflow.includes("pnpm install --frozen-lockfile"));
-    assert.ok(workflow.includes(".docs/"));
-    assert.ok(workflow.includes(".tickets/"));
+    assert.ok(setupAction.includes('node-version: "24"'));
+    assert.ok(setupAction.includes("pnpm install --frozen-lockfile"));
     assert.ok(
-      workflow.includes(
+      setupAction.includes(
         "pnpm --filter @tuke/app-web exec playwright install --with-deps chromium",
       ),
     );
+    assert.ok(workflow.includes(".docs/"));
+    assert.ok(workflow.includes(".tickets/"));
+    const jobBlocks = new Map();
+    for (const part of workflow.split(/\n(?= {2}[a-z0-9-]+:\n)/u)) {
+      const m = /^ {2}([a-z0-9-]+):/u.exec(part);
+      if (m) jobBlocks.set(m[1], part);
+    }
+    for (const job of ["code-check", "e2e", "mutations"]) {
+      const block = jobBlocks.get(job);
+      assert.ok(block, `missing job block ${job}`);
+      assert.ok(
+        block.includes('install-playwright: "true"'),
+        `${job} must install Playwright Chromium`,
+      );
+    }
+    const lintBlock = jobBlocks.get("lint");
+    assert.ok(lintBlock, "missing lint job block");
+    assert.ok(!lintBlock.includes("install-playwright"));
     assert.ok(workflow.includes("TUKE_DIFF_BASE"));
-    assert.ok(workflow.includes("run: task verify"));
+    assert.ok(workflow.includes("run: pnpm code-check"));
+    assert.ok(workflow.includes("run: pnpm check:coverage"));
+    assert.ok(workflow.includes("run: task verify:e2e"));
+    assert.ok(workflow.includes("shard: [1, 2, 3, 4]"));
+    assert.ok(workflow.includes("actions/cache@v4"));
+    assert.ok(workflow.includes(".cache/stryker-incremental"));
+    assert.ok(workflow.includes("--merge-reports .cache/mutation-shards"));
     assert.ok(
-      workflow.includes("pnpm verify:receipt:check -- --mechanical-only"),
+      workflow.includes("needs: [detect, lint, code-check, e2e, mutations]"),
     );
     assert.ok(
       workflow.includes("docker compose -f compose.services.yaml logs"),
@@ -1437,13 +1687,7 @@ describe("github actions verify workflow", () => {
     assert.ok(!workflow.includes("corepack enable"));
     assert.ok(workflow.includes("--no-renames"));
     assert.ok(!workflow.includes("grep -Evq"));
-    assert.ok(
-      workflow.includes(
-        "always() && steps.changes.outputs.docs_only != 'true'",
-      ),
-    );
     assert.ok(workflow.includes("include-hidden-files: true"));
-    assert.ok(workflow.includes(".verification/"));
   });
 
   it("gates actionlint and act workflow checks strictly to .github/ changes", () => {
@@ -1517,7 +1761,7 @@ describe("github actions verify workflow", () => {
   it("executes the workflow docs-only detection safely across large diffs, renames, and zero/empty pushes", () => {
     const workflow = readFileSync(".github/workflows/verify.yml", "utf8");
     const stepMatch =
-      /- name: Detect docs\/tickets-only changes[\s\S]*?run: \|\n(?<body>[\s\S]*?)\n\n {6}- name:/u.exec(
+      /- name: Detect docs\/tickets-only changes[\s\S]*?run: \|\n(?<body>[\s\S]*?)\n\n {2}lint:/u.exec(
         workflow,
       );
     assert.ok(stepMatch?.groups?.body, "could not extract detect step script");

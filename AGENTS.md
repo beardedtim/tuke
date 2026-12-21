@@ -16,3 +16,10 @@ Before claiming any code, UI, API, or infrastructure task is complete — and be
 Before creating branches, writing commit messages, or opening pull requests, read and follow
 `.docs/GIT_WORKFLOW.md` (branch prefixes, active imperative commit subjects with summary bodies,
 PR-only merges into `main`, and squash merges).
+
+# Parallel Work & Fast Iteration
+
+For multi-ticket epics or `>= 3` independent files, fan out file-scoped subagents (`invoke_subagent`
+with `workspace: "share"` or `run_workflow`) and land tickets incrementally. Iterate with
+`pnpm check:files -- <paths>` and `pnpm check:mutations -- <files>` before running full
+`task verify`.

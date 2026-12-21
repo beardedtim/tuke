@@ -1,0 +1,138 @@
+[
+  ["Gen", "Genesis", ["genesis", "gen", "gn"]],
+  ["Exod", "Exodus", ["exodus", "exod", "ex", "exo"]],
+  ["Lev", "Leviticus", ["leviticus", "lev", "lv"]],
+  ["Num", "Numbers", ["numbers", "num", "nm", "nb"]],
+  ["Deut", "Deuteronomy", ["deuteronomy", "deut", "dt", "deu"]],
+  ["Josh", "Joshua", ["joshua", "josh", "jos", "jsh"]],
+  ["Judg", "Judges", ["judges", "judg", "jdg", "jg"]],
+  ["Ruth", "Ruth", ["ruth", "rth", "ru"]],
+  ["1Sam", "1 Samuel", ["1 samuel", "1sam", "1sa", "1 sam", "i samuel"]],
+  ["2Sam", "2 Samuel", ["2 samuel", "2sam", "2sa", "2 sam", "ii samuel"]],
+  ["1Kgs", "1 Kings", ["1 kings", "1kgs", "1ki", "1 kgs", "1 kg", "i kings"]],
+  ["2Kgs", "2 Kings", ["2 kings", "2kgs", "2ki", "2 kgs", "2 kg", "ii kings"]],
+  [
+    "1Chr",
+    "1 Chronicles",
+    ["1 chronicles", "1chr", "1ch", "1 chr", "i chronicles"]
+  ],
+  [
+    "2Chr",
+    "2 Chronicles",
+    ["2 chronicles", "2chr", "2ch", "2 chr", "ii chronicles"]
+  ],
+  ["Ezra", "Ezra", ["ezra", "ezr"]],
+  ["Neh", "Nehemiah", ["nehemiah", "neh", "ne"]],
+  ["Esth", "Esther", ["esther", "esth", "est"]],
+  ["Job", "Job", ["job", "jb"]],
+  ["Ps", "Psalms", ["psalms", "psalm", "ps", "pss", "psa"]],
+  ["Prov", "Proverbs", ["proverbs", "proverb", "prov", "prv", "pr"]],
+  ["Eccl", "Ecclesiastes", ["ecclesiastes", "eccl", "ecc", "qoh", "qohelet"]],
+  [
+    "Song",
+    "Song of Solomon",
+    [
+      "song of solomon",
+      "song of songs",
+      "song",
+      "sg",
+      "sos",
+      "cant",
+      "canticles"
+    ]
+  ],
+  ["Isa", "Isaiah", ["isaiah", "isa", "is"]],
+  ["Jer", "Jeremiah", ["jeremiah", "jer", "je", "jr"]],
+  ["Lam", "Lamentations", ["lamentations", "lam", "la"]],
+  ["Ezek", "Ezekiel", ["ezekiel", "ezek", "eze", "ezk"]],
+  ["Dan", "Daniel", ["daniel", "dan", "da", "dn"]],
+  ["Hos", "Hosea", ["hosea", "hos", "ho"]],
+  ["Joel", "Joel", ["joel", "jl", "joe"]],
+  ["Amos", "Amos", ["amos", "am"]],
+  ["Obad", "Obadiah", ["obadiah", "obad", "ob"]],
+  ["Jonah", "Jonah", ["jonah", "jon", "jnh"]],
+  ["Mic", "Micah", ["micah", "mic", "mc"]],
+  ["Nah", "Nahum", ["nahum", "nah", "na"]],
+  ["Hab", "Habakkuk", ["habakkuk", "hab", "hb"]],
+  ["Zeph", "Zephaniah", ["zephaniah", "zeph", "zep", "zp"]],
+  ["Hag", "Haggai", ["haggai", "hag", "hg"]],
+  ["Zech", "Zechariah", ["zechariah", "zech", "zec", "zc"]],
+  ["Mal", "Malachi", ["malachi", "mal", "ml"]],
+  ["Tob", "Tobit", ["tobit", "tob", "tb"]],
+  ["Jdt", "Judith", ["judith", "jdt", "jdth"]],
+  [
+    "EsthGr",
+    "Additions to Esther",
+    ["esthgr", "additions to esther", "greek esther"]
+  ],
+  ["Wis", "Wisdom", ["wisdom", "wisdom of solomon", "wis", "wisd"]],
+  ["Sir", "Sirach", ["sirach", "sir", "ecclus", "ecclesiasticus", "ben sira"]],
+  ["Bar", "Baruch", ["baruch", "bar"]],
+  ["EpJer", "Letter of Jeremiah", ["epjer", "letter of jeremiah"]],
+  ["PrAzar", "Prayer of Azariah", ["prazar", "prayer of azariah", "sgthree"]],
+  ["Sus", "Susanna", ["susanna", "sus"]],
+  ["Bel", "Bel and the Dragon", ["bel", "bel and the dragon"]],
+  [
+    "1Macc",
+    "1 Maccabees",
+    ["1 maccabees", "1macc", "1maccabees", "1 mac", "i maccabees"]
+  ],
+  [
+    "2Macc",
+    "2 Maccabees",
+    ["2 maccabees", "2macc", "2maccabees", "2 mac", "ii maccabees"]
+  ],
+  ["3Macc", "3 Maccabees", ["3 maccabees", "3macc", "3 mac", "iii maccabees"]],
+  ["4Macc", "4 Maccabees", ["4 maccabees", "4macc", "4 mac", "iv maccabees"]],
+  ["1Esd", "1 Esdras", ["1 esdras", "1esd", "1 esd", "i esdras"]],
+  ["2Esd", "2 Esdras", ["2 esdras", "2esd", "2 esd", "ii esdras", "4 ezra"]],
+  ["PrMan", "Prayer of Manasseh", ["prman", "prayer of manasseh"]],
+  ["AddPs", "Psalm 151", ["addps", "psalm 151", "ps 151"]],
+  ["Matt", "Matthew", ["matthew", "matt", "mt"]],
+  ["Mark", "Mark", ["mark", "mk", "mrk", "mr"]],
+  ["Luke", "Luke", ["luke", "lk", "luk"]],
+  ["John", "John", ["john", "jn", "jhn", "joh"]],
+  ["Acts", "Acts", ["acts", "act", "ac"]],
+  ["Rom", "Romans", ["romans", "rom", "rm", "ro"]],
+  [
+    "1Cor",
+    "1 Corinthians",
+    ["1 corinthians", "1cor", "1co", "1 cor", "i corinthians"]
+  ],
+  [
+    "2Cor",
+    "2 Corinthians",
+    ["2 corinthians", "2cor", "2co", "2 cor", "ii corinthians"]
+  ],
+  ["Gal", "Galatians", ["galatians", "gal", "ga"]],
+  ["Eph", "Ephesians", ["ephesians", "eph", "ep"]],
+  ["Phil", "Philippians", ["philippians", "phil", "php", "pp"]],
+  ["Col", "Colossians", ["colossians", "col", "co"]],
+  [
+    "1Thess",
+    "1 Thessalonians",
+    ["1 thessalonians", "1thess", "1th", "1 thess", "i thessalonians"]
+  ],
+  [
+    "2Thess",
+    "2 Thessalonians",
+    ["2 thessalonians", "2thess", "2th", "2 thess", "ii thessalonians"]
+  ],
+  ["1Tim", "1 Timothy", ["1 timothy", "1tim", "1ti", "1 tim", "i timothy"]],
+  ["2Tim", "2 Timothy", ["2 timothy", "2tim", "2ti", "2 tim", "ii timothy"]],
+  ["Titus", "Titus", ["titus", "tit", "ti"]],
+  ["Phlm", "Philemon", ["philemon", "phlm", "phm"]],
+  ["Heb", "Hebrews", ["hebrews", "heb", "he"]],
+  ["Jas", "James", ["james", "jas", "jm"]],
+  ["1Pet", "1 Peter", ["1 peter", "1pet", "1pe", "1 pet", "1 pt", "i peter"]],
+  ["2Pet", "2 Peter", ["2 peter", "2pet", "2pe", "2 pet", "2 pt", "ii peter"]],
+  ["1John", "1 John", ["1 john", "1john", "1jn", "1jo", "1 jn", "i john"]],
+  ["2John", "2 John", ["2 john", "2john", "2jn", "2jo", "2 jn", "ii john"]],
+  ["3John", "3 John", ["3 john", "3john", "3jn", "3jo", "3 jn", "iii john"]],
+  ["Jude", "Jude", ["jude", "jud", "jd"]],
+  [
+    "Rev",
+    "Revelation",
+    ["revelation", "revelations", "rev", "rv", "apoc", "apocalypse"]
+  ]
+]

@@ -1,6 +1,18 @@
 services:
   db:
     image: paradedb/paradedb:0.28.2
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=4GB
+      - -c
+      - maintenance_work_mem=1GB
+      - -c
+      - work_mem=32MB
+    mem_limit: 8g
+    shm_size: 1g
     environment:
       POSTGRES_USER: tuke
       POSTGRES_PASSWORD: tuke

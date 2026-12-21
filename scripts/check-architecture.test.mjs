@@ -268,4 +268,16 @@ describe("check-architecture", () => {
       },
     );
   });
+
+  it("ignores files under data/ when scanning for suppressions", () => {
+    withWorkspace(
+      {
+        "data/corpus/sample.ts": "// @ts-ignore\nexport const ignored = 1;\n",
+      },
+      (res) => {
+        assert.equal(res.ok, true);
+        assert.deepEqual(res.errors, []);
+      },
+    );
+  });
 });

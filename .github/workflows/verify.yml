@@ -13,31 +13,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
+  detect:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: "pnpm"
-
-      - name: Setup Task
-        uses: arduino/setup-task@v2
-        with:
-          version: "3.x"
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
 
       - name: Detect docs/tickets-only changes
         id: changes
@@ -74,33 +59,77 @@ jobs:
           if [[ "$DOCS_ONLY" == "true" ]]; then
             echo "Only .docs/ or .tickets/ files changed; using fast lint path."
           else
-            echo "Code/UI/API/infra changes detected (or full diff required); running full task verify."
+            echo "Code/UI/API/infra changes detected (or full diff required); running parallel verification jobs."
           fi
 
+  lint:
+    needs: detect
+    if: needs.detect.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
       - name: Run Biome check (docs/tickets fast-path)
-        if: steps.changes.outputs.docs_only == 'true'
         run: pnpm check:lint
 
-      - name: Install Playwright Chromium
-        if: steps.changes.outputs.docs_only != 'true'
-        run: pnpm --filter @tuke/app-web exec playwright install --with-deps chromium
+  code-check:
+    needs: detect
+    if: needs.detect.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Seed web environment file
-        if: steps.changes.outputs.docs_only != 'true'
-        run: cp apps/web/.env.example apps/web/.env
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+        with:
+          install-playwright: "true"
 
-      - name: Run full verification suite
-        if: steps.changes.outputs.docs_only != 'true'
+      - name: Run static checks and unit tests
+        run: pnpm code-check
+
+      - name: Run V8 diff coverage check
         env:
           CI: "true"
           TUKE_DIFF_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
-        run: task verify
+        run: pnpm check:coverage
 
-      - name: Verify stamped mechanical receipt
-        if: steps.changes.outputs.docs_only != 'true'
+  e2e:
+    needs: detect
+    if: needs.detect.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+        with:
+          install-playwright: "true"
+
+      - name: Setup Task
+        uses: arduino/setup-task@v2
+        with:
+          version: "3.x"
+
+      - name: Seed web environment file
+        run: cp apps/web/.env.example apps/web/.env
+
+      - name: Run Playwright E2E and telemetry checks
         env:
           CI: "true"
-        run: pnpm verify:receipt:check -- --mechanical-only
+        run: task verify:e2e
 
       - name: Collect Docker service diagnostics on failure
         if: ${{ failure() }}
@@ -108,14 +137,12 @@ jobs:
           docker compose -f compose.services.yaml ps || true
           docker compose -f compose.services.yaml logs --no-color --tail=200 || true
 
-      - name: Upload verification artifacts
+      - name: Upload Playwright artifacts
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: verify-artifacts
+          name: playwright-artifacts
           path: |
-            .cache/verify-receipt.json
-            .verification/
             apps/web/playwright-report/
             apps/web/test-results/
           include-hidden-files: true
@@ -123,5 +150,111 @@ jobs:
           retention-days: 7
 
       - name: Tear down Docker backing services
-        if: ${{ always() && steps.changes.outputs.docs_only != 'true' }}
+        if: ${{ always() }}
         run: docker compose -f compose.services.yaml down -v
+
+  mutations:
+    needs: detect
+    if: needs.detect.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+        with:
+          install-playwright: "true"
+
+      - name: Cache Stryker incremental state
+        uses: actions/cache@v4
+        with:
+          path: .cache/stryker-incremental
+          key: stryker-inc-${{ runner.os }}-s${{ matrix.shard }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            stryker-inc-${{ runner.os }}-s${{ matrix.shard }}-${{ github.ref_name }}-
+            stryker-inc-${{ runner.os }}-s${{ matrix.shard }}-main-
+
+      - name: Run Stryker diff mutation shard ${{ matrix.shard }}/4
+        env:
+          CI: "true"
+          TUKE_DIFF_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+        run: node scripts/check-diff-mutations.mjs --shard "${{ matrix.shard }}/4" --report-out ".cache/mutation-shards/shard-${{ matrix.shard }}"
+
+      - name: Upload mutation shard report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-shard-${{ matrix.shard }}
+          path: .cache/mutation-shards/shard-${{ matrix.shard }}
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+  verify:
+    needs: [detect, lint, code-check, e2e, mutations]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        if: needs.detect.result == 'success' && needs.detect.outputs.docs_only != 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        if: needs.detect.result == 'success' && needs.detect.outputs.docs_only != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Download mutation shard reports
+        if: needs.detect.result == 'success' && needs.detect.outputs.docs_only != 'true' && needs.mutations.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: mutation-shard-*
+          path: .cache/mutation-shards
+          merge-multiple: false
+
+      - name: Merge and gate mutation shard reports
+        if: needs.detect.outputs.docs_only != 'true' && needs.mutations.result == 'success'
+        run: node scripts/check-diff-mutations.mjs --merge-reports .cache/mutation-shards
+
+      - name: Evaluate verification job results
+        env:
+          DOCS_ONLY: ${{ needs.detect.outputs.docs_only }}
+          DETECT_RESULT: ${{ needs.detect.result }}
+          LINT_RESULT: ${{ needs.lint.result }}
+          CODE_CHECK_RESULT: ${{ needs.code-check.result }}
+          E2E_RESULT: ${{ needs.e2e.result }}
+          MUTATIONS_RESULT: ${{ needs.mutations.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$DETECT_RESULT" != "success" ]]; then
+            echo "detect job ended with: $DETECT_RESULT" >&2
+            exit 1
+          fi
+          if [[ "$DOCS_ONLY" == "true" ]]; then
+            if [[ "$LINT_RESULT" != "success" ]]; then
+              echo "lint job ended with: $LINT_RESULT" >&2
+              exit 1
+            fi
+            echo "Docs/tickets fast-path passed."
+            exit 0
+          fi
+          FAILED=0
+          for pair in "code-check:$CODE_CHECK_RESULT" "e2e:$E2E_RESULT" "mutations:$MUTATIONS_RESULT"; do
+            name="${pair%%:*}"
+            status="${pair#*:}"
+            if [[ "$status" != "success" ]]; then
+              echo "$name job ended with: $status" >&2
+              FAILED=1
+            fi
+          done
+          exit "$FAILED"

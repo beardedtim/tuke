@@ -81,6 +81,9 @@ export default defineConfig({
   },
   server: {
     proxy,
+    watch: {
+      ignored: ["**/data/**"],
+    },
   },
   preview: {
     proxy,

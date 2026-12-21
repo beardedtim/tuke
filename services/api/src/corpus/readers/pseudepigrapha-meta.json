@@ -1,0 +1,13 @@
+{
+  "1-enoch": ["1 Enoch", "to-300"],
+  "2-baruch": ["2 Baruch", "to-300"],
+  "2-enoch": ["2 Enoch", null],
+  "3-baruch": ["3 Baruch", "to-300"],
+  "apocalypse-of-moses": ["Apocalypse of Moses", "to-300"],
+  "life-of-adam-and-eve": ["Life of Adam and Eve", "to-300"],
+  "psalms-of-solomon": ["Psalms of Solomon", "to-300"],
+  "sibylline-oracles": ["Sibylline Oracles", null],
+  "slavonic-life-of-adam-and-eve": ["Slavonic Life of Adam and Eve", null],
+  "story-of-ahikar": ["Story of Ahikar", "to-300"],
+  "testament-of-job": ["Testament of Job", "to-300"]
+}

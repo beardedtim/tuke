@@ -58,6 +58,7 @@ const IGNORED_DIRS = new Set([
   "playwright-report",
   "test-results",
   "blob-report",
+  "data",
 ]);
 
 const SUPPRESSIONS_FILE = ".suppressions.txt";

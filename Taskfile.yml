@@ -250,3 +250,24 @@ tasks:
     desc: Show status of full dev stack
     cmds:
       - docker compose -f compose.dev.yaml ps
+
+  corpus:copy-from-soren:
+    desc: Copy local soren corpus, catalogue, and eval files into gitignored data/
+    cmds:
+      - test -d ../soren/corpus
+      - test -d ../soren/data/catalogue
+      - test -d ../soren/data/eval
+      - mkdir -p data
+      - cp -a ../soren/corpus data/corpus
+      - cp -a ../soren/data/catalogue data/catalogue
+      - cp -a ../soren/data/eval data/eval
+
+  corpus:index:
+    desc: Index local gitignored data/corpus into ParadeDB (pass source/flags after --)
+    cmds:
+      - pnpm --filter @tuke/service-api corpus index {{.CLI_ARGS}}
+
+  corpus:stats:
+    desc: Print indexed corpus statistics from ParadeDB
+    cmds:
+      - pnpm --filter @tuke/service-api corpus stats

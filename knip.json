@@ -4,7 +4,8 @@
     "**/.stryker-tmp/**",
     "**/.verification/**",
     "**/dist/**",
-    "**/coverage/**"
+    "**/coverage/**",
+    "data/**"
   ],
   "workspaces": {
     ".": {
@@ -27,7 +28,8 @@
       "project": ["src/**/*.{ts,tsx}", "e2e/**/*.ts", "*.config.ts"]
     },
     "services/api": {
-      "project": ["src/**/*.ts", "test/**/*.ts", "*.config.ts"]
+      "entry": ["src/main.ts", "bin/corpus.ts"],
+      "project": ["src/**/*.ts", "bin/**/*.ts", "test/**/*.ts", "*.config.ts"]
     },
     "services/together-twin": {
       "project": ["src/**/*.ts", "test/**/*.ts", "*.config.ts"]
