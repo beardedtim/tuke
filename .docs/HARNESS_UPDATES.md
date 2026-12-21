@@ -80,9 +80,9 @@ Design principle (from `writing-for-agents` + `/retro`): keep `AGENTS.md` tiny (
 
 ### Changes to Make
 
-- [ ] **`Taskfile.yml` (`task aimock:validate`) & `package.json` (`pnpm aimock:validate`):** Run `ghcr.io/copilotkit/aimock:1.60.0`'s `validateFixtures` + `jscpd` check against `infra/aimock/fixtures/*.json` in a single one-liner.
-- [ ] **`infra/aimock/README.md` (short 15-line reference):** Note `aimock:1.60.0`'s collapsed fixture shape (`id`, `created`, `model`, `systemFingerprint`, `finishReason`, `reasoning` -> `delta.reasoning_content`, `toolCalls`, `content`) and why collapsed fixtures are preferred over verbose `raw.events` under zero-threshold `jscpd`.
-- [ ] **Host toolchain (`Taskfile.yml` `install` check or machine setup):** Install `ripgrep` (`sudo apt install ripgrep`) on the workstation.
+- [x] **`Taskfile.yml` (`task aimock:validate`) & `package.json` (`pnpm aimock:validate`):** Run `ghcr.io/copilotkit/aimock:1.60.0`'s `validateFixtures` + `jscpd` check against `infra/aimock/fixtures/*.json` in a single one-liner.
+- [x] **`infra/aimock/README.md` (short 15-line reference):** Note `aimock:1.60.0`'s collapsed fixture shape (`id`, `created`, `model`, `systemFingerprint`, `finishReason`, `reasoning` -> `delta.reasoning_content`, `toolCalls`, `content`) and why collapsed fixtures are preferred over verbose `raw.events` under zero-threshold `jscpd`.
+- [x] **Host toolchain (`Taskfile.yml` `install` check or machine setup):** Install `ripgrep` (`sudo apt install ripgrep`) on the workstation.
 
 ---
 

@@ -17,6 +17,7 @@
     "check:unused": "knip",
     "check:dupes": "jscpd",
     "check:workflows": "node scripts/check-workflows.mjs --lint-only --force",
+    "aimock:validate": "node scripts/validate-aimock-fixtures.mjs",
     "ci:local": "node scripts/check-workflows.mjs --act-only --force",
     "check:coverage": "node scripts/check-diff-coverage.mjs",
     "check:mutations": "node scripts/check-diff-mutations.mjs",

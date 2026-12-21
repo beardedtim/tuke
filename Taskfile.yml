@@ -135,6 +135,11 @@ tasks:
     cmds:
       - pnpm check:workflows
 
+  aimock:validate:
+    desc: Validate infra/aimock/fixtures/*.json with pinned aimock container and jscpd
+    cmds:
+      - pnpm aimock:validate
+
   ci:local:
     desc: Smoke-test .github/workflows/verify.yml locally in Docker using nektos/act
     cmds:
