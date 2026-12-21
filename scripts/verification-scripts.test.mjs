@@ -48,7 +48,12 @@ import {
   sanitizeProofSlug,
   toBundleRelativePath,
 } from "./proof-paths.mjs";
-import { inspectAgentShellCommand } from "./verify-gate-guard.mjs";
+import {
+  ENV_SECRET_DENY_REASON,
+  inspectAgentFileRead,
+  inspectAgentShellCommand,
+  isProtectedEnvPath,
+} from "./verify-gate-guard.mjs";
 import {
   attestVerifyReceipt,
   checkVerifyReceipt,
@@ -1675,9 +1680,9 @@ describe("git-identity and agy-pre-tool-hook", () => {
 
     const gitCommands = [
       "git status",
-      "cd sub && git commit -m 'msg'",
-      "/usr/bin/git push origin main",
-      "git commit -m \"$(cat <<'EOF'\nhello\nEOF\n)\"",
+      "cd sub && git diff --stat",
+      "/usr/bin/git fetch origin",
+      "git log -n 1 --format='%h'",
     ];
     const expectedPrefix = formatAgentGitExportPrefix("/home/test's dir");
     assert.ok(
@@ -1703,19 +1708,150 @@ describe("git-identity and agy-pre-tool-hook", () => {
     }
   });
 
+  it("enforces verify-gate and .env secret denylist across Antigravity and OpenCode guards", () => {
+    // Protected .env paths are blocked, .env.example and regular files are allowed
+    for (const secretPath of [
+      ".env",
+      "services/api/.env.dev",
+      "/home/mothew/Projects/tuke/services/api/.env.dev",
+      "apps/web/.env.local",
+      "services\\api\\.env.production",
+    ]) {
+      assert.equal(isProtectedEnvPath(secretPath), true);
+      assert.equal(inspectAgentFileRead(secretPath), ENV_SECRET_DENY_REASON);
+      for (const toolName of ["read_file", "view_file"]) {
+        assert.deepEqual(
+          handlePreToolUse({
+            toolCall: { name: toolName, args: { Path: secretPath } },
+          }),
+          { decision: "deny", reason: ENV_SECRET_DENY_REASON },
+        );
+      }
+    }
+
+    for (const allowedPath of [
+      ".env.example",
+      "services/api/.env.example",
+      "services/api/src/env.dev.ts",
+      "README.md",
+    ]) {
+      assert.equal(isProtectedEnvPath(allowedPath), false);
+      assert.equal(inspectAgentFileRead(allowedPath), undefined);
+      assert.deepEqual(
+        handlePreToolUse({
+          toolCall: { name: "read_file", args: { Path: allowedPath } },
+        }),
+        { decision: "allow" },
+      );
+    }
+
+    withSimpleRepo("tuke-agy-guard-", (repo) => {
+      // Direct shell reads of .env secret files are denied
+      const forbiddenShellCommands = [
+        "cat services/api/.env.dev",
+        "head -n 5 .env",
+        "grep TOGETHER services/api/.env.dev",
+        "rg KEY services/api/.env.local",
+        "source services/api/.env.dev",
+        ". services/api/.env.dev",
+        "cat < services/api/.env.dev",
+        'sh -c "cat services/api/.env.dev"',
+        `node -e "console.log(fs.readFileSync('services/api/.env.dev', 'utf8'))"`,
+        `python3 -c "print(open('services/api/.env.dev').read())"`,
+      ];
+      for (const cmd of forbiddenShellCommands) {
+        assert.equal(
+          inspectAgentShellCommand(repo, cmd, {
+            committerSessionId: "conv_1",
+          }),
+          ENV_SECRET_DENY_REASON,
+          `expected deny for: ${cmd}`,
+        );
+        const hookRes = handlePreToolUse({
+          cwd: repo,
+          conversationId: "conv_1",
+          toolCall: { name: "run_command", args: { CommandLine: cmd } },
+        });
+        assert.deepEqual(hookRes, {
+          decision: "deny",
+          reason: ENV_SECRET_DENY_REASON,
+        });
+      }
+
+      // Allowed .env.example reads and Node --env-file local dev invocations pass
+      const allowedShellCommands = [
+        "cat services/api/.env.example",
+        "grep TOGETHER services/api/.env.example",
+        "node --env-file-if-exists=.env.dev --watch src/main.ts",
+        "node --env-file=.env.dev src/main.ts",
+        "node --env-file-if-exists services/api/.env.dev src/main.ts",
+      ];
+      for (const cmd of allowedShellCommands) {
+        assert.equal(
+          inspectAgentShellCommand(repo, cmd, {
+            committerSessionId: "conv_1",
+          }),
+          undefined,
+          `expected allow for: ${cmd}`,
+        );
+        const hookRes = handlePreToolUse({
+          cwd: repo,
+          conversationId: "conv_1",
+          toolCall: { name: "run_command", args: { CommandLine: cmd } },
+        });
+        assert.equal(hookRes.decision, "allow");
+      }
+
+      // Unverified git commit and --no-verify bypass are denied by verify-gate via PreToolUse
+      writeFileSync(join(repo, "app.ts"), "export const v = 2;\n", "utf8");
+      const unverifiedCommit = handlePreToolUse({
+        cwd: repo,
+        conversationId: "conv_1",
+        toolCall: {
+          name: "run_command",
+          args: { CommandLine: 'git commit -m "unverified"' },
+        },
+      });
+      assert.equal(unverifiedCommit.decision, "deny");
+      assert.match(unverifiedCommit.reason, /Cannot run `git commit`/u);
+
+      const noVerifyCommit = handlePreToolUse({
+        cwd: repo,
+        conversationId: "conv_1",
+        toolCall: {
+          name: "run_command",
+          args: { CommandLine: 'git commit --no-verify -m "bypass"' },
+        },
+      });
+      assert.equal(noVerifyCommit.decision, "deny");
+      assert.match(noVerifyCommit.reason, /Bypassing git verification hooks/u);
+    });
+
+    // OpenCode verify-gate plugin wires inspectAgentFileRead for read tool parity
+    const openCodePlugin = readFileSync(
+      ".opencode/plugins/verify-gate/index.ts",
+      "utf8",
+    );
+    assert.ok(openCodePlugin.includes("inspectAgentFileRead"));
+  });
+
   it("executes .agents/hooks.json command end-to-end and wires pre-commit/pre-push before is-exempt", () => {
     const hooksConfig = JSON.parse(readFileSync(".agents/hooks.json", "utf8"));
-    const hookCmd = hooksConfig["git-identity"].PreToolUse[0].hooks[0].command;
+    const group = hooksConfig["verify-gate-and-git-identity"].PreToolUse[0];
+    assert.equal(group.matcher, "run_command|read_file|view_file");
+    const hookCmd = group.hooks[0].command;
     assert.equal(hookCmd, "node ../scripts/agy-pre-tool-hook.mjs");
 
     const stdout = execFileSync("sh", ["-c", hookCmd], {
       cwd: ".agents",
       input: JSON.stringify({
         hookEventName: "PreToolUse",
+        cwd: process.cwd(),
+        conversationId: "conv_test",
         toolCall: {
           id: "call_1",
           name: "run_command",
-          args: { CommandLine: "git push -u origin main" },
+          args: { CommandLine: "git status" },
         },
       }),
       encoding: "utf8",
@@ -1724,8 +1860,25 @@ describe("git-identity and agy-pre-tool-hook", () => {
     assert.equal(parsed.decision, "allow");
     assert.match(
       parsed.overwrite.CommandLine,
-      /^export GIT_AUTHOR_NAME='beardedtim-agent'.*GIT_SSH_COMMAND='ssh -i .*id_ed25519_machine -o IdentitiesOnly=yes'\ngit push -u origin main$/u,
+      /^export GIT_AUTHOR_NAME='beardedtim-agent'.*GIT_SSH_COMMAND='ssh -i .*id_ed25519_machine -o IdentitiesOnly=yes'\ngit status$/u,
     );
+
+    const denyEnvOut = execFileSync("sh", ["-c", hookCmd], {
+      cwd: ".agents",
+      input: JSON.stringify({
+        hookEventName: "PreToolUse",
+        toolCall: {
+          id: "call_2",
+          name: "read_file",
+          args: { Path: "/home/mothew/Projects/tuke/services/api/.env.dev" },
+        },
+      }),
+      encoding: "utf8",
+    });
+    assert.deepEqual(JSON.parse(denyEnvOut), {
+      decision: "deny",
+      reason: ENV_SECRET_DENY_REASON,
+    });
 
     // Malformed stdin fails open with {"decision":"allow"}
     const fallbackOut = execFileSync("sh", ["-c", hookCmd], {

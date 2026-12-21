@@ -32,11 +32,11 @@ Design principle (from `writing-for-agents` + `/retro`): keep `AGENTS.md` tiny (
 
 ### Changes to Make
 
-- [ ] **`.agents/hooks.json` (`PreToolUse`):**
+- [x] **`.agents/hooks.json` (`PreToolUse`):**
   - On `run_command`: run `inspectAgentShellCommand` from `scripts/verify-gate-guard.mjs` (passing `conversationId` from the hook's stdin JSON as `committerSessionId`) and return `{"decision": "deny", "reason": "..."}` on violations.
   - On `read_file` / `view_file` (and shell commands directly reading `.env` / `.env.*` other than `.env.example`): return `{"decision": "deny", "reason": "Reading .env secret files is forbidden; inspect .env.example or pass --env-file to Node in local dev."}`.
-- [ ] **OpenCode parity (`.opencode/plugins/verify-gate/index.ts`):** Apply the same `.env` / `.env.*` (excluding `.env.example`) read guard on OpenCode `read` / `shell` tool hooks.
-- [ ] **Unit tests (`scripts/verification-scripts.test.mjs`):** Cover `.env.dev` read denials while allowing `.env.example` and `node --env-file-if-exists=.env.dev`.
+- [x] **OpenCode parity (`.opencode/plugins/verify-gate/index.ts`):** Apply the same `.env` / `.env.*` (excluding `.env.example`) read guard on OpenCode `read` / `shell` tool hooks.
+- [x] **Unit tests (`scripts/verification-scripts.test.mjs`):** Cover `.env.dev` read denials while allowing `.env.example` and `node --env-file-if-exists=.env.dev`.
 
 ---
 

@@ -71,9 +71,86 @@ const RECEIPT_MUTATING_CMD =
   /(?:^|[\s;&|])(?:\/[^\s;&|]*\/)?(?:tee|cp|mv|rm|truncate|dd|install|ln|chmod|chown|touch|sed\s+-i|perl\s+-i|python3?|node)\b/u;
 const READ_ONLY_RECEIPT_CMD =
   /^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:\/[^\s]*\/)?(?:cat|head|tail|less|more|grep|rg|jq|stat|ls|wc)\b/u;
+const ENV_READ_COMMANDS = new Set([
+  "cat",
+  "head",
+  "tail",
+  "less",
+  "more",
+  "nl",
+  "tac",
+  "rev",
+  "od",
+  "hexdump",
+  "xxd",
+  "strings",
+  "base64",
+  "bat",
+  "batcat",
+  "grep",
+  "egrep",
+  "fgrep",
+  "rg",
+  "ag",
+  "ack",
+  "sed",
+  "awk",
+  "gawk",
+  "mawk",
+  "cut",
+  "sort",
+  "uniq",
+  "diff",
+  "cmp",
+  "comm",
+  "source",
+  ".",
+  "cp",
+  "tee",
+]);
+const INLINE_SCRIPT_COMMANDS = new Set([
+  "node",
+  "bun",
+  "deno",
+  "python",
+  "python3",
+  "perl",
+  "ruby",
+]);
+const INLINE_EVAL_FLAGS = new Set([
+  "-e",
+  "--eval",
+  "-p",
+  "--print",
+  "-c",
+  "-E",
+]);
+const INPUT_REDIRECT_REGEX = /<\s*["']?([^\s;&|)'"`]+)["']?/gu;
+const EMBEDDED_ENV_PATH_REGEX =
+  /(?:^|['"`(\s/,=])((?:[^\s'"`(),=]*\/)?\.env(?:\.[A-Za-z0-9._-]+)?)(?=$|['"`)\s,;])/gu;
 const SHELL_C_REGEX =
   /(?:^|[\s;&|])(?:\/[^\s;&|]*\/)?(?:sh|bash|zsh|dash)\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*c\s+(?:"((?:\\.|[^"\\])*)"|'([^']*)'|(\S+))/gu;
 const BACKTICK_REGEX = /`([^`]+)`/gu;
+
+export const ENV_SECRET_DENY_REASON =
+  "Reading .env secret files is forbidden; inspect .env.example or pass --env-file to Node in local dev.";
+
+export function isProtectedEnvPath(filePath) {
+  if (typeof filePath !== "string") return false;
+  const trimmed = filePath.trim().replace(/^['"]|['"]$/gu, "");
+  if (!trimmed) return false;
+  const normalized = trimmed.replaceAll("\\", "/");
+  const base = normalized.includes("/")
+    ? normalized.slice(normalized.lastIndexOf("/") + 1)
+    : normalized;
+  return (
+    base === ".env" || (base.startsWith(".env.") && base !== ".env.example")
+  );
+}
+
+export function inspectAgentFileRead(filePath) {
+  return isProtectedEnvPath(filePath) ? ENV_SECRET_DENY_REASON : undefined;
+}
 
 function stripQuotedText(segment) {
   return segment
@@ -250,7 +327,7 @@ function collectPayloads(command, depth = 0, out = []) {
   return out;
 }
 
-function parseGitInvocation(tokens) {
+function skipCommandWrappers(tokens) {
   let i = 0;
 
   while (i < tokens.length) {
@@ -274,7 +351,7 @@ function parseGitInvocation(tokens) {
     if (base === "command") {
       i++;
       while (i < tokens.length && tokens[i].startsWith("-")) {
-        if (tokens[i] === "-v" || tokens[i] === "-V") return null;
+        if (tokens[i] === "-v" || tokens[i] === "-V") return -1;
         i++;
       }
       continue;
@@ -300,7 +377,66 @@ function parseGitInvocation(tokens) {
     break;
   }
 
-  if (i >= tokens.length) return null;
+  return i;
+}
+
+function segmentReadsProtectedEnv(trimmed, tokens) {
+  for (const match of trimmed.matchAll(INPUT_REDIRECT_REGEX)) {
+    if (isProtectedEnvPath(match[1])) return true;
+  }
+
+  const cmdIdx = skipCommandWrappers(tokens);
+  if (cmdIdx < 0 || cmdIdx >= tokens.length) return false;
+  const cmdTok = tokens[cmdIdx];
+  const cmdBase = cmdTok.includes("/")
+    ? cmdTok.slice(cmdTok.lastIndexOf("/") + 1)
+    : cmdTok;
+  const args = tokens.slice(cmdIdx + 1);
+
+  if (ENV_READ_COMMANDS.has(cmdBase)) {
+    return args.some((arg) => {
+      if (isProtectedEnvPath(arg)) return true;
+      const eqIdx = arg.indexOf("=");
+      return eqIdx > 0 && isProtectedEnvPath(arg.slice(eqIdx + 1));
+    });
+  }
+
+  if (INLINE_SCRIPT_COMMANDS.has(cmdBase)) {
+    const isNodeRuntime =
+      cmdBase === "node" || cmdBase === "bun" || cmdBase === "deno";
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i];
+      if (
+        isNodeRuntime &&
+        (arg === "--env-file" || arg === "--env-file-if-exists")
+      ) {
+        i++;
+        continue;
+      }
+      if (
+        isNodeRuntime &&
+        (arg.startsWith("--env-file=") ||
+          arg.startsWith("--env-file-if-exists="))
+      ) {
+        continue;
+      }
+      if (INLINE_EVAL_FLAGS.has(arg) && args[i + 1]) {
+        for (const match of args[i + 1].matchAll(EMBEDDED_ENV_PATH_REGEX)) {
+          if (isProtectedEnvPath(match[1])) return true;
+        }
+        i++;
+        continue;
+      }
+      if (isProtectedEnvPath(arg)) return true;
+    }
+  }
+
+  return false;
+}
+
+function parseGitInvocation(tokens) {
+  let i = skipCommandWrappers(tokens);
+  if (i < 0 || i >= tokens.length) return null;
   const cmdTok = tokens[i];
   const cmdBase = cmdTok.includes("/")
     ? cmdTok.slice(cmdTok.lastIndexOf("/") + 1)
@@ -426,6 +562,10 @@ export function inspectAgentShellCommand(root, command, options = {}) {
       }
 
       const tokens = tokenizeShellSegment(trimmed);
+      if (segmentReadsProtectedEnv(trimmed, tokens)) {
+        return ENV_SECRET_DENY_REASON;
+      }
+
       const git = parseGitInvocation(tokens);
       if (!git) continue;
 

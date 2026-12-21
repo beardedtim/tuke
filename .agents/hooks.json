@@ -1,8 +1,8 @@
 {
-  "git-identity": {
+  "verify-gate-and-git-identity": {
     "PreToolUse": [
       {
-        "matcher": "run_command",
+        "matcher": "run_command|read_file|view_file",
         "hooks": [
           {
             "type": "command",
