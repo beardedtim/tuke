@@ -1,6 +1,6 @@
 # Epic: Declarative YAML Prompt Library & Type-Safe Runtime Composer (`services/api`)
 
-> **Status: Planned.** Execute tickets `01` → `02` → `03` sequentially. Each ticket is self-contained and verifiable independently.
+> **Status: Completed.** All tickets (`01`–`03`) are implemented and verified on `feat/api-prompts`. Declarative YAML prompt assets live in `services/api/prompts/*.yaml` (validated by `services/api/prompts/prompt.schema.json` and `PromptTemplateSchema`), `PromptRegistry` loads and enforces 1:1 bijection with `PROMPT_IDS` on startup, `composePrompt` renders structured Markdown and collects declared tools, and `buildAssistantPrompt` wires runtime composition + `tuke.prompt.ids` OTel span attribution into `together-assistant.ts`. To add a new prompt, create `services/api/prompts/<id>.yaml` and add `"<id>"` to `PROMPT_IDS` in `services/api/src/prompts/ids.ts`.
 
 ## Context & Goal
 

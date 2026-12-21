@@ -89,6 +89,7 @@ apps/
       screens/      # one folder per screen
 services/
   <name>/
+    prompts/        # declarative YAML prompt assets & generated JSON Schema (e.g. api)
     src/            # Effect server: HTTP routes, schemas, services, layers
     test/           # tests against the service seam
 infra/
