@@ -32,7 +32,7 @@
     "sessionId": {
       "type": "string",
       "minLength": 1,
-      "description": "OPENCODE_SESSION_ID of the verifier subagent. Must differ from facts.json.runnerSessionId and the committing session."
+      "description": "Active agent session ID (OPENCODE_SESSION_ID or ANTIGRAVITY_CONVERSATION_ID) of the verifier subagent. Must differ from facts.json.runnerSessionId and the committing session."
     },
     "attestedAt": {
       "type": "string",

@@ -1442,6 +1442,8 @@ describe("github actions verify workflow", () => {
         "always() && steps.changes.outputs.docs_only != 'true'",
       ),
     );
+    assert.ok(workflow.includes("include-hidden-files: true"));
+    assert.ok(workflow.includes(".verification/"));
   });
 
   it("gates actionlint and act workflow checks strictly to .github/ changes", () => {
@@ -2037,7 +2039,7 @@ describe("git-identity and agy-pre-tool-hook", () => {
         cwd: process.cwd(),
         toolCall: {
           name: "write_file",
-          args: { Path: ".docs/HARNESS_UPDATES.md" },
+          args: { Path: ".docs/VERIFICATION.md" },
         },
       }),
       {},

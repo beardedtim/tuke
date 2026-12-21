@@ -31,7 +31,7 @@
     },
     "authorSessionId": {
       "type": ["string", "null"],
-      "description": "OPENCODE_SESSION_ID of the agent/author that wrote this walkthrough."
+      "description": "Active agent session ID (OPENCODE_SESSION_ID or ANTIGRAVITY_CONVERSATION_ID) of the author that wrote this walkthrough."
     },
     "title": {
       "type": "string",

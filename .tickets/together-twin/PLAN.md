@@ -1,5 +1,7 @@
 # Epic: Together.ai Digital Twin — Walking Skeleton (`aimock` + Effect Gateway)
 
+> **Status: Completed.** All tickets (`01`–`03`) are implemented and verified against live Together.ai (`zai-org/GLM-5.3-Flash`). Human local dev (`task dev`) defaults to live Together.ai via `services/api/.env.dev`; offline/agent tight-loop dev (`task dev:mock`) and Playwright E2E use `@tuke/service-together-twin` + `aimock`. Validate fixtures with `task aimock:validate` (see `infra/aimock/README.md`).
+
 ## Context & Goal
 
 `tuke` currently drives its session assistant (`POST /api/sessions/:sessionId/messages`) through an in-process scripted stub (`AssistantEngine.layerScripted()` in `services/api/src/sessions/assistant.ts`). To build against Together.ai's OpenAI-compatible API offline — with zero real Together account or API key required — we want a **digital twin** that combines:
@@ -24,7 +26,7 @@ tuke-web ──POST /api/sessions/:id/messages──▶ tuke-api (:3001 / :3101)
                                                  └─ infra/aimock/fixtures/session-chat.json
 ```
 
-Later, switching `services/api` to live Together.ai requires zero code changes — only setting `TOGETHER_BASE_URL=https://api.together.ai/v1` and `TOGETHER_API_KEY=<real-key>`.
+In local dev, `task dev` defaults to live Together.ai (`DEFAULT_ASSISTANT_PROVIDER=together`, loading `services/api/.env.dev`), while `task dev:mock` and Playwright E2E route through `together-twin` + `aimock` (`ASSISTANT_PROVIDER=twin`).
 
 ---
 
