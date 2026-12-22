@@ -4,6 +4,7 @@ import { TogetherTwinHttpError } from "./errors.ts";
 const BEARER_HEADER_RE = /^Bearer\s+\S+$/u;
 const TOGETHER_MODEL_RE = /^[^/\s]+\/[^/\s]+$/u;
 const VALID_REASONING_EFFORTS = new Set(["low", "medium", "high", "max"]);
+const MAX_EMBEDDING_DIMENSIONS = 16384;
 
 const MISSING_API_KEY_MESSAGE =
   "Missing API key. You need to provide your API key in an Authorization header using Bearer auth (i.e. Authorization: Bearer YOUR_KEY) You can find your API key at https://api.together.ai/settings/api-keys.";
@@ -21,6 +22,71 @@ export interface ValidatedChatCompletion {
   readonly model: string;
   readonly forwardBodyJson: string;
 }
+
+export interface ValidatedEmbeddingsRequest {
+  readonly model: string;
+  readonly inputs: ReadonlyArray<string>;
+  readonly dimensions?: number;
+  readonly encodingFormat?: "float" | "base64";
+  readonly forwardableRecord: Record<string, unknown>;
+}
+
+export function invalidRequestError(
+  param: string | null,
+  code: string,
+  message: string,
+): TogetherTwinHttpError {
+  return new TogetherTwinHttpError({
+    status: 400,
+    errorType: "invalid_request_error",
+    param,
+    code,
+    message,
+  });
+}
+
+export function modelNotFoundError(): TogetherTwinHttpError {
+  return new TogetherTwinHttpError({
+    status: 404,
+    errorType: "not_found",
+    param: null,
+    code: null,
+    message: "Model not found",
+  });
+}
+
+const parseJsonObject = Effect.fnUntraced(function* (
+  rawBodyText: string,
+): Effect.fn.Return<Record<string, unknown>, TogetherTwinHttpError> {
+  return yield* Schema.decodeUnknownEffect(JsonRecordFromString)(
+    rawBodyText,
+  ).pipe(
+    Effect.mapError(() =>
+      invalidRequestError(null, "json_syntax_error", "Invalid JSON payload"),
+    ),
+  );
+});
+
+const requireModelField = Effect.fnUntraced(function* (
+  rawRecord: Record<string, unknown>,
+): Effect.fn.Return<string, TogetherTwinHttpError> {
+  if (!Predicate.isString(rawRecord.model) || rawRecord.model.length === 0) {
+    return yield* invalidRequestError(
+      "model",
+      "invalid_request",
+      'Request body must include a non-empty string "model".',
+    );
+  }
+  return rawRecord.model;
+});
+
+const requireNamespacedModel = Effect.fnUntraced(function* (
+  model: string,
+): Effect.fn.Return<void, TogetherTwinHttpError> {
+  if (!TOGETHER_MODEL_RE.test(model)) {
+    return yield* modelNotFoundError();
+  }
+});
 
 export const validateBearerAuth = Effect.fnUntraced(function* (
   authorizationHeader: string | undefined,
@@ -50,64 +116,34 @@ export const validateBearerAuth = Effect.fnUntraced(function* (
 export const validateChatCompletionPayload = Effect.fnUntraced(function* (
   rawBodyText: string,
 ): Effect.fn.Return<ValidatedChatCompletion, TogetherTwinHttpError> {
-  const rawRecord = yield* Schema.decodeUnknownEffect(JsonRecordFromString)(
-    rawBodyText,
-  ).pipe(
-    Effect.mapError(
-      () =>
-        new TogetherTwinHttpError({
-          status: 400,
-          errorType: "invalid_request_error",
-          param: null,
-          code: "json_syntax_error",
-          message: "Invalid JSON payload",
-        }),
-    ),
-  );
-
-  if (!Predicate.isString(rawRecord.model) || rawRecord.model.length === 0) {
-    return yield* new TogetherTwinHttpError({
-      status: 400,
-      errorType: "invalid_request_error",
-      param: "model",
-      code: "invalid_request",
-      message: 'Request body must include a non-empty string "model".',
-    });
-  }
+  const rawRecord = yield* parseJsonObject(rawBodyText);
+  const model = yield* requireModelField(rawRecord);
 
   if (!Array.isArray(rawRecord.messages)) {
-    return yield* new TogetherTwinHttpError({
-      status: 400,
-      errorType: "invalid_request_error",
-      param: "messages",
-      code: "invalid_request",
-      message: 'Request body must include a "messages" array.',
-    });
+    return yield* invalidRequestError(
+      "messages",
+      "invalid_request",
+      'Request body must include a "messages" array.',
+    );
   }
 
   if (rawRecord.messages.length === 0) {
-    return yield* new TogetherTwinHttpError({
-      status: 400,
-      errorType: "invalid_request_error",
-      param: "messages",
-      code: "empty_array",
-      message:
-        "messages: Invalid 'messages': empty array. Expected an array with minimum length 1, but got an empty array instead.",
-    });
+    return yield* invalidRequestError(
+      "messages",
+      "empty_array",
+      "messages: Invalid 'messages': empty array. Expected an array with minimum length 1, but got an empty array instead.",
+    );
   }
 
   yield* Schema.decodeUnknownEffect(Schema.Array(ChatMessageRecordSchema))(
     rawRecord.messages,
   ).pipe(
-    Effect.mapError(
-      () =>
-        new TogetherTwinHttpError({
-          status: 400,
-          errorType: "invalid_request_error",
-          param: "messages",
-          code: "invalid_request",
-          message: "Each entry in messages must be a JSON object.",
-        }),
+    Effect.mapError(() =>
+      invalidRequestError(
+        "messages",
+        "invalid_request",
+        "Each entry in messages must be a JSON object.",
+      ),
     ),
   );
 
@@ -116,25 +152,14 @@ export const validateChatCompletionPayload = Effect.fnUntraced(function* (
     (!Predicate.isString(rawRecord.reasoning_effort) ||
       !VALID_REASONING_EFFORTS.has(rawRecord.reasoning_effort))
   ) {
-    return yield* new TogetherTwinHttpError({
-      status: 400,
-      errorType: "invalid_request_error",
-      param: "reasoning_effort",
-      code: "invalid_value",
-      message:
-        'Invalid "reasoning_effort". Expected one of: "low", "medium", "high", "max".',
-    });
+    return yield* invalidRequestError(
+      "reasoning_effort",
+      "invalid_value",
+      'Invalid "reasoning_effort". Expected one of: "low", "medium", "high", "max".',
+    );
   }
 
-  if (!TOGETHER_MODEL_RE.test(rawRecord.model)) {
-    return yield* new TogetherTwinHttpError({
-      status: 404,
-      errorType: "not_found",
-      param: null,
-      code: null,
-      message: "Model not found",
-    });
-  }
+  yield* requireNamespacedModel(model);
 
   const {
     store: _ignoredStore,
@@ -143,7 +168,95 @@ export const validateChatCompletionPayload = Effect.fnUntraced(function* (
     ...forwardable
   } = rawRecord;
   return {
-    model: rawRecord.model,
+    model,
     forwardBodyJson: JSON.stringify(forwardable),
+  };
+});
+
+export const validateEmbeddingsPayload = Effect.fnUntraced(function* (
+  rawBodyText: string,
+): Effect.fn.Return<ValidatedEmbeddingsRequest, TogetherTwinHttpError> {
+  const rawRecord = yield* parseJsonObject(rawBodyText);
+  const model = yield* requireModelField(rawRecord);
+
+  let inputs: ReadonlyArray<string>;
+  if (Predicate.isString(rawRecord.input)) {
+    if (rawRecord.input.trim().length === 0) {
+      return yield* invalidRequestError(
+        "input",
+        "invalid_request",
+        'Request body "input" must be a non-empty string or non-empty string array.',
+      );
+    }
+    inputs = [rawRecord.input];
+  } else if (Array.isArray(rawRecord.input)) {
+    if (rawRecord.input.length === 0) {
+      return yield* invalidRequestError(
+        "input",
+        "empty_array",
+        "input: Invalid 'input': empty array. Expected an array with minimum length 1, but got an empty array instead.",
+      );
+    }
+    const normalized: string[] = [];
+    for (const item of rawRecord.input) {
+      if (!Predicate.isString(item) || item.trim().length === 0) {
+        return yield* invalidRequestError(
+          "input",
+          "invalid_request",
+          "Each entry in input must be a non-empty string.",
+        );
+      }
+      normalized.push(item);
+    }
+    inputs = normalized;
+  } else {
+    return yield* invalidRequestError(
+      "input",
+      "invalid_request",
+      'Request body must include a non-empty string or string array "input".',
+    );
+  }
+
+  let dimensions: number | undefined;
+  if (rawRecord.dimensions !== undefined) {
+    const candidate = rawRecord.dimensions;
+    if (
+      !Predicate.isNumber(candidate) ||
+      !Number.isInteger(candidate) ||
+      candidate < 1 ||
+      candidate > MAX_EMBEDDING_DIMENSIONS
+    ) {
+      return yield* invalidRequestError(
+        "dimensions",
+        "invalid_value",
+        `Invalid "dimensions". Expected an integer between 1 and ${MAX_EMBEDDING_DIMENSIONS}.`,
+      );
+    }
+    dimensions = candidate;
+  }
+
+  let encodingFormat: "float" | "base64" | undefined;
+  if (rawRecord.encoding_format !== undefined) {
+    if (
+      rawRecord.encoding_format !== "float" &&
+      rawRecord.encoding_format !== "base64"
+    ) {
+      return yield* invalidRequestError(
+        "encoding_format",
+        "invalid_value",
+        'Invalid "encoding_format". Expected "float" or "base64".',
+      );
+    }
+    encodingFormat = rawRecord.encoding_format;
+  }
+
+  yield* requireNamespacedModel(model);
+
+  return {
+    model,
+    inputs,
+    ...(dimensions !== undefined ? { dimensions } : {}),
+    ...(encodingFormat !== undefined ? { encodingFormat } : {}),
+    forwardableRecord: { ...rawRecord },
   };
 });

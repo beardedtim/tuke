@@ -6,12 +6,18 @@ services:
     image: node:24-slim
     working_dir: /app
     environment:
-      PORT: "3002"
-      AIMOCK_BASE_URL: http://aimock:4010
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
-      OTEL_TRACES_EXPORTER: otlp
-      OTEL_METRICS_EXPORTER: otlp
-      OTEL_LOGS_EXPORTER: otlp
+      - PORT=3002
+      - AIMOCK_BASE_URL=http://aimock:4010
+      - TWIN_EMBEDDINGS_BACKEND
+      - TWIN_AIMOCK_EMBED_DIMS
+      - OLLAMA_BASE_URL
+      - TWIN_OLLAMA_EMBED_MODEL
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy:4318
+      - OTEL_TRACES_EXPORTER=otlp
+      - OTEL_METRICS_EXPORTER=otlp
+      - OTEL_LOGS_EXPORTER=otlp
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       aimock:
         condition: service_healthy

@@ -1,8 +1,17 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Tracer } from "effect";
 import { SqlError } from "effect/sql";
 import { computePassageFingerprint } from "../src/corpus/chunk.ts";
-import { CorpusService, type MemoryCorpusSeed } from "../src/corpus/service.ts";
+import {
+  CorpusEmbedder,
+  type CorpusEmbedderService,
+  type EmbeddingProfile,
+} from "../src/corpus/embedding.ts";
+import {
+  CorpusService,
+  type MemoryCorpusSeed,
+  type RetrievalMode,
+} from "../src/corpus/service.ts";
 import { makeFakeSqlLayer } from "./helpers/fake-sql.ts";
 
 const UUID_1 = "11111111-1111-5111-8111-111111111111";
@@ -184,6 +193,44 @@ function assertQueryErrorCode(
   if (err._tag === "InvalidCorpusQueryError") {
     assert.strictEqual(err.code, expectedCode);
   }
+}
+
+const TEST_PROFILE: EmbeddingProfile = {
+  key: "qwen3-4b",
+  togetherModel: "Qwen/Qwen3-Embedding-4B",
+  dims: 4,
+  indexDims: 2,
+  rerankDims: 4,
+  queryInstruction: "Retrieve matching passages",
+};
+
+const TEST_VECTOR = [0.5, 0.5, 0.5, 0.5] as const;
+
+function makeSpanCollector() {
+  const spans: Array<Tracer.NativeSpan> = [];
+  const tracer = Tracer.make({
+    span(options) {
+      const span = new Tracer.NativeSpan(options);
+      spans.push(span);
+      return span;
+    },
+  });
+  const searchAttrs = () =>
+    spans
+      .filter((s) => s.name.endsWith("searchPassages"))
+      .map((s) => Object.fromEntries(s.attributes.entries()));
+  return { tracer, searchAttrs };
+}
+
+function makeEmbedderLayer(
+  embed: CorpusEmbedderService["embed"],
+  profile: EmbeddingProfile = TEST_PROFILE,
+) {
+  return Layer.succeed(CorpusEmbedder, CorpusEmbedder.of({ profile, embed }));
+}
+
+function encodeOffset(offset: number): string {
+  return Buffer.from(JSON.stringify({ offset })).toString("base64url");
 }
 
 describe("CorpusService.layerMemory", () => {
@@ -494,6 +541,15 @@ describe("CorpusService.layerMemory", () => {
         const chapterOne = yield* svc.readScripture({ ref: "Psalm 23:1" });
         assert.strictEqual(chapterOne.prevChapterRef, "Ps.22");
         assert.strictEqual(chapterOne.nextChapterRef, "Ps.24");
+
+        const memVectorErr = yield* svc
+          .searchPassages({ query: "restless", retrieval: "vector" })
+          .pipe(Effect.flip);
+        assert.strictEqual(memVectorErr._tag, "CorpusEmbeddingError");
+        assert.strictEqual(
+          memVectorErr.message,
+          "Vector search is not available in in-memory corpus mode.",
+        );
       }).pipe(Effect.provide(CorpusService.layerMemory(SEED))),
   );
 });
@@ -2375,5 +2431,497 @@ describe("CorpusService.layerPg", () => {
           }),
         ),
       ),
+  );
+
+  it.effect(
+    "supports bm25, hybrid fallback modes, full RRF fusion, and vector search with span annotations",
+    () =>
+      Effect.gen(function* () {
+        const makeHybridFake = (opts: {
+          readonly hasEmbeddings: boolean;
+          readonly bm25Total?: number;
+          readonly bm25Rows?: ReadonlyArray<Record<string, unknown>>;
+          readonly vectorRows?: ReadonlyArray<Record<string, unknown>>;
+          readonly vectorFailSql?: boolean;
+          readonly matchDocs?: boolean;
+          readonly hasHnsw?: boolean;
+        }) =>
+          makeFakeSqlLayer((sql) => {
+            if (sql.includes("FROM pg_extension")) {
+              return Effect.succeed([{ nspname: "public" }]);
+            }
+            if (
+              sql.includes(
+                "SELECT 1 FROM corpus_embeddings WHERE profile = $1 LIMIT 1",
+              )
+            ) {
+              return Effect.succeed(opts.hasEmbeddings ? [{ ok: 1 }] : []);
+            }
+            if (sql.includes("FROM pg_indexes")) {
+              return Effect.succeed(opts.hasHnsw ? [{ ok: 1 }] : []);
+            }
+            if (sql.includes("SELECT COALESCE(SUM(passage_count)")) {
+              return Effect.succeed([{ total: 10 }]);
+            }
+            if (sql.includes("SELECT id FROM corpus_documents")) {
+              return Effect.succeed(
+                opts.matchDocs === false ? [] : [{ id: 42 }],
+              );
+            }
+            if (sql.includes("AS total FROM corpus_passages")) {
+              return Effect.succeed([{ total: opts.bm25Total ?? 10 }]);
+            }
+            if (sql.includes("WITH ranked AS")) {
+              return Effect.succeed([...(opts.bm25Rows ?? [])]);
+            }
+            if (sql.includes("WITH m AS")) {
+              return Effect.succeed([
+                {
+                  source: "ccel",
+                  n: 4,
+                  editorial: false,
+                  credit: "single",
+                  author_id: "aug",
+                  author_name: "Augustine",
+                  era: "300-600",
+                  traditions: ["early-church"],
+                  collection: "",
+                  collection_name: "",
+                },
+              ]);
+            }
+            if (sql.includes("corpus_embeddings e")) {
+              if (opts.vectorFailSql) {
+                return Effect.fail(
+                  new SqlError.SqlError({
+                    reason: new SqlError.ConnectionError({
+                      cause: new Error("vector db down"),
+                      message: "vector db down",
+                    }),
+                  }),
+                );
+              }
+              return Effect.succeed([...(opts.vectorRows ?? [])]);
+            }
+            return Effect.succeed([]);
+          });
+
+        const bm25Row1 = makePassageRow({
+          uuid: UUID_1,
+          author_id: "aug",
+          author_name: "Augustine",
+          credit: "single",
+          era: "300-600",
+          section_path: ["Book I"],
+          body: "bm25 body 1",
+          snippet: "bm25-snippet-1",
+          score: 5,
+        });
+        const bm25Row2 = makePassageRow({
+          uuid: UUID_2,
+          author_id: "aug",
+          author_name: "Augustine",
+          credit: "single",
+          era: "300-600",
+          section_path: ["Book II"],
+          body: "bm25 body 2",
+          snippet: "bm25-snippet-2",
+          score: 4,
+        });
+        const vecRowOverlap = makePassageRow({
+          uuid: UUID_1,
+          author_id: "aug",
+          author_name: "Augustine",
+          credit: "single",
+          era: "300-600",
+          section_path: ["Book I"],
+          body: "vector body 1",
+          snippet: "",
+          score: 0.85,
+        });
+        const vecRowUnique = makePassageRow({
+          uuid: UUID_3,
+          source: "biblegateway",
+          external_id: "WEB/Ps.23",
+          title: "Psalm 23",
+          collection: "WEB",
+          collection_name: "World English Bible",
+          section_path: ["Psalm 23"],
+          ref: "Ps.23.1",
+          label: "Psalm 23:1",
+          body: "The Lord is my shepherd.",
+          snippet: "",
+          score: 0.92,
+        });
+
+        type HybridTestReq = {
+          readonly limit?: number;
+          readonly cursor?: string;
+          readonly scopes?: ReadonlyArray<{
+            readonly source: "ccel" | "bible";
+            readonly filters?: Readonly<Record<string, string>>;
+          }>;
+        };
+
+        const runSearch = (
+          fake: ReturnType<typeof makeFakeSqlLayer>,
+          embedderLayer: Layer.Layer<CorpusEmbedder> | null,
+          mode: RetrievalMode,
+          req: HybridTestReq = {},
+        ) => {
+          const deps = embedderLayer
+            ? Layer.mergeAll(fake.layer, embedderLayer)
+            : fake.layer;
+          const layer = CorpusService.layerPg.pipe(Layer.provide(deps));
+          return CorpusService.pipe(
+            Effect.flatMap((svc) =>
+              svc.searchPassages({
+                query: "restless",
+                retrieval: mode,
+                ...req,
+              }),
+            ),
+            Effect.provide(layer),
+          );
+        };
+
+        const runWith = (
+          fake: ReturnType<typeof makeFakeSqlLayer>,
+          embedderLayer: Layer.Layer<CorpusEmbedder> | null,
+          mode: RetrievalMode,
+          req: HybridTestReq = {},
+        ) => {
+          const collector = makeSpanCollector();
+          return runSearch(fake, embedderLayer, mode, req).pipe(
+            Effect.provideService(Tracer.Tracer, collector.tracer),
+            Effect.map((res) => ({
+              res,
+              attrs: collector.searchAttrs().at(-1),
+            })),
+          );
+        };
+
+        const runErrWith = (
+          fake: ReturnType<typeof makeFakeSqlLayer>,
+          embedderLayer: Layer.Layer<CorpusEmbedder> | null,
+          mode: RetrievalMode,
+          scopes?: HybridTestReq["scopes"],
+        ) =>
+          runSearch(fake, embedderLayer, mode, scopes ? { scopes } : {}).pipe(
+            Effect.flip,
+          );
+
+        // 1. Explicit bm25 never touches corpus_embeddings even when embedder is present
+        let embedCalls = 0;
+        const okEmbedder = makeEmbedderLayer(() => {
+          embedCalls += 1;
+          return Effect.succeed([TEST_VECTOR]);
+        });
+        const bm25Fake = makeHybridFake({
+          hasEmbeddings: true,
+          bm25Total: 1,
+          bm25Rows: [bm25Row1],
+        });
+        const explicitBm25 = yield* runWith(bm25Fake, okEmbedder, "bm25");
+        assert.strictEqual(explicitBm25.res.retrievalUsed, "bm25");
+        assert.strictEqual(
+          explicitBm25.attrs?.["tuke.corpus.retrieval_used"],
+          "bm25",
+        );
+        assert.strictEqual(
+          explicitBm25.attrs?.["tuke.corpus.embedding_fallback_reason"],
+          undefined,
+        );
+        assert.strictEqual(embedCalls, 0);
+        assert.isFalse(
+          bm25Fake.queries.some((q) => q.sql.includes("corpus_embeddings")),
+        );
+
+        // 2. Hybrid unconfigured skips corpus_embeddings entirely and annotates fallback reason
+        const uncfgFake = makeHybridFake({
+          hasEmbeddings: true,
+          bm25Total: 1,
+          bm25Rows: [bm25Row1],
+        });
+        const uncfg = yield* runWith(uncfgFake, null, "hybrid");
+        assert.strictEqual(uncfg.res.retrievalUsed, "bm25");
+        assert.strictEqual(uncfg.attrs?.["tuke.corpus.retrieval_used"], "bm25");
+        assert.strictEqual(
+          uncfg.attrs?.["tuke.corpus.embedding_fallback_reason"],
+          "unconfigured",
+        );
+        assert.isFalse(
+          uncfgFake.queries.some((q) => q.sql.includes("corpus_embeddings")),
+        );
+
+        // 3. Hybrid with 0 embeddings falls back cleanly with reason "no_embeddings"
+        const noEmbFake = makeHybridFake({
+          hasEmbeddings: false,
+          bm25Total: 1,
+          bm25Rows: [bm25Row1],
+        });
+        const noEmb = yield* runWith(noEmbFake, okEmbedder, "hybrid");
+        assert.strictEqual(noEmb.res.retrievalUsed, "bm25");
+        assert.strictEqual(noEmb.res.facets.ccel?.era?.[0]?.key, "300-600");
+        assert.strictEqual(noEmb.attrs?.["tuke.corpus.retrieval_used"], "bm25");
+        assert.strictEqual(
+          noEmb.attrs?.["tuke.corpus.embedding_fallback_reason"],
+          "no_embeddings",
+        );
+        assert.strictEqual(embedCalls, 0);
+
+        // 4. Hybrid with empty scopes (with embeddings available) returns empty bm25 without querying vector
+        const emptyScopeFake = makeHybridFake({
+          hasEmbeddings: true,
+          matchDocs: false,
+        });
+        const emptyHybrid = yield* runWith(
+          emptyScopeFake,
+          okEmbedder,
+          "hybrid",
+          {
+            scopes: [{ source: "ccel", filters: { author: "nobody" } }],
+          },
+        );
+        assert.deepStrictEqual(emptyHybrid.res, {
+          total: 0,
+          nextCursor: null,
+          retrievalUsed: "bm25",
+          hits: [],
+          facets: {},
+        });
+        assert.strictEqual(
+          emptyHybrid.attrs?.["tuke.corpus.retrieval_used"],
+          "bm25",
+        );
+        assert.strictEqual(embedCalls, 0);
+
+        // 5. Hybrid embedder error falls back to sliced BM25 page and preserves cursor/facets
+        const failEmbedder = CorpusEmbedder.layerFailing(
+          "together timeout",
+          TEST_PROFILE,
+        );
+        const errFallbackFake = makeHybridFake({
+          hasEmbeddings: true,
+          bm25Total: 3,
+          bm25Rows: [bm25Row1, bm25Row2, vecRowUnique],
+        });
+        const errFallback = yield* runWith(
+          errFallbackFake,
+          failEmbedder,
+          "hybrid",
+          { limit: 1, cursor: encodeOffset(1) },
+        );
+        assert.strictEqual(errFallback.res.retrievalUsed, "bm25");
+        assert.strictEqual(errFallback.res.total, 3);
+        assert.deepStrictEqual(
+          errFallback.res.hits.map((h) => h.id),
+          [UUID_2],
+        );
+        assert.strictEqual(errFallback.res.nextCursor, encodeOffset(2));
+        assert.strictEqual(
+          errFallback.res.facets.ccel?.era?.[0]?.key,
+          "300-600",
+        );
+        assert.strictEqual(
+          errFallback.attrs?.["tuke.corpus.retrieval_used"],
+          "bm25",
+        );
+        assert.strictEqual(
+          errFallback.attrs?.["tuke.corpus.embedding_fallback_reason"],
+          "embedder_error",
+        );
+        const fallbackRankedQ = errFallbackFake.queries.find((q) =>
+          q.sql.includes("WITH ranked AS"),
+        );
+        assert.strictEqual(fallbackRankedQ?.params.at(-2), 100);
+        assert.strictEqual(fallbackRankedQ?.params.at(-1), 0);
+
+        // 5b. Hybrid propagates CorpusDbError from vectorSearch
+        const vecDbErr = yield* runErrWith(
+          makeHybridFake({
+            hasEmbeddings: true,
+            bm25Total: 1,
+            bm25Rows: [bm25Row1],
+            vectorFailSql: true,
+          }),
+          okEmbedder,
+          "hybrid",
+        );
+        assert.strictEqual(vecDbErr._tag, "CorpusDbError");
+
+        // 6. Hybrid full RRF fusion boosts overlapping passage, preserves BM25 snippet & facets, paginates
+        const rrfFake = makeHybridFake({
+          hasEmbeddings: true,
+          bm25Total: 1,
+          bm25Rows: [bm25Row1, bm25Row2],
+          vectorRows: [vecRowUnique, vecRowOverlap],
+        });
+        const rrfPage1 = yield* runWith(rrfFake, okEmbedder, "hybrid", {
+          limit: 2,
+          scopes: [
+            { source: "ccel", filters: { era: "300-600" } },
+            { source: "bible" },
+          ],
+        });
+        assert.strictEqual(rrfPage1.res.retrievalUsed, "hybrid");
+        assert.strictEqual(rrfPage1.res.total, 3);
+        assert.deepStrictEqual(
+          rrfPage1.res.hits.map((h) => h.id),
+          [UUID_1, UUID_3],
+        );
+        assert.strictEqual(rrfPage1.res.hits[0]?.snippet, "bm25-snippet-1");
+        assert.strictEqual(rrfPage1.res.nextCursor, encodeOffset(2));
+        assert.strictEqual(rrfPage1.res.facets.ccel?.era?.[0]?.key, "300-600");
+        assert.strictEqual(
+          rrfPage1.attrs?.["tuke.corpus.retrieval_used"],
+          "hybrid",
+        );
+        assert.strictEqual(
+          rrfPage1.attrs?.["tuke.corpus.embedding_fallback_reason"],
+          undefined,
+        );
+        const vecQuery = rrfFake.queries.find((q) =>
+          q.sql.includes("WITH c AS MATERIALIZED"),
+        );
+        assert.isTrue(vecQuery?.sql.includes("p.editorial = false"));
+
+        const rrfPage2 = yield* runWith(rrfFake, okEmbedder, "hybrid", {
+          limit: 2,
+          cursor: encodeOffset(2),
+        });
+        assert.deepStrictEqual(
+          rrfPage2.res.hits.map((h) => h.id),
+          [UUID_2],
+        );
+        assert.strictEqual(rrfPage2.res.nextCursor, null);
+
+        // High limit+offset pushes hybrid depth above HYBRID_DEPTH (100)
+        const deepFake = makeHybridFake({
+          hasEmbeddings: true,
+          bm25Total: 150,
+          bm25Rows: [bm25Row1],
+          vectorRows: [vecRowUnique],
+        });
+        const deepRes = yield* runWith(deepFake, okEmbedder, "hybrid", {
+          limit: 30,
+          cursor: encodeOffset(20),
+        });
+        assert.strictEqual(deepRes.res.total, 150);
+        const deepBm25Q = deepFake.queries.find((q) =>
+          q.sql.includes("WITH ranked AS"),
+        );
+        assert.strictEqual(deepBm25Q?.params.at(-2), 150);
+        const deepVecQ = deepFake.queries.find((q) =>
+          q.sql.includes("WITH c AS MATERIALIZED"),
+        );
+        assert.strictEqual(deepVecQ?.params.at(-1), 150);
+
+        // 7. Explicit vector search: errors when unconfigured or empty (even with empty scopes)
+        const vecUncfg = yield* runErrWith(
+          makeHybridFake({ hasEmbeddings: true, matchDocs: false }),
+          null,
+          "vector",
+          [{ source: "ccel", filters: { author: "nobody" } }],
+        );
+        assert.strictEqual(vecUncfg._tag, "CorpusEmbeddingError");
+        assert.strictEqual(
+          vecUncfg.message,
+          "Embeddings client is not configured.",
+        );
+
+        const vecNoEmb = yield* runErrWith(
+          makeHybridFake({ hasEmbeddings: false, matchDocs: false }),
+          okEmbedder,
+          "vector",
+          [{ source: "ccel", filters: { author: "nobody" } }],
+        );
+        assert.strictEqual(vecNoEmb._tag, "CorpusEmbeddingError");
+        assert.isTrue(vecNoEmb.message.includes("qwen3-4b"));
+
+        // Explicit vector with empty scopes returns empty vector response
+        const vecEmptyScope = yield* runWith(
+          makeHybridFake({ hasEmbeddings: true, matchDocs: false }),
+          okEmbedder,
+          "vector",
+          { scopes: [{ source: "ccel", filters: { author: "nobody" } }] },
+        );
+        assert.deepStrictEqual(vecEmptyScope.res, {
+          total: 0,
+          nextCursor: null,
+          retrievalUsed: "vector",
+          hits: [],
+          facets: {},
+        });
+        assert.strictEqual(
+          vecEmptyScope.attrs?.["tuke.corpus.retrieval_used"],
+          "vector",
+        );
+
+        // Explicit vector success with fingerprint dedupe and pagination cursor
+        const vecDup1 = makePassageRow({
+          uuid: UUID_1,
+          external_id: "w/1",
+          title: "Work 1",
+          fingerprint: SHARED_FP,
+          score: 0.9,
+        });
+        const vecDup2 = makePassageRow({
+          uuid: UUID_2,
+          external_id: "w/2",
+          title: "Work 2",
+          fingerprint: SHARED_FP,
+          score: 0.8,
+        });
+        const vecSuccessFake = makeHybridFake({
+          hasEmbeddings: true,
+          vectorRows: [vecDup1, vecDup2, vecRowUnique],
+        });
+        const vecPage1 = yield* runWith(vecSuccessFake, okEmbedder, "vector", {
+          limit: 1,
+        });
+        assert.strictEqual(vecPage1.res.retrievalUsed, "vector");
+        assert.strictEqual(vecPage1.res.total, 2);
+        assert.deepStrictEqual(
+          vecPage1.res.hits.map((h) => h.id),
+          [UUID_1],
+        );
+        assert.strictEqual(vecPage1.res.hits[0]?.alsoIn.length, 1);
+        assert.strictEqual(vecPage1.res.nextCursor, encodeOffset(1));
+        assert.deepStrictEqual(vecPage1.res.facets, {});
+        assert.strictEqual(
+          vecPage1.attrs?.["tuke.corpus.retrieval_used"],
+          "vector",
+        );
+
+        const vecPage2 = yield* runWith(vecSuccessFake, okEmbedder, "vector", {
+          limit: 1,
+          cursor: encodeOffset(1),
+        });
+        assert.strictEqual(vecPage2.res.total, 2);
+        assert.deepStrictEqual(
+          vecPage2.res.hits.map((h) => h.id),
+          [UUID_3],
+        );
+        assert.strictEqual(vecPage2.res.nextCursor, null);
+        const vecLimitQueries = vecSuccessFake.queries.filter((q) =>
+          q.sql.includes("WITH c AS MATERIALIZED"),
+        );
+        assert.strictEqual(vecLimitQueries[0]?.params.at(-1), 3);
+        assert.strictEqual(vecLimitQueries[1]?.params.at(-1), 6);
+
+        // RRF hybrid sets nextCursor strictly when offset + hits.length < fusedAll.length.
+        const rrfCursorFake = makeHybridFake({
+          hasEmbeddings: true,
+          bm25Total: 1,
+          bm25Rows: [bm25Row1, bm25Row2],
+          vectorRows: [vecRowUnique],
+        });
+        const rrfSingle = yield* runWith(rrfCursorFake, okEmbedder, "hybrid", {
+          limit: 1,
+        });
+        assert.strictEqual(rrfSingle.res.total, 3);
+        assert.strictEqual(rrfSingle.res.nextCursor, encodeOffset(1));
+      }),
   );
 });
