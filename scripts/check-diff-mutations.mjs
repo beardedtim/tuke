@@ -21,6 +21,7 @@ import {
 import { computeWorkingTreeHash } from "./verify-receipt.mjs";
 
 const DEFAULT_MIN_MUTATION_PCT = 80;
+const MAX_PASSING_STRUCTURAL_SURVIVORS = 25;
 const DETECTED_STATUSES = new Set(["Killed"]);
 const UNDETECTED_STATUSES = new Set(["Survived", "NoCoverage", "Timeout"]);
 const ERROR_STATUSES = new Set(["CompileError", "RuntimeError"]);
@@ -447,6 +448,9 @@ function finalizeMutationOutcome({
   detected,
   undetected,
   survivors,
+  criticalSurvivors,
+  structuralSurvivors,
+  stringLiteralSurvivorCount,
   errors,
   minScorePct,
   enforceThreshold,
@@ -456,18 +460,43 @@ function finalizeMutationOutcome({
   const total = detected + undetected;
   const scorePct = total === 0 ? 100 : (detected / total) * 100;
   const ok = enforceThreshold
-    ? errors.length === 0 && (total === 0 || scorePct >= minScorePct)
+    ? errors.length === 0 &&
+      criticalSurvivors.length === 0 &&
+      (total === 0 || scorePct >= minScorePct)
     : errors.length === 0;
+  const criticalNote =
+    criticalSurvivors.length > 0
+      ? `, ${criticalSurvivors.length} critical Schema.Struct survivor(s)`
+      : "";
   const thresholdNote = enforceThreshold
-    ? `min ${minScorePct}%, ${errors.length} error(s)`
-    : `${errors.length} error(s); threshold enforced at --merge-reports`;
+    ? `min ${minScorePct}%, ${errors.length} error(s)${criticalNote}`
+    : `${errors.length} error(s)${criticalNote}; threshold enforced at --merge-reports`;
 
   process.stdout.write(
     `\n${summaryPrefix}: ${detected}/${total} mutants killed (${scorePct.toFixed(1)}%, ${thresholdNote}).\n`,
   );
-  if (!ok) {
+  if (ok) {
+    if (undetected > 0) {
+      const notice = formatPassingSurvivorsNotice({
+        structuralSurvivors,
+        stringLiteralSurvivorCount,
+      });
+      if (notice) process.stdout.write(notice);
+    }
+  } else {
+    const criticalSet = new Set(criticalSurvivors);
+    for (const critical of criticalSurvivors) {
+      process.stderr.write(`  ✗ [CRITICAL Schema.Struct] ${critical}\n`);
+    }
+    if (criticalSurvivors.length > 0) {
+      process.stderr.write(
+        "  Hint: Effect v4 Schema.Struct({}) preserves excess properties and disables boundary validation; add malformed-shape tests rejecting missing or wrong-typed fields.\n",
+      );
+    }
     for (const survivor of survivors) {
-      process.stderr.write(`  ✗ ${survivor}\n`);
+      if (!criticalSet.has(survivor)) {
+        process.stderr.write(`  ✗ ${survivor}\n`);
+      }
     }
     for (const error of errors) {
       process.stderr.write(`  ✗ ${error}\n`);
@@ -484,6 +513,9 @@ function createMutationTotals() {
     detected: 0,
     undetected: 0,
     survivors: [],
+    criticalSurvivors: [],
+    structuralSurvivors: [],
+    stringLiteralSurvivorCount: 0,
     errors: [],
     mutants: [],
   };
@@ -494,6 +526,9 @@ function recordPkgEval(totals, report, pkgDir, minScorePct) {
   totals.detected += pkgEval.detected;
   totals.undetected += pkgEval.undetected;
   totals.survivors.push(...pkgEval.survivors);
+  totals.criticalSurvivors.push(...pkgEval.criticalSurvivors);
+  totals.structuralSurvivors.push(...pkgEval.structuralSurvivors);
+  totals.stringLiteralSurvivorCount += pkgEval.stringLiteralSurvivorCount;
   totals.errors.push(...pkgEval.errors);
   totals.mutants.push(...pkgEval.mutants);
 }
@@ -557,6 +592,63 @@ function sliceSourceRange(source, location) {
   return selected.join("\n");
 }
 
+function slicePrecedingSource(source, location, maxChars = 120) {
+  if (typeof source !== "string" || !location?.start) {
+    return "";
+  }
+  const lines = source.split(/\r?\n/u);
+  const startLine = location.start.line - 1;
+  const startCol = Math.max(0, location.start.column - 1);
+  if (startLine < 0 || startLine >= lines.length) {
+    return "";
+  }
+  let prefix = lines[startLine].slice(0, startCol);
+  for (let i = startLine - 1; i >= 0 && prefix.length < maxChars; i--) {
+    prefix = `${lines[i]}\n${prefix}`;
+  }
+  return prefix.length > maxChars ? prefix.slice(-maxChars) : prefix;
+}
+
+export function classifyMutantContext(source, location, mutatorName) {
+  if (mutatorName !== "ObjectLiteral") {
+    return null;
+  }
+  const prefix = slicePrecedingSource(source, location);
+  if (/\bSchema\.Struct\s*\(\s*$/u.test(prefix)) {
+    return "schema_struct";
+  }
+  if (/\bannotateCurrentSpan\s*\(\s*$/u.test(prefix)) {
+    return "span_annotation";
+  }
+  return null;
+}
+
+export function formatPassingSurvivorsNotice({
+  structuralSurvivors,
+  stringLiteralSurvivorCount,
+  maxShown = MAX_PASSING_STRUCTURAL_SURVIVORS,
+}) {
+  if (structuralSurvivors.length === 0 && stringLiteralSurvivorCount === 0) {
+    return "";
+  }
+  let out = "";
+  if (structuralSurvivors.length > 0) {
+    out += `⚠ Structural surviving/undetected mutant(s) (${structuralSurvivors.length}):\n`;
+    const shown = structuralSurvivors.slice(0, maxShown);
+    for (const entry of shown) {
+      out += `  ! ${entry}\n`;
+    }
+    if (structuralSurvivors.length > maxShown) {
+      out += `  ... and ${structuralSurvivors.length - maxShown} more structural survivor(s)\n`;
+    }
+  }
+  if (stringLiteralSurvivorCount > 0) {
+    const prefix = structuralSurvivors.length > 0 ? "Plus " : "";
+    out += `ℹ ${prefix}${stringLiteralSurvivorCount} StringLiteral survivor(s) omitted (threshold met).\n`;
+  }
+  return out;
+}
+
 function buildTestLookup(testFiles) {
   const lookup = new Map();
   for (const [testFile, def] of Object.entries(testFiles ?? {})) {
@@ -582,6 +674,9 @@ export function evaluateMutationReport(
   let detected = 0;
   let undetected = 0;
   const survivors = [];
+  const criticalSurvivors = [];
+  const structuralSurvivors = [];
+  let stringLiteralSurvivorCount = 0;
   const errors = [];
   const mutants = [];
   const testLookup = buildTestLookup(report.testFiles);
@@ -593,7 +688,18 @@ export function evaluateMutationReport(
     for (const mutant of fileResult.mutants ?? []) {
       const line = mutant.location?.start?.line ?? "?";
       const col = mutant.location?.start?.column ?? "?";
-      const formatted = `${cleanRel}:${line}:${col} [${mutant.status} / ${mutant.mutatorName}] replaced with \`${mutant.replacement}\``;
+      const context = classifyMutantContext(
+        fileResult.source,
+        mutant.location,
+        mutant.mutatorName,
+      );
+      const contextTag =
+        context === "schema_struct"
+          ? " / Schema.Struct"
+          : context === "span_annotation"
+            ? " / annotateCurrentSpan"
+            : "";
+      const formatted = `${cleanRel}:${line}:${col} [${mutant.status} / ${mutant.mutatorName}${contextTag}] replaced with \`${mutant.replacement}\``;
       const firstKillerId = mutant.killedBy?.[0];
       const killedBy = firstKillerId
         ? (testLookup.get(firstKillerId) ?? firstKillerId)
@@ -614,6 +720,13 @@ export function evaluateMutationReport(
       } else if (UNDETECTED_STATUSES.has(mutant.status)) {
         undetected++;
         survivors.push(formatted);
+        if (context === "schema_struct") {
+          criticalSurvivors.push(formatted);
+        } else if (mutant.mutatorName !== "StringLiteral") {
+          structuralSurvivors.push(formatted);
+        } else {
+          stringLiteralSurvivorCount++;
+        }
       } else if (ERROR_STATUSES.has(mutant.status)) {
         errors.push(formatted);
       }
@@ -624,13 +737,19 @@ export function evaluateMutationReport(
   const scorePct = total === 0 ? 100 : (detected / total) * 100;
 
   return {
-    ok: errors.length === 0 && (total === 0 || scorePct >= minScorePct),
+    ok:
+      errors.length === 0 &&
+      criticalSurvivors.length === 0 &&
+      (total === 0 || scorePct >= minScorePct),
     detected,
     undetected,
     total,
     scorePct,
     minScorePct,
     survivors,
+    criticalSurvivors,
+    structuralSurvivors,
+    stringLiteralSurvivorCount,
     errors,
     mutants,
   };
@@ -852,6 +971,9 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
     total: grandTotal,
     scorePct: overallScore,
     survivors: totals.survivors,
+    criticalSurvivors: totals.criticalSurvivors,
+    structuralSurvivors: totals.structuralSurvivors,
+    stringLiteralSurvivorCount: totals.stringLiteralSurvivorCount,
     errors: totals.errors,
     mutants: totals.mutants,
     reportPaths,

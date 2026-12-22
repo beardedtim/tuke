@@ -21,10 +21,12 @@ import {
   persistCoverageArtifact,
 } from "./check-diff-coverage.mjs";
 import {
+  classifyMutantContext,
   collectPackageTestHashes,
   detectNodeVitestPool,
   evaluateMutationReport,
   filterByPackageFiles,
+  formatPassingSurvivorsNotice,
   getIncrementalMetaPath,
   mergeMutationReports,
   parseMutationCliArgs,
@@ -895,6 +897,40 @@ describe("check-diff-mutations scoping, concurrency, sharding, and merging", () 
       assert.equal(mergedFail.ok, false);
       assert.equal(mergedFail.detected, 4);
       assert.equal(mergedFail.total, 7);
+
+      // Surviving Schema.Struct ObjectLiteral mutant fails merged gate even at >= 80% global score
+      const schemaDir = join(dir, "s-schema");
+      mkdirSync(schemaDir, { recursive: true });
+      writeFileSync(
+        join(schemaDir, "services_api.mutation.json"),
+        JSON.stringify({
+          pkgDir: "services/api",
+          report: {
+            files: {
+              "src/schema.ts": {
+                source: "const S = Schema.Struct({ a: Schema.String });\n",
+                mutants: [
+                  {
+                    status: "Survived",
+                    mutatorName: "ObjectLiteral",
+                    replacement: "{}",
+                    location: { start: { line: 1, column: 25 } },
+                  },
+                ],
+              },
+            },
+          },
+        }),
+        "utf8",
+      );
+      writeShard("s2", "services/api", Array(14).fill("Killed"));
+      const mergedSchemaFail = mergeMutationReports(dir, dir, 80);
+      assert.equal(mergedSchemaFail.ok, false);
+      assert.ok(mergedSchemaFail.scorePct >= 80);
+      assert.equal(mergedSchemaFail.criticalSurvivors.length, 1);
+      assert.ok(
+        mergedSchemaFail.criticalSurvivors[0].includes("Schema.Struct"),
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1151,6 +1187,179 @@ describe("check-diff-mutations scoping, concurrency, sharding, and merging", () 
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("classifies Schema.Struct and annotateCurrentSpan mutants, gates Schema.Struct survivors, and formats passing digests", () => {
+    const src = [
+      "const A = Schema.Struct({ a: Schema.String });",
+      "const B = Schema.Struct(",
+      "  { b: Schema.Number },",
+      ");",
+      "const C = Schema.Array(Schema.Struct({ c: Schema.String }));",
+      "const span = Effect.annotateCurrentSpan({ k: 'v' });",
+      "const spanMulti = Effect.annotateCurrentSpan(",
+      "  { m: 1 },",
+      ");",
+      "const plain = { ok: true };",
+    ].join("\n");
+
+    assert.equal(
+      classifyMutantContext(
+        src,
+        { start: { line: 1, column: 25 } },
+        "ObjectLiteral",
+      ),
+      "schema_struct",
+    );
+    assert.equal(
+      classifyMutantContext(
+        src,
+        { start: { line: 3, column: 3 } },
+        "ObjectLiteral",
+      ),
+      "schema_struct",
+    );
+    assert.equal(
+      classifyMutantContext(
+        src,
+        { start: { line: 5, column: 38 } },
+        "ObjectLiteral",
+      ),
+      "schema_struct",
+    );
+    assert.equal(
+      classifyMutantContext(
+        src,
+        { start: { line: 6, column: 41 } },
+        "ObjectLiteral",
+      ),
+      "span_annotation",
+    );
+    assert.equal(
+      classifyMutantContext(
+        src,
+        { start: { line: 8, column: 3 } },
+        "ObjectLiteral",
+      ),
+      "span_annotation",
+    );
+    assert.equal(
+      classifyMutantContext(
+        src,
+        { start: { line: 1, column: 25 } },
+        "StringLiteral",
+      ),
+      null,
+    );
+    assert.equal(
+      classifyMutantContext(
+        src,
+        { start: { line: 10, column: 15 } },
+        "ObjectLiteral",
+      ),
+      null,
+    );
+    assert.equal(
+      classifyMutantContext(
+        undefined,
+        { start: { line: 1, column: 1 } },
+        "ObjectLiteral",
+      ),
+      null,
+    );
+
+    const makeKilledStrings = (count) =>
+      Array.from({ length: count }, (_, i) => ({
+        status: "Killed",
+        mutatorName: "StringLiteral",
+        replacement: '""',
+        location: { start: { line: i + 1, column: 1 } },
+      }));
+    const makeReport = (mutants) => ({
+      files: { "src/s.ts": { source: src, mutants } },
+    });
+
+    // Fails when Schema.Struct mutant survives even at 90% score (9/10)
+    const failingSchemaReport = makeReport([
+      ...makeKilledStrings(9),
+      {
+        status: "Survived",
+        mutatorName: "ObjectLiteral",
+        replacement: "{}",
+        location: { start: { line: 1, column: 25 } },
+      },
+    ]);
+    const schemaFail = evaluateMutationReport(
+      failingSchemaReport,
+      "services/api",
+      80,
+    );
+    assert.equal(schemaFail.ok, false);
+    assert.equal(schemaFail.scorePct, 90);
+    assert.equal(schemaFail.criticalSurvivors.length, 1);
+    assert.equal(schemaFail.structuralSurvivors.length, 0);
+    assert.equal(schemaFail.stringLiteralSurvivorCount, 0);
+
+    // Passes when Schema.Struct mutant is Killed; classifies other structural vs StringLiteral survivors
+    const passingReport = makeReport([
+      {
+        status: "Killed",
+        mutatorName: "ObjectLiteral",
+        replacement: "{}",
+        location: { start: { line: 1, column: 25 } },
+      },
+      ...makeKilledStrings(12),
+      {
+        status: "Survived",
+        mutatorName: "ObjectLiteral",
+        replacement: "{}",
+        location: { start: { line: 6, column: 41 } },
+      },
+      {
+        status: "Timeout",
+        mutatorName: "ConditionalExpression",
+        replacement: "true",
+        location: { start: { line: 10, column: 1 } },
+      },
+      {
+        status: "Survived",
+        mutatorName: "StringLiteral",
+        replacement: '""',
+        location: { start: { line: 10, column: 1 } },
+      },
+    ]);
+    const passEval = evaluateMutationReport(passingReport, "services/api", 80);
+    assert.equal(passEval.ok, true);
+    assert.equal(passEval.criticalSurvivors.length, 0);
+    assert.equal(passEval.structuralSurvivors.length, 2);
+    assert.ok(passEval.structuralSurvivors[0].includes("annotateCurrentSpan"));
+    assert.equal(passEval.stringLiteralSurvivorCount, 1);
+
+    // Passing notice formatting (empty, structural + truncation + strings, strings only)
+    assert.equal(
+      formatPassingSurvivorsNotice({
+        structuralSurvivors: [],
+        stringLiteralSurvivorCount: 0,
+      }),
+      "",
+    );
+    const strOnly = formatPassingSurvivorsNotice({
+      structuralSurvivors: [],
+      stringLiteralSurvivorCount: 4,
+    });
+    assert.ok(strOnly.includes("ℹ 4 StringLiteral survivor(s) omitted"));
+    const truncated = formatPassingSurvivorsNotice({
+      structuralSurvivors: ["s1", "s2", "s3"],
+      stringLiteralSurvivorCount: 2,
+      maxShown: 2,
+    });
+    assert.ok(
+      truncated.includes("⚠ Structural surviving/undetected mutant(s) (3):"),
+    );
+    assert.ok(truncated.includes("  ! s1\n  ! s2\n"));
+    assert.ok(!truncated.includes("  ! s3\n"));
+    assert.ok(truncated.includes("... and 1 more structural survivor(s)"));
+    assert.ok(truncated.includes("ℹ Plus 2 StringLiteral survivor(s) omitted"));
   });
 });
 
