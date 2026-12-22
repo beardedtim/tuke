@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -20,14 +21,18 @@ import {
   persistCoverageArtifact,
 } from "./check-diff-coverage.mjs";
 import {
+  collectPackageTestHashes,
   detectNodeVitestPool,
   evaluateMutationReport,
   filterByPackageFiles,
+  getIncrementalMetaPath,
   mergeMutationReports,
   parseMutationCliArgs,
   partitionByPackageShard,
   persistMutationArtifact,
+  reconcileIncrementalCache,
   resolveStrykerConcurrency,
+  writeIncrementalCacheMeta,
 } from "./check-diff-mutations.mjs";
 import {
   computeTransitiveDependents,
@@ -892,6 +897,259 @@ describe("check-diff-mutations scoping, concurrency, sharding, and merging", () 
       assert.equal(mergedFail.total, 7);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("collects test/support hashes and reconciles Stryker incremental caches across edits", () => {
+    mkdirSync(TMP_BASE, { recursive: true });
+    const root = mkdtempSync(join(TMP_BASE, "tuke-stryker-inc-"));
+    try {
+      const pkgDir = join(root, "services/together-twin");
+      const incFile = join(
+        root,
+        ".cache/stryker-incremental/services_together-twin.json",
+      );
+      const metaFile = getIncrementalMetaPath(incFile);
+      assert.equal(
+        metaFile,
+        join(
+          root,
+          ".cache/stryker-incremental/services_together-twin.meta.json",
+        ),
+      );
+      assert.equal(
+        getIncrementalMetaPath("/tmp/cache"),
+        "/tmp/cache.meta.json",
+      );
+
+      mkdirSync(join(pkgDir, "src"), { recursive: true });
+      mkdirSync(join(pkgDir, "test/helpers"), { recursive: true });
+      mkdirSync(join(pkgDir, "node_modules/fake"), { recursive: true });
+      mkdirSync(join(pkgDir, ".stryker-tmp/sandbox"), { recursive: true });
+      writeFileSync(join(pkgDir, "src/upstream.ts"), "export const x = 1;\n");
+      writeFileSync(
+        join(pkgDir, "test/routes.test.ts"),
+        "it('a', () => {});\n",
+      );
+      writeFileSync(join(pkgDir, "test/other.test.ts"), "it('b', () => {});\n");
+      writeFileSync(
+        join(pkgDir, "test/helpers/fake-sql.ts"),
+        "export const fake = 1;\n",
+      );
+      writeFileSync(
+        join(pkgDir, "vitest.config.ts"),
+        "export default { test: {} };\n",
+      );
+      writeFileSync(join(pkgDir, "node_modules/fake/a.test.ts"), "ignore\n");
+      writeFileSync(join(pkgDir, ".stryker-tmp/sandbox/b.test.ts"), "ignore\n");
+
+      const initialHashes = collectPackageTestHashes(pkgDir);
+      assert.deepEqual(Object.keys(initialHashes.tests), [
+        "test/other.test.ts",
+        "test/routes.test.ts",
+      ]);
+      assert.deepEqual(Object.keys(initialHashes.support), [
+        "test/helpers/fake-sql.ts",
+        "vitest.config.ts",
+      ]);
+
+      // Cold start when cache does not exist
+      assert.deepEqual(reconcileIncrementalCache(incFile, initialHashes), {
+        action: "cold",
+        reason: "missing_cache",
+        changedFiles: [],
+        removedMutants: 0,
+      });
+
+      const makeSampleCacheReport = () => ({
+        testFiles: {
+          "test/routes.test.ts": {
+            tests: [{ id: "1", name: "routes test" }],
+          },
+          "test/other.test.ts": {
+            tests: [{ id: "2", name: "other test" }],
+          },
+        },
+        files: {
+          "src/upstream.ts": {
+            mutants: [
+              // Static Survived mutant (e.g. schema M-146 regression)
+              {
+                id: "m-static-survived",
+                status: "Survived",
+                static: true,
+                coveredBy: [],
+                killedBy: [],
+              },
+              // Static Killed mutant must also be pruned on test change
+              {
+                id: "m-static-killed",
+                status: "Killed",
+                static: true,
+                coveredBy: [],
+                killedBy: ["2"],
+              },
+              // Non-static Survived/Timeout/NoCoverage must be pruned
+              {
+                id: "m-survived",
+                status: "Survived",
+                static: false,
+                coveredBy: ["2"],
+                killedBy: [],
+              },
+              {
+                id: "m-timeout",
+                status: "Timeout",
+                static: false,
+                coveredBy: ["2"],
+                killedBy: [],
+              },
+              {
+                id: "m-nocov",
+                status: "NoCoverage",
+                static: false,
+                coveredBy: [],
+                killedBy: [],
+              },
+              // Killed mutant covered/killed by changed test file must be pruned
+              {
+                id: "m-killed-routes",
+                status: "Killed",
+                static: false,
+                coveredBy: ["1", "2"],
+                killedBy: ["2"],
+              },
+              // Killed mutant touched only by untouched test file must be preserved
+              {
+                id: "m-killed-other",
+                status: "Killed",
+                static: false,
+                coveredBy: ["2"],
+                killedBy: ["2"],
+              },
+            ],
+          },
+        },
+      });
+
+      // Legacy cache without .meta.json resets cleanly
+      mkdirSync(join(root, ".cache/stryker-incremental"), { recursive: true });
+      writeFileSync(incFile, JSON.stringify(makeSampleCacheReport()));
+      const missingMetaRes = reconcileIncrementalCache(incFile, initialHashes);
+      assert.equal(missingMetaRes.action, "reset");
+      assert.equal(missingMetaRes.reason, "missing_meta");
+      assert.equal(existsSync(incFile), false);
+
+      // Corrupt JSON cache or metadata resets cleanly and removes both files
+      writeFileSync(incFile, "{bad");
+      writeFileSync(metaFile, "{bad");
+      const corruptRes = reconcileIncrementalCache(incFile, initialHashes);
+      assert.equal(corruptRes.action, "reset");
+      assert.equal(corruptRes.reason, "corrupt_cache");
+      assert.equal(existsSync(incFile), false);
+      assert.equal(existsSync(metaFile), false);
+
+      // Invalid metadata shape also resets cleanly and removes both files
+      writeFileSync(incFile, JSON.stringify(makeSampleCacheReport()));
+      writeFileSync(metaFile, JSON.stringify({ schemaVersion: 2, tests: {} }));
+      const badShapeRes = reconcileIncrementalCache(incFile, initialHashes);
+      assert.equal(badShapeRes.action, "reset");
+      assert.equal(badShapeRes.reason, "corrupt_cache");
+      assert.equal(existsSync(incFile), false);
+      assert.equal(existsSync(metaFile), false);
+
+      // Round-trip writeIncrementalCacheMeta -> reuse without modifying cache bytes
+      const originalCacheJson = JSON.stringify(makeSampleCacheReport());
+      writeFileSync(incFile, originalCacheJson);
+      writeIncrementalCacheMeta(incFile, initialHashes);
+      assert.deepEqual(reconcileIncrementalCache(incFile, initialHashes), {
+        action: "reuse",
+        reason: "unchanged_tests",
+        changedFiles: [],
+        removedMutants: 0,
+      });
+      assert.equal(readFileSync(incFile, "utf8"), originalCacheJson);
+
+      // Editing a test file prunes non-Killed, static, and changed-test mutants while keeping untouched Killed
+      writeFileSync(
+        join(pkgDir, "test/routes.test.ts"),
+        "it('a-updated', () => {});\n",
+      );
+      const editedTestHashes = collectPackageTestHashes(pkgDir);
+      const prunedRes = reconcileIncrementalCache(incFile, editedTestHashes);
+      assert.deepEqual(prunedRes, {
+        action: "pruned",
+        reason: "tests_changed",
+        changedFiles: ["test/routes.test.ts"],
+        removedMutants: 6,
+      });
+      const prunedReport = JSON.parse(readFileSync(incFile, "utf8"));
+      assert.deepEqual(
+        prunedReport.files["src/upstream.ts"].mutants.map((m) => m.id),
+        ["m-killed-other"],
+      );
+      assert.deepEqual(Object.keys(prunedReport.testFiles), [
+        "test/routes.test.ts",
+        "test/other.test.ts",
+      ]);
+
+      // Adding a brand-new test file also drops non-Killed and static mutants while keeping untouched Killed
+      writeFileSync(incFile, JSON.stringify(makeSampleCacheReport()));
+      writeIncrementalCacheMeta(incFile, editedTestHashes);
+      writeFileSync(join(pkgDir, "test/new.test.ts"), "it('new', () => {});\n");
+      const newTestHashes = collectPackageTestHashes(pkgDir);
+      const newTestPruned = reconcileIncrementalCache(incFile, newTestHashes);
+      assert.equal(newTestPruned.action, "pruned");
+      assert.deepEqual(newTestPruned.changedFiles, ["test/new.test.ts"]);
+      assert.equal(newTestPruned.removedMutants, 5);
+      const newTestReport = JSON.parse(readFileSync(incFile, "utf8"));
+      assert.deepEqual(
+        newTestReport.files["src/upstream.ts"].mutants.map((m) => m.id),
+        ["m-killed-routes", "m-killed-other"],
+      );
+
+      // Deleting a test file prunes non-Killed, static, and deleted-test mutants while keeping untouched Killed
+      writeFileSync(incFile, JSON.stringify(makeSampleCacheReport()));
+      writeIncrementalCacheMeta(incFile, newTestHashes);
+      rmSync(join(pkgDir, "test/routes.test.ts"));
+      const deletedTestHashes = collectPackageTestHashes(pkgDir);
+      const deletedTestRes = reconcileIncrementalCache(
+        incFile,
+        deletedTestHashes,
+      );
+      assert.deepEqual(deletedTestRes, {
+        action: "pruned",
+        reason: "tests_changed",
+        changedFiles: ["test/routes.test.ts"],
+        removedMutants: 6,
+      });
+      const deletedTestReport = JSON.parse(readFileSync(incFile, "utf8"));
+      assert.deepEqual(
+        deletedTestReport.files["src/upstream.ts"].mutants.map((m) => m.id),
+        ["m-killed-other"],
+      );
+
+      // Changing a test support helper or vitest config resets the whole package cache
+      writeFileSync(incFile, JSON.stringify(makeSampleCacheReport()));
+      writeIncrementalCacheMeta(incFile, deletedTestHashes);
+      writeFileSync(
+        join(pkgDir, "test/helpers/fake-sql.ts"),
+        "export const fake = 2;\n",
+      );
+      const changedSupportHashes = collectPackageTestHashes(pkgDir);
+      const supportRes = reconcileIncrementalCache(
+        incFile,
+        changedSupportHashes,
+      );
+      assert.deepEqual(supportRes, {
+        action: "reset",
+        reason: "support_changed",
+        changedFiles: ["test/helpers/fake-sql.ts"],
+        removedMutants: 0,
+      });
+      assert.equal(existsSync(incFile), false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

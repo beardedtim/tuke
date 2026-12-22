@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -8,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { availableParallelism } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { collectChangedTestableFiles } from "./git-diff-lines.mjs";
@@ -29,6 +30,226 @@ const VITEST_CONFIG_CANDIDATES = [
   "vitest.config.mjs",
   "vitest.config.js",
 ];
+const INCREMENTAL_IGNORED_DIRS = new Set([
+  "node_modules",
+  "dist",
+  "coverage",
+  ".stryker-tmp",
+  ".turbo",
+  "playwright-report",
+  "test-results",
+  "blob-report",
+  ".git",
+]);
+const TEST_FILE_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+const SUPPORT_DIR_RE = /(?:^|\/)(?:test|tests|__tests__)\//u;
+const SUPPORT_FILE_RE =
+  /(?:^|\/)(?:vitest\.config|stryker\.config|setupTests|test-setup)\.[cm]?[jt]sx?$/u;
+
+export function getIncrementalMetaPath(incFile) {
+  return incFile.endsWith(".json")
+    ? `${incFile.slice(0, -".json".length)}.meta.json`
+    : `${incFile}.meta.json`;
+}
+
+function isPlainRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function sortHashRecord(entries) {
+  const sorted = {};
+  for (const key of Object.keys(entries).sort()) {
+    sorted[key] = entries[key];
+  }
+  return sorted;
+}
+
+function diffHashMaps(prev, next) {
+  const changed = [];
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
+  for (const key of keys) {
+    if (prev[key] !== next[key]) {
+      changed.push(key);
+    }
+  }
+  return changed.sort();
+}
+
+export function collectPackageTestHashes(pkgAbsDir) {
+  const tests = {};
+  const support = {};
+
+  const walk = (currentDir) => {
+    if (!existsSync(currentDir)) return;
+    for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+      if (INCREMENTAL_IGNORED_DIRS.has(entry.name)) continue;
+      const fullPath = join(currentDir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const relPath = normalizeRepoPath(relative(pkgAbsDir, fullPath));
+      if (TEST_FILE_RE.test(relPath)) {
+        tests[relPath] = createHash("sha256")
+          .update(readFileSync(fullPath))
+          .digest("hex");
+      } else if (
+        SUPPORT_DIR_RE.test(relPath) ||
+        SUPPORT_FILE_RE.test(relPath)
+      ) {
+        support[relPath] = createHash("sha256")
+          .update(readFileSync(fullPath))
+          .digest("hex");
+      }
+    }
+  };
+
+  walk(pkgAbsDir);
+  return {
+    tests: sortHashRecord(tests),
+    support: sortHashRecord(support),
+  };
+}
+
+export function writeIncrementalCacheMeta(incFile, currentHashes) {
+  const metaFile = getIncrementalMetaPath(incFile);
+  mkdirSync(dirname(metaFile), { recursive: true });
+  writeFileSync(
+    metaFile,
+    `${JSON.stringify(
+      {
+        schemaVersion: 1,
+        tests: currentHashes.tests,
+        support: currentHashes.support,
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
+}
+
+export function reconcileIncrementalCache(incFile, currentHashes) {
+  const metaFile = getIncrementalMetaPath(incFile);
+  if (!existsSync(incFile)) {
+    return {
+      action: "cold",
+      reason: "missing_cache",
+      changedFiles: [],
+      removedMutants: 0,
+    };
+  }
+  if (!existsSync(metaFile)) {
+    rmSync(incFile, { force: true });
+    return {
+      action: "reset",
+      reason: "missing_meta",
+      changedFiles: [],
+      removedMutants: 0,
+    };
+  }
+
+  let meta;
+  let incReport;
+  try {
+    meta = JSON.parse(readFileSync(metaFile, "utf8"));
+    incReport = JSON.parse(readFileSync(incFile, "utf8"));
+  } catch {
+    rmSync(incFile, { force: true });
+    rmSync(metaFile, { force: true });
+    return {
+      action: "reset",
+      reason: "corrupt_cache",
+      changedFiles: [],
+      removedMutants: 0,
+    };
+  }
+
+  if (
+    meta?.schemaVersion !== 1 ||
+    !isPlainRecord(meta.tests) ||
+    !isPlainRecord(meta.support) ||
+    !isPlainRecord(incReport) ||
+    !isPlainRecord(incReport.files)
+  ) {
+    rmSync(incFile, { force: true });
+    rmSync(metaFile, { force: true });
+    return {
+      action: "reset",
+      reason: "corrupt_cache",
+      changedFiles: [],
+      removedMutants: 0,
+    };
+  }
+
+  const changedSupport = diffHashMaps(meta.support, currentHashes.support);
+  if (changedSupport.length > 0) {
+    rmSync(incFile, { force: true });
+    return {
+      action: "reset",
+      reason: "support_changed",
+      changedFiles: changedSupport,
+      removedMutants: 0,
+    };
+  }
+
+  const changedTests = diffHashMaps(meta.tests, currentHashes.tests);
+  if (changedTests.length === 0) {
+    return {
+      action: "reuse",
+      reason: "unchanged_tests",
+      changedFiles: [],
+      removedMutants: 0,
+    };
+  }
+
+  const changedTestSet = new Set(changedTests);
+  const testIdToFile = new Map();
+  for (const [fileName, testFile] of Object.entries(
+    incReport.testFiles ?? {},
+  )) {
+    const cleanFile = normalizeRepoPath(fileName);
+    for (const testDef of testFile?.tests ?? []) {
+      if (testDef?.id !== undefined) {
+        testIdToFile.set(testDef.id, cleanFile);
+      }
+    }
+  }
+
+  let removedMutants = 0;
+  for (const fileResult of Object.values(incReport.files)) {
+    if (!Array.isArray(fileResult?.mutants)) continue;
+    const kept = [];
+    for (const mutant of fileResult.mutants) {
+      const refIds = [
+        ...(Array.isArray(mutant?.killedBy) ? mutant.killedBy : []),
+        ...(Array.isArray(mutant?.coveredBy) ? mutant.coveredBy : []),
+      ];
+      const touchedChangedTest = refIds.some((id) =>
+        changedTestSet.has(testIdToFile.get(id)),
+      );
+      if (
+        mutant?.status === "Killed" &&
+        mutant.static !== true &&
+        !touchedChangedTest
+      ) {
+        kept.push(mutant);
+      } else {
+        removedMutants += 1;
+      }
+    }
+    fileResult.mutants = kept;
+  }
+
+  writeFileSync(incFile, JSON.stringify(incReport), "utf8");
+  return {
+    action: "pruned",
+    reason: "tests_changed",
+    changedFiles: changedTests,
+    removedMutants,
+  };
+}
 
 function normalizeRepoPath(rawPath) {
   return String(rawPath ?? "")
@@ -506,12 +727,29 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
         ...(vitestPool ? { vitest: { pool: vitestPool } } : {}),
       };
 
+      let incFile = null;
+      let currentTestHashes = null;
       if (incremental) {
         const incName = shard
           ? `${slug}-shard-${shard.index}-of-${shard.total}.json`
           : `${slug}.json`;
-        const incFile = join(rootDir, ".cache", "stryker-incremental", incName);
+        incFile = join(rootDir, ".cache", "stryker-incremental", incName);
         mkdirSync(dirname(incFile), { recursive: true });
+        currentTestHashes = collectPackageTestHashes(join(rootDir, pkgDir));
+        const reconcile = reconcileIncrementalCache(incFile, currentTestHashes);
+        if (reconcile.action === "reset") {
+          const detail =
+            reconcile.changedFiles.length > 0
+              ? ` (${reconcile.changedFiles.join(", ")})`
+              : "";
+          process.stdout.write(
+            `  ℹ Reset Stryker incremental cache for ${pkgDir}: ${reconcile.reason}${detail}\n`,
+          );
+        } else if (reconcile.action === "pruned") {
+          process.stdout.write(
+            `  ℹ Pruned ${reconcile.removedMutants} cached mutant(s) for ${pkgDir} after test changes (${reconcile.changedFiles.join(", ")})\n`,
+          );
+        }
         strykerConfig.incremental = true;
         strykerConfig.incrementalFile = incFile;
       }
@@ -564,6 +802,10 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
           reportPaths,
           mutants: totals.mutants,
         };
+      }
+
+      if (incremental && incFile && currentTestHashes && existsSync(incFile)) {
+        writeIncrementalCacheMeta(incFile, currentTestHashes);
       }
 
       if (existsSync(reportFile)) {
