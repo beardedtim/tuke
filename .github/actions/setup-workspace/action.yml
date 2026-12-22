@@ -22,7 +22,28 @@ runs:
       shell: bash
       run: pnpm install --frozen-lockfile
 
-    - name: Install Playwright Chromium
+    - name: Resolve Playwright version
+      id: playwright-version
       if: inputs.install-playwright == 'true'
       shell: bash
-      run: pnpm --filter @tuke/app-web exec playwright install --with-deps chromium
+      run: |
+        set -euo pipefail
+        VERSION=$(pnpm --filter @tuke/app-web exec playwright --version | awk '{print $2}')
+        if [[ -z "$VERSION" ]]; then
+          echo "Failed to resolve Playwright version" >&2
+          exit 1
+        fi
+        echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Playwright browsers
+      id: playwright-cache
+      if: inputs.install-playwright == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-chromium-${{ steps.playwright-version.outputs.version }}
+
+    - name: Install Playwright Chromium
+      if: inputs.install-playwright == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: pnpm --filter @tuke/app-web exec playwright install chromium

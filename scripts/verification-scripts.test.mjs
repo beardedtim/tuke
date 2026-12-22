@@ -2111,11 +2111,15 @@ describe("github actions verify workflow", () => {
     assert.ok(workflow.includes("fetch-depth: 0"));
     assert.ok(setupAction.includes('node-version: "24"'));
     assert.ok(setupAction.includes("pnpm install --frozen-lockfile"));
+    assert.ok(setupAction.includes("actions/cache@v4"));
+    assert.ok(setupAction.includes("~/.cache/ms-playwright"));
+    assert.ok(setupAction.includes("playwright --version"));
     assert.ok(
       setupAction.includes(
-        "pnpm --filter @tuke/app-web exec playwright install --with-deps chromium",
+        "pnpm --filter @tuke/app-web exec playwright install chromium",
       ),
     );
+    assert.ok(!setupAction.includes("--with-deps"));
     assert.ok(workflow.includes(".docs/"));
     assert.ok(workflow.includes(".tickets/"));
     const jobBlocks = new Map();
@@ -2123,7 +2127,13 @@ describe("github actions verify workflow", () => {
       const m = /^ {2}([a-z0-9-]+):/u.exec(part);
       if (m) jobBlocks.set(m[1], part);
     }
-    for (const job of ["code-check", "e2e", "mutations"]) {
+    const detectBlock = jobBlocks.get("detect");
+    assert.ok(detectBlock, "missing detect job block");
+    assert.ok(
+      detectBlock.includes("mutations_need_playwright"),
+      "detect must output mutations_need_playwright",
+    );
+    for (const job of ["code-check", "e2e"]) {
       const block = jobBlocks.get(job);
       assert.ok(block, `missing job block ${job}`);
       assert.ok(
@@ -2131,6 +2141,14 @@ describe("github actions verify workflow", () => {
         `${job} must install Playwright Chromium`,
       );
     }
+    const mutationsBlock = jobBlocks.get("mutations");
+    assert.ok(mutationsBlock, "missing mutations job block");
+    assert.ok(
+      mutationsBlock.includes(
+        `install-playwright: \${{ needs.detect.outputs.mutations_need_playwright }}`,
+      ),
+      "mutations must scope Playwright Chromium install via detect output",
+    );
     const lintBlock = jobBlocks.get("lint");
     assert.ok(lintBlock, "missing lint job block");
     assert.ok(!lintBlock.includes("install-playwright"));
@@ -2250,7 +2268,13 @@ describe("github actions verify workflow", () => {
             ...envOverrides,
           },
         });
-        return readFileSync(outFile, "utf8").trim();
+        return Object.fromEntries(
+          readFileSync(outFile, "utf8")
+            .trim()
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => line.split("=")),
+        );
       };
 
       const baseSha = execFileSync("git", ["rev-parse", "HEAD"], {
@@ -2258,14 +2282,17 @@ describe("github actions verify workflow", () => {
         encoding: "utf8",
       }).trim();
 
-      // Empty diff and zero-SHA initial push fail closed (docs_only=false)
-      assert.equal(runDetect({ BEFORE_SHA: baseSha }), "docs_only=false");
-      assert.equal(
-        runDetect({ BEFORE_SHA: "0".repeat(40) }),
-        "docs_only=false",
-      );
+      // Empty diff and zero-SHA initial push fail closed (docs_only=false, mutations_need_playwright=true)
+      assert.deepEqual(runDetect({ BEFORE_SHA: baseSha }), {
+        docs_only: "false",
+        mutations_need_playwright: "true",
+      });
+      assert.deepEqual(runDetect({ BEFORE_SHA: "0".repeat(40) }), {
+        docs_only: "false",
+        mutations_need_playwright: "true",
+      });
 
-      // Docs-only commit passes fast-path
+      // Docs-only commit passes fast-path and skips browser setup
       mkdirSync(join(repo, ".docs"), { recursive: true });
       writeFileSync(join(repo, ".docs/note.md"), "# note\n", "utf8");
       commitAll(repo, "docs only");
@@ -2273,12 +2300,18 @@ describe("github actions verify workflow", () => {
         cwd: repo,
         encoding: "utf8",
       }).trim();
-      assert.equal(runDetect({ BEFORE_SHA: baseSha }), "docs_only=true");
+      assert.deepEqual(runDetect({ BEFORE_SHA: baseSha }), {
+        docs_only: "true",
+        mutations_need_playwright: "false",
+      });
 
       // Rename from source into .docs/ MUST NOT fast-path (requires --no-renames)
       execFileSync("git", ["mv", "app.ts", ".docs/moved.md"], { cwd: repo });
       commitAll(repo, "rename source into docs");
-      assert.equal(runDetect({ BEFORE_SHA: docsSha }), "docs_only=false");
+      assert.deepEqual(runDetect({ BEFORE_SHA: docsSha }), {
+        docs_only: "false",
+        mutations_need_playwright: "false",
+      });
 
       // Large (>64KB) diff with a single code file + many docs files MUST stay docs_only=false
       const preBigSha = execFileSync("git", ["rev-parse", "HEAD"], {
@@ -2290,7 +2323,54 @@ describe("github actions verify workflow", () => {
         writeFileSync(join(repo, `.docs/file-${i}.md`), "x\n");
       }
       commitAll(repo, "big mixed diff");
-      assert.equal(runDetect({ BEFORE_SHA: preBigSha }), "docs_only=false");
+      const afterBigSha = execFileSync("git", ["rev-parse", "HEAD"], {
+        cwd: repo,
+        encoding: "utf8",
+      }).trim();
+      assert.deepEqual(runDetect({ BEFORE_SHA: preBigSha }), {
+        docs_only: "false",
+        mutations_need_playwright: "false",
+      });
+
+      // Node-only service package change skips Playwright in mutations
+      mkdirSync(join(repo, "services/api/src"), { recursive: true });
+      writeFileSync(
+        join(repo, "services/api/vitest.config.ts"),
+        'export default { test: { environment: "node" } };\n',
+        "utf8",
+      );
+      writeFileSync(
+        join(repo, "services/api/src/index.ts"),
+        "export const api = 1;\n",
+        "utf8",
+      );
+      commitAll(repo, "node service change");
+      const afterServiceSha = execFileSync("git", ["rev-parse", "HEAD"], {
+        cwd: repo,
+        encoding: "utf8",
+      }).trim();
+      assert.deepEqual(runDetect({ BEFORE_SHA: afterBigSha }), {
+        docs_only: "false",
+        mutations_need_playwright: "false",
+      });
+
+      // Browser-tested package change enables Playwright in mutations
+      mkdirSync(join(repo, "packages/components/src"), { recursive: true });
+      writeFileSync(
+        join(repo, "packages/components/vitest.config.ts"),
+        'import { playwright } from "@vitest/browser-playwright";\n',
+        "utf8",
+      );
+      writeFileSync(
+        join(repo, "packages/components/src/Button.tsx"),
+        "export const Button = () => null;\n",
+        "utf8",
+      );
+      commitAll(repo, "browser package change");
+      assert.deepEqual(runDetect({ BEFORE_SHA: afterServiceSha }), {
+        docs_only: "false",
+        mutations_need_playwright: "true",
+      });
     });
   });
 });
