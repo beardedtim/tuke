@@ -601,7 +601,9 @@ describe("local gh subcommand and verifier session env guards", () => {
   it("blocks dangerous gh subcommands and mutating gh api calls while permitting normal PR creation and GET queries", () => {
     withTempGitRepo("tuke-gh-guard-", (repo) => {
       const blockedGhCommands = [
-        "gh pr merge 12 --squash",
+        "gh pr merge 12 --squash --admin",
+        "gh pr merge 12 --merge",
+        "gh pr merge 12 --rebase",
         "gh -R beardedtim/tuke pr merge --auto",
         "gh pr review 12 --approve",
         "gh pr review -a",
@@ -623,7 +625,7 @@ describe("local gh subcommand and verifier session env guards", () => {
         "gh api repos/beardedtim/tuke/git/blobs -f content='bypass'",
         "gh api repos/beardedtim/tuke/rulesets --input ruleset.json",
         "gh api graphql -f query='mutation { mergePullRequest(input:{}) { clientMutationId } }'",
-        'sh -c "gh pr merge 12"',
+        'sh -c "gh pr merge 12 --admin --squash"',
       ];
 
       for (const cmd of blockedGhCommands) {
@@ -636,6 +638,8 @@ describe("local gh subcommand and verifier session env guards", () => {
       const allowedGhCommands = [
         "gh auth status",
         "gh pr create --title 'feat: add session filter' --body 'Summary'",
+        "gh pr merge 12 --squash --delete-branch",
+        "gh pr merge 12 -s --auto",
         "gh pr edit 12 --title 'feat: updated title' --body 'Updated'",
         "gh pr view 12 --json state,reviews",
         "gh pr checks 12",

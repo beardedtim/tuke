@@ -618,7 +618,28 @@ function inspectGhInvocation(tokens) {
   if (category === "pr") {
     const action = rest.find((t) => !t.startsWith("-")) ?? "";
     if (action === "merge") {
-      return "Merging pull requests via `gh pr merge` is forbidden for coding agents; leave merging to human review.";
+      if (rest.includes("--admin")) {
+        return "Bypassing branch rulesets via `gh pr merge --admin` is forbidden for coding agents.";
+      }
+      const hasSquash = rest.some(
+        (t) =>
+          t === "--squash" ||
+          (t.startsWith("-") &&
+            !t.startsWith("--") &&
+            t.slice(1).includes("s")),
+      );
+      const hasForbiddenMethod = rest.some(
+        (t) =>
+          t === "--merge" ||
+          t === "--rebase" ||
+          (t.startsWith("-") &&
+            !t.startsWith("--") &&
+            (t.slice(1).includes("m") || t.slice(1).includes("r"))),
+      );
+      if (!hasSquash || hasForbiddenMethod) {
+        return "Pull request merges by coding agents must use `--squash` (never `--merge`, `--rebase`, or `--admin`).";
+      }
+      return undefined;
     }
     if (action === "review") {
       const approves = rest.some(

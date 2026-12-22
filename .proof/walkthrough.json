@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
-  "treeHash": "cf69b404e15eb041914f59a937c4c26cb04dfcb816f9d7ee1f8b89dfc95c61de",
-  "generatedAt": "2026-12-22T17:22:00.000Z",
+  "treeHash": "085abe0f44bfee13a5a8ceeca007234608121b1280487f326cafc7d77f0c4fac",
+  "generatedAt": "2026-12-22T17:29:00.000Z",
   "authorSessionId": "fa4ac527-1da2-440d-a339-4c56c82391e9",
   "title": "Add software factory CODEOWNERS, CI policy gate, test ratchet, and proof bridge",
-  "lead": "Adds CODEOWNERS for @beardedtim on Ring 3 and harness paths, blocks agent gh merge, approval, label, or mutating API calls locally while keeping local harness iteration fast, enforces a base-pinned CI policy gate and test/twin ratchet, and validates tracked .proof Change Proof bundles in clean-room CI.",
+  "lead": "Adds CODEOWNERS for @beardedtim on Ring 3 and harness paths, allows gh pr merge --squash behind GitHub's ruleset while blocking --admin, non-squash merges, approvals, labels, and mutating API calls, enforces a base-pinned CI policy gate and test/twin ratchet, and validates .proof bundles in CI.",
   "flow": [
     {
       "title": "Local gh Guard",
       "sub": "verify-gate-guard",
-      "note": "Blocks gh merge, approve, labels, mutating API",
+      "note": "Allows squash merge; blocks --admin, approve, labels, API writes",
       "tone": "neutral"
     },
     {
@@ -59,7 +59,7 @@
         "preview:desktop-light-sessions-home",
         "preview:mobile-dark-admin-health",
         "audit:axe-desktop-chromium-sessions-home",
-        "trace:9481bced46eaa364f8feededa1b4cbb7",
+        "trace:5f01f53d02f659abff3505e800265306",
         "loki:service_name=tuke-api",
         "loki:service_name=tuke-web"
       ],
@@ -80,14 +80,14 @@
     {
       "id": "ch-local-gh-guard",
       "order": 2,
-      "title": "Block gh bypasses and verifier session env forgery locally",
-      "prose": "Extends verify-gate-guard to block gh pr merge, gh pr review --approve, PR label mutations (including attached -l forms), gh label/ruleset/secret/variable commands, mutating gh repo or workflow subcommands, mutating gh api calls, and forged TUKE_VERIFIER_SESSION env vars while stripping heredoc stdin data so verifier attestations pass cleanly and local script or twin edits remain fast for CI-gated iteration.",
+      "title": "Allow squash-only PR merges while blocking gh bypasses locally",
+      "prose": "Extends verify-gate-guard to permit gh pr merge --squash (relying on GitHub's main ruleset for CODEOWNERS and verify enforcement) while blocking --admin, --merge, --rebase, gh pr review --approve, PR label mutations (including attached -l forms), gh label/ruleset/secret/variable commands, mutating gh repo or workflow subcommands, mutating gh api calls, and forged TUKE_VERIFIER_SESSION env vars.",
       "editIds": [
         "chg_5919031a9b62",
         "chg_b049d1351ed7",
-        "chg_1c54233e876a",
-        "chg_8c52f0632964",
-        "chg_12afe4d31f69"
+        "chg_cdd3d51b31ba",
+        "chg_70c6cfffcc6c",
+        "chg_48d64207c00f"
       ]
     },
     {
@@ -160,9 +160,9 @@
       "id": "ch-script-unit-suites",
       "order": 6,
       "title": "Add adversarial unit tests for factory guardrails and CI detection",
-      "prose": "Adds scripts/factory-guardrails.test.mjs and extends scripts/verification-scripts.test.mjs to cover CODEOWNERS invariants, governed-doc hash and CI fast-path rules, github_changed detection, Issue Events pagination and actor verification, test ratchet failure modes, gh and verifier env blocks, runProofRenderCli .proof sync, and clean-room .proof trace/workflow rebinding.",
+      "prose": "Adds scripts/factory-guardrails.test.mjs and extends scripts/verification-scripts.test.mjs to cover CODEOWNERS invariants, governed-doc hash and CI fast-path rules, github_changed detection, Issue Events pagination and actor verification, test ratchet failure modes, squash-only gh merge and verifier env guards, runProofRenderCli .proof sync, and clean-room .proof trace/workflow rebinding.",
       "editIds": [
-        "chg_4e3daea40925",
+        "chg_9522897f79f5",
         "chg_8bd9cda9f59b",
         "chg_fd970c43f85c",
         "chg_75195dca8610",
