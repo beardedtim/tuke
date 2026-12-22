@@ -183,7 +183,7 @@ jobs:
         env:
           CI: "true"
           TUKE_DIFF_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
-          TUKE_PROOF_ARTIFACTS_DIR: .cache/ci-proof-artifacts
+          TUKE_PROOF_ARTIFACTS_DIR: ${{ github.workspace }}/.cache/ci-proof-artifacts
         run: pnpm check:coverage
 
       - name: Upload coverage proof artifacts
@@ -225,7 +225,7 @@ jobs:
       - name: Run Playwright E2E and telemetry checks
         env:
           CI: "true"
-          TUKE_PROOF_ARTIFACTS_DIR: .cache/ci-proof-artifacts
+          TUKE_PROOF_ARTIFACTS_DIR: ${{ github.workspace }}/.cache/ci-proof-artifacts
         run: task verify:e2e
 
       - name: Collect Docker service diagnostics on failure

@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
   "status": "PASS",
-  "treeHash": "085abe0f44bfee13a5a8ceeca007234608121b1280487f326cafc7d77f0c4fac",
+  "treeHash": "46c32afab7df363843c7a6ac04ff2a9d3cdc5ee1b0519f04bae610407766be51",
   "sessionId": "1f489904-7b30-46ce-8751-5b1ee279a714",
-  "attestedAt": "2026-12-22T17:30:00.000Z",
-  "summary": "Verified squash-only gh pr merge update: allows gh pr merge --squash / -s behind GitHub's main ruleset while blocking --admin, --merge, --rebase, and non-squash merges, with updated tests, docs, and 55/55 walkthrough coverage.",
+  "attestedAt": "2026-12-22T17:40:00.000Z",
+  "summary": "Verified CI artifact path fix: TUKE_PROOF_ARTIFACTS_DIR in verify.yml now uses absolute github.workspace/.cache/ci-proof-artifacts across code-check and e2e jobs, guarded by a regression test, with 55/55 walkthrough edits and passing actionlint/act.",
   "scorecard": [
     {
       "key": "spec_fidelity",
       "label": "Spec fidelity",
       "status": "PASS",
-      "note": "Matches user request to allow squash-merging green PRs while still blocking --admin, --merge, --rebase, approvals, labels, and mutating API calls; 55/55 edits explained.",
+      "note": "Fixes the CI root cause where relative TUKE_PROOF_ARTIFACTS_DIR wrote Playwright artifacts under apps/web/; both jobs now use ${{ github.workspace }}/.cache/ci-proof-artifacts and 55/55 edits are explained.",
       "evidenceIds": [
         "workflow:actionlint",
         "workflow:act-smoke"
@@ -20,14 +20,14 @@
       "key": "architecture_rules",
       "label": "Architecture rules",
       "status": "PASS",
-      "note": "No workspace layer, contract, or suppression violations; changes remain cleanly scoped to scripts and governance docs.",
+      "note": "No workspace layer, contract, or suppression violations; change is scoped to .github/workflows/verify.yml and scripts/verification-scripts.test.mjs.",
       "evidenceIds": []
     },
     {
       "key": "test_falsifiability",
       "label": "Test falsifiability",
       "status": "PASS",
-      "note": "factory-guardrails.test.mjs verifies both blocked merge variants (--admin, --merge, --rebase, missing --squash, sh -c) and allowed --squash / -s forms.",
+      "note": "scripts/verification-scripts.test.mjs asserts absolute github.workspace/.cache/ci-proof-artifacts and rejects relative .cache/ci-proof-artifacts.",
       "evidenceIds": []
     },
     {
@@ -36,17 +36,12 @@
       "status": "PASS",
       "note": "No UI or API runtime surface touched; mechanical receipt confirms clean desktop/mobile Playwright, WCAG axe, and Tempo/Loki telemetry.",
       "evidenceIds": [
-        "trace:5f01f53d02f659abff3505e800265306",
+        "trace:50d51fe746f4598bee9e67c3c97b8d7a",
         "loki:service_name=tuke-api",
         "loki:service_name=tuke-web"
       ]
     }
   ],
   "blockingFindings": [],
-  "nonBlockingNotes": [
-    {
-      "location": "scripts/verify-gate-guard.mjs:621",
-      "summary": "Consider also matching --admin=... in addition to exact --admin for completeness (GitHub's server-side ruleset already enforces this for non-admin agent tokens)."
-    }
-  ]
+  "nonBlockingNotes": []
 }

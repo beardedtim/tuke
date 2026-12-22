@@ -2170,6 +2170,15 @@ describe("github actions verify workflow", () => {
     assert.ok(workflow.includes("factory-guardrails.mjs ci-gate"));
     assert.ok(workflow.includes("factory-guardrails.mjs ci-proof"));
     assert.ok(
+      workflow.includes(
+        `TUKE_PROOF_ARTIFACTS_DIR: \${{ github.workspace }}/.cache/ci-proof-artifacts`,
+      ),
+      "TUKE_PROOF_ARTIFACTS_DIR must be absolute so package-scoped Playwright writes to repo root",
+    );
+    assert.ok(
+      !workflow.includes("TUKE_PROOF_ARTIFACTS_DIR: .cache/ci-proof-artifacts"),
+    );
+    assert.ok(
       workflow.includes("docker compose -f compose.services.yaml logs"),
     );
     assert.ok(
