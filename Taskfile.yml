@@ -148,6 +148,11 @@ tasks:
     cmds:
       - pnpm check:workflows
 
+  check:factory:
+    desc: Run factory policy gate and test ratchet checks against the base branch
+    cmds:
+      - pnpm check:factory -- {{.CLI_ARGS}}
+
   aimock:validate:
     desc: Validate infra/aimock/fixtures/*.json with pinned aimock container and jscpd
     cmds:
@@ -193,6 +198,11 @@ tasks:
     desc: Re-render the latest Change Proof verification HTML from facts.json, walkthrough.json, and attestation.json
     cmds:
       - node scripts/proof-render.mjs {{.CLI_ARGS}}
+
+  proof:export:
+    desc: Sync validated walkthrough.json and attestation.json into tracked .proof/ for clean-room CI verification
+    cmds:
+      - node scripts/factory-guardrails.mjs export-proof {{.CLI_ARGS}}
 
   proof:serve:
     desc: Serve the latest Change Proof verification HTML over the local network (pass optional treeHash or --port after --)

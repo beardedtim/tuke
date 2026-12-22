@@ -11,6 +11,11 @@ import {
 import { dirname, resolve } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import {
+  isFastPathDocOrTicketPath,
+  isProofEnvelopePath,
+  syncTrackedProofEnvelope,
+} from "./factory-guardrails.mjs";
 import { getProofDir } from "./proof-paths.mjs";
 import { renderProofBundle } from "./proof-render.mjs";
 import { validateAttestation, validateWalkthrough } from "./proof-validate.mjs";
@@ -108,10 +113,10 @@ export function isDocsOrTicketsOnlyChange(
   const forPush = Boolean(options.forPush);
   const dirty = getWorkingTreeChangedPaths(rootDir);
   if (!forPush) {
-    return dirty.length > 0 && dirty.every(isDocsOrTicketsPath);
+    return dirty.length > 0 && dirty.every(isFastPathDocOrTicketPath);
   }
 
-  if (!dirty.every(isDocsOrTicketsPath)) {
+  if (!dirty.every(isFastPathDocOrTicketPath)) {
     return false;
   }
 
@@ -133,13 +138,13 @@ export function isDocsOrTicketsOnlyChange(
         .map((p) => p.replaceAll("\\", "/")),
     ),
   );
-  return ahead.length > 0 && ahead.every(isDocsOrTicketsPath);
+  return ahead.length > 0 && ahead.every(isFastPathDocOrTicketPath);
 }
 
 /**
  * Computes a deterministic SHA-256 fingerprint of all tracked and untracked
- * non-ignored code/config/infra files by content (invariant to `git add`
- * staging and `.docs/` or `.tickets/` edits).
+ * non-ignored code/config/infra/governed-law files by content (invariant to
+ * `git add` staging, `.proof/` exports, and non-governed `.docs/` or `.tickets/` edits).
  */
 export function computeWorkingTreeHash(rootDir = process.cwd()) {
   const head = getHeadOid(rootDir);
@@ -149,7 +154,10 @@ export function computeWorkingTreeHash(rootDir = process.cwd()) {
     { cwd: rootDir, encoding: "utf8" },
   )
     .split("\0")
-    .filter((p) => Boolean(p) && !isDocsOrTicketsPath(p));
+    .filter(
+      (p) =>
+        Boolean(p) && !isFastPathDocOrTicketPath(p) && !isProofEnvelopePath(p),
+    );
 
   const uniqueSorted = Array.from(new Set(paths)).sort();
   const treeHasher = createHash("sha256");
@@ -202,6 +210,21 @@ function readFlagValue(args, flag) {
   return undefined;
 }
 
+export function createDefaultVerifySteps() {
+  return {
+    codeCheck: { ok: true, durationMs: 0 },
+    coverage: { ok: true, durationMs: 0, statementPct: 100, branchPct: 100 },
+    mutations: {
+      ok: true,
+      durationMs: 0,
+      scorePct: 100,
+      detected: 0,
+      total: 0,
+    },
+    e2e: { ok: true, durationMs: 0 },
+  };
+}
+
 export function writeVerifyReceipt(rootDir = process.cwd(), metadata = {}) {
   const snapshot = metadata.snapshot ?? computeWorkingTreeHash(rootDir);
   const receiptPath = resolve(rootDir, RECEIPT_REL_PATH);
@@ -219,18 +242,7 @@ export function writeVerifyReceipt(rootDir = process.cwd(), metadata = {}) {
     }
   }
 
-  const defaultSteps = {
-    codeCheck: { ok: true, durationMs: 0 },
-    coverage: { ok: true, durationMs: 0, statementPct: 100, branchPct: 100 },
-    mutations: {
-      ok: true,
-      durationMs: 0,
-      scorePct: 100,
-      detected: 0,
-      total: 0,
-    },
-    e2e: { ok: true, durationMs: 0 },
-  };
+  const defaultSteps = createDefaultVerifySteps();
 
   const walkthroughRelPath = `.verification/${snapshot.treeHash}/walkthrough.json`;
   const hasWalkthroughOnDisk = existsSync(resolve(rootDir, walkthroughRelPath));
@@ -503,6 +515,10 @@ export function attestVerifyReceipt(rootDir = process.cwd(), options = {}) {
         });
       }
 
+      if (isPassAttestation && hasWalkthrough) {
+        syncTrackedProofEnvelope(rootDir, current.treeHash);
+      }
+
       return {
         ok: true,
         receipt: updated,
@@ -663,6 +679,30 @@ export function checkVerifyReceipt(rootDir = process.cwd(), options = {}) {
             ok: false,
             reason: `Invalid Change Proof walkthrough (${walkthroughRelPath}): ${wtRes.errors.join("; ")}`,
           };
+        }
+
+        if (verifier.attestationPath) {
+          const trackedWtAbs = resolve(rootDir, ".proof/walkthrough.json");
+          const trackedAttAbs = resolve(rootDir, ".proof/attestation.json");
+          if (!existsSync(trackedWtAbs) || !existsSync(trackedAttAbs)) {
+            return {
+              ok: false,
+              reason:
+                "Missing tracked Change Proof envelope (.proof/walkthrough.json or .proof/attestation.json). Run `pnpm proof:export` and stage `.proof/`.",
+            };
+          }
+          const trackedWt = JSON.parse(readFileSync(trackedWtAbs, "utf8"));
+          const trackedAtt = JSON.parse(readFileSync(trackedAttAbs, "utf8"));
+          if (
+            trackedWt?.treeHash !== current.treeHash ||
+            trackedAtt?.treeHash !== current.treeHash
+          ) {
+            return {
+              ok: false,
+              reason:
+                "Tracked .proof/ envelope treeHash does not match current working tree. Run `pnpm proof:export`.",
+            };
+          }
         }
       }
     }

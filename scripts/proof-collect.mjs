@@ -11,6 +11,7 @@ import {
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { evaluateMutationReport } from "./check-diff-mutations.mjs";
+import { isProofEnvelopePath } from "./factory-guardrails.mjs";
 import {
   assertContainedPath,
   getProofArtifactsDir,
@@ -47,7 +48,7 @@ function isTestPath(relPath) {
 
 export function classifyLayerAndRing(relPath, isNewFile = false) {
   const norm = relPath.replaceAll("\\", "/").replace(/^\.\//u, "");
-  if (isDocsOrTicketsPath(norm)) {
+  if (isDocsOrTicketsPath(norm) || isProofEnvelopePath(norm)) {
     return null;
   }
 
@@ -318,7 +319,9 @@ function appendUntrackedEdits(rootDir, existingEdits, coverageByAbsPath) {
       { cwd: rootDir, encoding: "utf8" },
     )
       .split("\0")
-      .filter((p) => Boolean(p) && !isDocsOrTicketsPath(p))
+      .filter(
+        (p) => Boolean(p) && !isDocsOrTicketsPath(p) && !isProofEnvelopePath(p),
+      )
       .sort();
   } catch {
     return existingEdits;

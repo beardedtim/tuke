@@ -430,7 +430,7 @@ export function partitionByPackageShard(byPackage, shardIndex, shardTotal) {
   return sharded;
 }
 
-function collectMutationReportFiles(dirPath) {
+export function collectMutationReportFiles(dirPath) {
   if (!existsSync(dirPath)) return [];
   const found = [];
   for (const entry of readdirSync(dirPath, { withFileTypes: true })) {

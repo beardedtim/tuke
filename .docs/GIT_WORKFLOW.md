@@ -53,8 +53,19 @@ Guidelines:
 
 - **All changes to `main` go through a PR.** Do not push directly to `main`.
 - **All PRs are squash merged.** Every merged PR lands on `main` as a single, self-contained commit, keeping `main` linear and easy to bisect or revert.
-- **Write a clear PR description.** Summarize the changes, link relevant tickets or context, and include verification evidence (see [VERIFICATION.md](./VERIFICATION.md)).
+- **Write a clear PR description.** Summarize the changes, link relevant tickets or context, and include verification evidence plus the tracked `.proof/{walkthrough,attestation}.json` Change Proof envelope on agent code PRs (see [VERIFICATION.md](./VERIFICATION.md)).
 - **Keep PRs reviewable.** Prefer smaller, cohesive PRs over sweeping multi-topic branches.
+
+## Software factory guardrails and code ownership
+
+- **Code ownership (`.github/CODEOWNERS`):** `@beardedtim` owns all Ring 3, harness, CI workflow, hook, repo-law (`.docs/ARCHITECTURE.md`, `.docs/VERIFICATION.md`, `.docs/GIT_WORKFLOW.md`, `.docs/change-proof/**`), gate threshold, supply-chain (`pnpm-workspace.yaml`, `pnpm-lock.yaml`, `**/package.json`), digital-twin/infra (`services/together-twin/**`, `infra/**`, `compose*.yaml`), shared contract/UI (`packages/api-contract/**`, `packages/components/**`, `packages/widgets/**`), and database migration surfaces. Low-blast-radius Ring 1/2 product lanes (`packages/features/**`, `apps/web/src/screens/**`, `.tickets/**`, `.proof/**`, and non-governed `.docs/**` notes) remain unowned for fast iteration behind clean-room CI.
+- **Server-side `main` ruleset (managed in GitHub Settings UI):** Enforces pull requests, squash-only merges, Code Owner review (`require_code_owner_review`), stale-review dismissal on new pushes (`dismiss_stale_reviews_on_push`), and a passing `verify` status check.
+
+- **Human-only CI override labels:** Coding agents run as `beardedtim-agent` and are mechanically blocked from bypassing rulesets (`gh pr merge --admin`), using non-squash merge methods, approving PRs, mutating PR labels, or running non-`GET` `gh api` calls (normal `gh pr merge --squash` is permitted once GitHub's `main` ruleset checks and any required `CODEOWNERS` approvals are satisfied). When an agent PR intentionally modifies a protected surface, a human reviewer must apply the matching PR label (verified in CI via GitHub's Issue Events API):
+  - `allow-harness-edit` — permits edits to `.github/**`, `scripts/**`, hooks/plugins, canonical governance docs, configs, or dependency manifests.
+  - `allow-twin-edit` — permits edits to `services/together-twin/**`, `infra/**`, or `compose*.yaml`.
+  - `allow-test-edit` — permits deleting pre-existing test files, editing E2E oracle helpers, adding `.skip`/`.todo`/`.fixme`, or lowering test/assertion counts in pre-existing test suites.
+  - `allow-needs-review` — permits merging an agent PR whose clean-room Change Proof dashboard derives `NEEDS REVIEW` (e.g., surviving structural/string mutants above the 80% threshold).
 
 ## Day-to-day best practices
 

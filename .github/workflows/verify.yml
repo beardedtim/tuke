@@ -4,9 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: verify-${{ github.workflow }}-${{ github.ref }}
@@ -19,6 +21,7 @@ jobs:
     outputs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
       mutations_need_playwright: ${{ steps.changes.outputs.mutations_need_playwright }}
+      github_changed: ${{ steps.changes.outputs.github_changed }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -36,6 +39,7 @@ jobs:
           ZERO_SHA="0000000000000000000000000000000000000000"
           DOCS_ONLY="false"
           MUTATIONS_NEED_PLAYWRIGHT="true"
+          GITHUB_CHANGED="false"
           DIFF_ARGS=()
           if [[ "$EVENT_NAME" == "pull_request" && -n "$BASE_REF" ]]; then
             DIFF_ARGS=("origin/${BASE_REF}...HEAD")
@@ -49,7 +53,12 @@ jobs:
             BROWSER_PKG=0
             while IFS= read -r -d '' file; do
               COUNT=$((COUNT + 1))
-              if [[ "$file" != .docs/* && "$file" != .tickets/* ]]; then
+              if [[ "$file" == .github/* ]]; then
+                GITHUB_CHANGED="true"
+              fi
+              if [[ "$file" == ".docs/ARCHITECTURE.md" || "$file" == ".docs/VERIFICATION.md" || "$file" == ".docs/GIT_WORKFLOW.md" || "$file" == .docs/change-proof/* ]]; then
+                NON_DOC=1
+              elif [[ "$file" != .docs/* && "$file" != .tickets/* ]]; then
                 NON_DOC=1
               fi
               if (( BROWSER_PKG == 0 )); then
@@ -75,12 +84,15 @@ jobs:
             fi
           fi
 
-          echo "docs_only=${DOCS_ONLY}" >> "$GITHUB_OUTPUT"
-          echo "mutations_need_playwright=${MUTATIONS_NEED_PLAYWRIGHT}" >> "$GITHUB_OUTPUT"
+          {
+            echo "docs_only=${DOCS_ONLY}"
+            echo "mutations_need_playwright=${MUTATIONS_NEED_PLAYWRIGHT}"
+            echo "github_changed=${GITHUB_CHANGED}"
+          } >> "$GITHUB_OUTPUT"
           if [[ "$DOCS_ONLY" == "true" ]]; then
-            echo "Only .docs/ or .tickets/ files changed; using fast lint path."
+            echo "Only non-governed .docs/ or .tickets/ files changed; using fast lint path."
           else
-            echo "Code/UI/API/infra changes detected (or full diff required); running parallel verification jobs (mutations_need_playwright=${MUTATIONS_NEED_PLAYWRIGHT})."
+            echo "Code/UI/API/infra/governed-doc changes detected (or full diff required); running parallel verification jobs (mutations_need_playwright=${MUTATIONS_NEED_PLAYWRIGHT})."
           fi
 
   lint:
@@ -98,8 +110,57 @@ jobs:
       - name: Run Biome check (docs/tickets fast-path)
         run: pnpm check:lint
 
-  code-check:
+  policy-gate:
     needs: detect
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      is_agent_change: ${{ steps.policy.outputs.is_agent_change }}
+      allow_harness_edit: ${{ steps.policy.outputs.allow_harness_edit }}
+      allow_twin_edit: ${{ steps.policy.outputs.allow_twin_edit }}
+      allow_test_edit: ${{ steps.policy.outputs.allow_test_edit }}
+      allow_needs_review: ${{ steps.policy.outputs.allow_needs_review }}
+      harness_pin_mode: ${{ steps.policy.outputs.harness_pin_mode }}
+      twin_pin_mode: ${{ steps.policy.outputs.twin_pin_mode }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Run factory policy gate and test ratchet
+        id: policy
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          GUARD_DIR=""
+          cleanup() {
+            if [[ -n "$GUARD_DIR" && -d "$GUARD_DIR" ]]; then
+              rm -rf "$GUARD_DIR"
+            fi
+          }
+          trap cleanup EXIT
+          if [[ "$EVENT_NAME" == "pull_request" && -n "$BASE_REF" ]] && git cat-file -e "origin/${BASE_REF}:scripts/factory-guardrails.mjs" 2>/dev/null; then
+            GUARD_DIR="$(mktemp -d)"
+            git archive "origin/${BASE_REF}" scripts | tar -x -C "$GUARD_DIR"
+            node "${GUARD_DIR}/scripts/factory-guardrails.mjs" ci-gate
+          else
+            node scripts/factory-guardrails.mjs ci-gate
+          fi
+
+  code-check:
+    needs: [detect, policy-gate]
     if: needs.detect.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -109,10 +170,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup workspace
+      - name: Setup workspace for static and coverage checks
         uses: ./.github/actions/setup-workspace
         with:
           install-playwright: "true"
+          pin-mode: ${{ needs.policy-gate.outputs.harness_pin_mode }}
 
       - name: Run static checks and unit tests
         run: pnpm code-check
@@ -121,10 +183,21 @@ jobs:
         env:
           CI: "true"
           TUKE_DIFF_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+          TUKE_PROOF_ARTIFACTS_DIR: ${{ github.workspace }}/.cache/ci-proof-artifacts
         run: pnpm check:coverage
 
+      - name: Upload coverage proof artifacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-proof-coverage
+          path: .cache/ci-proof-artifacts
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
   e2e:
-    needs: detect
+    needs: [detect, policy-gate]
     if: needs.detect.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -134,10 +207,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup workspace
+      - name: Setup workspace for full-stack E2E
         uses: ./.github/actions/setup-workspace
         with:
           install-playwright: "true"
+          pin-mode: ${{ needs.policy-gate.outputs.twin_pin_mode }}
 
       - name: Setup Task
         uses: arduino/setup-task@v2
@@ -151,6 +225,7 @@ jobs:
       - name: Run Playwright E2E and telemetry checks
         env:
           CI: "true"
+          TUKE_PROOF_ARTIFACTS_DIR: ${{ github.workspace }}/.cache/ci-proof-artifacts
         run: task verify:e2e
 
       - name: Collect Docker service diagnostics on failure
@@ -171,12 +246,22 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Upload E2E and telemetry proof artifacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-proof-e2e
+          path: .cache/ci-proof-artifacts
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Tear down Docker backing services
         if: ${{ always() }}
         run: docker compose -f compose.services.yaml down -v
 
   mutations:
-    needs: detect
+    needs: [detect, policy-gate]
     if: needs.detect.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -190,10 +275,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup workspace
+      - name: Setup workspace for mutation shard
         uses: ./.github/actions/setup-workspace
         with:
           install-playwright: ${{ needs.detect.outputs.mutations_need_playwright }}
+          pin-mode: ${{ needs.policy-gate.outputs.harness_pin_mode }}
 
       - name: Cache Stryker incremental state
         uses: actions/cache@v4
@@ -221,7 +307,7 @@ jobs:
           retention-days: 7
 
   verify:
-    needs: [detect, lint, code-check, e2e, mutations]
+    needs: [detect, policy-gate, lint, code-check, e2e, mutations]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -229,6 +315,15 @@ jobs:
       - name: Checkout repository
         if: needs.detect.result == 'success' && needs.detect.outputs.docs_only != 'true'
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pin verification scripts in final gate
+        if: needs.detect.result == 'success' && needs.detect.outputs.docs_only != 'true' && github.event_name == 'pull_request' && needs.policy-gate.outputs.allow_harness_edit != 'true'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [[ -n "$BASE_REF" ]] && git cat-file -e "origin/${BASE_REF}:scripts/factory-guardrails.mjs" 2>/dev/null; then git checkout "origin/${BASE_REF}" -- scripts .suppressions.txt; fi
 
       - name: Setup Node.js 24
         if: needs.detect.result == 'success' && needs.detect.outputs.docs_only != 'true'
@@ -244,6 +339,14 @@ jobs:
           path: .cache/mutation-shards
           merge-multiple: false
 
+      - name: Download clean-room coverage and E2E proof artifacts
+        if: needs.detect.result == 'success' && needs.detect.outputs.docs_only != 'true' && needs.code-check.result == 'success' && needs.e2e.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ci-proof-*
+          path: .cache/ci-proof-artifacts
+          merge-multiple: true
+
       - name: Merge and gate mutation shard reports
         if: needs.detect.outputs.docs_only != 'true' && needs.mutations.result == 'success'
         run: node scripts/check-diff-mutations.mjs --merge-reports .cache/mutation-shards
@@ -252,6 +355,7 @@ jobs:
         env:
           DOCS_ONLY: ${{ needs.detect.outputs.docs_only }}
           DETECT_RESULT: ${{ needs.detect.result }}
+          POLICY_RESULT: ${{ needs.policy-gate.result }}
           LINT_RESULT: ${{ needs.lint.result }}
           CODE_CHECK_RESULT: ${{ needs.code-check.result }}
           E2E_RESULT: ${{ needs.e2e.result }}
@@ -260,6 +364,10 @@ jobs:
           set -euo pipefail
           if [[ "$DETECT_RESULT" != "success" ]]; then
             echo "detect job ended with: $DETECT_RESULT" >&2
+            exit 1
+          fi
+          if [[ "$POLICY_RESULT" != "success" ]]; then
+            echo "policy-gate job ended with: $POLICY_RESULT" >&2
             exit 1
           fi
           if [[ "$DOCS_ONLY" == "true" ]]; then
@@ -280,3 +388,29 @@ jobs:
             fi
           done
           exit "$FAILED"
+
+      - name: Lint GitHub workflows with actionlint
+        if: needs.detect.outputs.docs_only != 'true' && needs.detect.outputs.github_changed == 'true' && needs.policy-gate.result == 'success' && needs.code-check.result == 'success' && needs.e2e.result == 'success' && needs.mutations.result == 'success'
+        run: node scripts/check-workflows.mjs --lint-only --force
+
+      - name: Verify and render clean-room Change Proof dashboard
+        id: ci-proof
+        if: needs.detect.outputs.docs_only != 'true' && needs.policy-gate.result == 'success' && needs.code-check.result == 'success' && needs.e2e.result == 'success' && needs.mutations.result == 'success'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          IS_AGENT_CHANGE: ${{ needs.policy-gate.outputs.is_agent_change }}
+          ALLOW_NEEDS_REVIEW: ${{ needs.policy-gate.outputs.allow_needs_review }}
+          WORKFLOW_LINT_PASSED: ${{ needs.detect.outputs.github_changed }}
+        run: node scripts/factory-guardrails.mjs ci-proof
+
+      - name: Upload Change Proof HTML dashboard bundle
+        if: ${{ !cancelled() && steps.ci-proof.outputs.proof_dir != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: change-proof-dashboard
+          path: ${{ steps.ci-proof.outputs.proof_dir }}
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14

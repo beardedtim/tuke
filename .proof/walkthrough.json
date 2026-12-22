@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 1,
+  "treeHash": "46c32afab7df363843c7a6ac04ff2a9d3cdc5ee1b0519f04bae610407766be51",
+  "generatedAt": "2026-12-22T17:39:15.000Z",
+  "authorSessionId": "fa4ac527-1da2-440d-a339-4c56c82391e9",
+  "title": "Add software factory CODEOWNERS, CI policy gate, test ratchet, and proof bridge",
+  "lead": "Adds CODEOWNERS for @beardedtim on Ring 3 and harness paths, allows gh pr merge --squash behind GitHub's ruleset while blocking --admin, non-squash merges, approvals, labels, and mutating API calls, enforces a base-pinned CI policy gate and test/twin ratchet, and validates .proof bundles in CI.",
+  "flow": [
+    {
+      "title": "Local gh Guard",
+      "sub": "verify-gate-guard",
+      "note": "Allows squash merge; blocks --admin, approve, labels, API writes",
+      "tone": "neutral"
+    },
+    {
+      "title": "Proof Envelope",
+      "sub": ".proof/*.json",
+      "note": "Syncs walkthrough and attestation outside treeHash",
+      "tone": "neutral"
+    },
+    {
+      "title": "CI policy-gate",
+      "sub": "factory-guardrails",
+      "note": "Verifies human labels, harness/twin lock, and ratchet",
+      "tone": "neutral"
+    },
+    {
+      "title": "CI ci-proof",
+      "sub": "verify.yml",
+      "note": "Collects absolute-path proof artifacts and renders dashboard",
+      "tone": "neutral"
+    },
+    {
+      "title": "Code Ownership",
+      "sub": "CODEOWNERS",
+      "note": "Requires @beardedtim review on Ring 3 and harness",
+      "tone": "neutral"
+    }
+  ],
+  "claims": [
+    {
+      "id": "c-workflow-lint-and-act",
+      "status": "verified",
+      "title": "CI workflow passes actionlint and local act Docker execution",
+      "summary": "The updated verify.yml with policy-gate, base-ref pinning, actionlint, absolute proof artifact paths, and ci-proof passes actionlint and executes detect, policy-gate, lint, and verify cleanly inside nektos/act.",
+      "evidenceIds": [
+        "workflow:actionlint",
+        "workflow:act-smoke"
+      ],
+      "chapterId": "ch-clean-room-ci-workflow",
+      "proofNote": "Verified by rhysd/actionlint:1.7.12 (including shellcheck) and nektos/act v0.2.99 smoke execution during task verify."
+    },
+    {
+      "id": "c-fullstack-runtime-intact",
+      "status": "verified",
+      "title": "Full-stack PWA, accessibility, and OTel telemetry remain clean",
+      "summary": "Desktop and mobile Playwright journeys, WCAG 2.1 AA audits, and Tempo/Loki telemetry checks pass with zero regressions.",
+      "evidenceIds": [
+        "preview:desktop-light-sessions-home",
+        "preview:mobile-dark-admin-health",
+        "audit:axe-desktop-chromium-sessions-home",
+        "trace:50d51fe746f4598bee9e67c3c97b8d7a",
+        "loki:service_name=tuke-api",
+        "loki:service_name=tuke-web"
+      ],
+      "chapterId": "ch-factory-policy-ratchet",
+      "proofNote": "Full-stack E2E confirmed zero console/page/5xx errors, clean axe scans, and attributed tuke-web and tuke-api telemetry."
+    }
+  ],
+  "chapters": [
+    {
+      "id": "ch-codeowners",
+      "order": 1,
+      "title": "Define CODEOWNERS for Ring 3, harness, and oracle surfaces",
+      "prose": "Assigns @beardedtim ownership across Ring 3 shared packages, CI workflows, scripts, hooks, canonical governance docs, supply-chain manifests, digital-twin oracles, and DB migrations while keeping Ring 1/2 feature lanes unowned for fast iteration behind the UI-managed GitHub main ruleset.",
+      "editIds": [
+        "chg_65ace69aa842"
+      ]
+    },
+    {
+      "id": "ch-local-gh-guard",
+      "order": 2,
+      "title": "Allow squash-only PR merges while blocking gh bypasses locally",
+      "prose": "Extends verify-gate-guard to permit gh pr merge --squash (relying on GitHub's main ruleset for CODEOWNERS and verify enforcement) while blocking --admin, --merge, --rebase, gh pr review --approve, PR label mutations (including attached -l forms), gh label/ruleset/secret/variable commands, mutating gh repo or workflow subcommands, mutating gh api calls, and forged TUKE_VERIFIER_SESSION env vars.",
+      "editIds": [
+        "chg_5919031a9b62",
+        "chg_b049d1351ed7",
+        "chg_cdd3d51b31ba",
+        "chg_70c6cfffcc6c",
+        "chg_48d64207c00f"
+      ]
+    },
+    {
+      "id": "ch-factory-policy-ratchet",
+      "order": 3,
+      "title": "Implement factory policy gate, human label check, and test ratchet",
+      "prose": "Adds scripts/factory-guardrails.mjs and CLI tasks (check:factory, proof:export) to classify governed docs, harness files, and twin/infra oracles, verify human-applied GitHub PR override labels via paginated Issue Events API lookups, enforce the test ratchet against .only, unapproved skips, deleted test files, E2E oracle edits, or dropped test/assertion counts, and assemble clean-room CI Change Proof bundles with workflow lint evidence.",
+      "editIds": [
+        "chg_b93cbcffd57b",
+        "chg_fa0770e23e72",
+        "chg_86409f0603a4",
+        "chg_3344ed279643",
+        "chg_5d85ece99192",
+        "chg_a106a9c7e3d2"
+      ]
+    },
+    {
+      "id": "ch-proof-envelope-sync",
+      "order": 4,
+      "title": "Narrow docs fast-path and sync treeHash-invariant .proof envelope",
+      "prose": "Excludes canonical governance docs (.docs/ARCHITECTURE.md, .docs/VERIFICATION.md, .docs/GIT_WORKFLOW.md, .docs/change-proof/*) from the docs-only verification bypass, keeps .proof/ excluded from computeWorkingTreeHash, proof-collect edits, Biome, and jscpd, returns treeHash from renderProofBundle so pnpm proof:render and pnpm verify:attest automatically sync validated .proof/ files, and verifies .proof/ parity in checkVerifyReceipt.",
+      "editIds": [
+        "chg_ac47a2f9b509",
+        "chg_0a7c7e70d4b1",
+        "chg_7f875d29140e",
+        "chg_517e2521cf7a",
+        "chg_931425cbbbe6",
+        "chg_478cf6608655",
+        "chg_e8358ea8d9ad",
+        "chg_4855f272f541",
+        "chg_9be1d422da0a",
+        "chg_718c8506e513",
+        "chg_f3de4d0014fa",
+        "chg_6ee05b3e7900",
+        "chg_c12afeb2c5af",
+        "chg_5e9cc45cf4c3",
+        "chg_475c5d9fb2d3",
+        "chg_b54b04311923"
+      ]
+    },
+    {
+      "id": "ch-clean-room-ci-workflow",
+      "order": 5,
+      "title": "Wire policy-gate, base-ref pinning, actionlint, and Change Proof into CI",
+      "prose": "Updates verify.yml and setup-workspace to trigger on PR label changes, route governed docs to full verify, run policy-gate from origin/base via git archive, pin base scripts and twin fixtures unless human-labeled, pass absolute github.workspace/.cache/ci-proof-artifacts to coverage and Playwright E2E, run actionlint when .github/ changes so ci-proof validates all evidence and uploads the dashboard, and overlay scripts/ in act.",
+      "editIds": [
+        "chg_9d0b012f036f",
+        "chg_c707a4c1e8ca",
+        "chg_cdae59e39cf3",
+        "chg_b80d04ab8870",
+        "chg_79adb69d61c3",
+        "chg_6081d401bf16",
+        "chg_cecff56795fe",
+        "chg_c006d0f95dd9",
+        "chg_a16594ed4aaf",
+        "chg_cbbe307b151b",
+        "chg_d192c8d47f1c",
+        "chg_82507a7f52f4",
+        "chg_ff5609c8d49c",
+        "chg_4079e2d29015",
+        "chg_d05e8d2db513",
+        "chg_cd22f31a6bfd",
+        "chg_7f8353ba184b",
+        "chg_5bbd6eb2ed9a",
+        "chg_41ce593f6774",
+        "chg_e1014d5eb921"
+      ]
+    },
+    {
+      "id": "ch-script-unit-suites",
+      "order": 6,
+      "title": "Add adversarial unit tests for factory guardrails and CI detection",
+      "prose": "Adds scripts/factory-guardrails.test.mjs and extends scripts/verification-scripts.test.mjs to cover CODEOWNERS invariants, governed-doc hash and CI fast-path rules, github_changed detection, absolute TUKE_PROOF_ARTIFACTS_DIR in verify.yml, Issue Events pagination and actor verification, test ratchet failure modes, squash-only gh merge guards, runProofRenderCli .proof sync, and clean-room .proof trace/workflow rebinding.",
+      "editIds": [
+        "chg_9522897f79f5",
+        "chg_28876a677903",
+        "chg_888209072f6f",
+        "chg_adcd19ad6795",
+        "chg_c2a0e3735cb9",
+        "chg_470029a6090b",
+        "chg_bfdf86197826"
+      ]
+    }
+  ]
+}

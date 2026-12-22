@@ -66,7 +66,19 @@ const FORGED_SESSION_ENV =
   /(?:^|[\s;&|])(?:export\s+)?(?:OPENCODE_SESSION_ID|TUKE_AGENT_SESSION|ANTIGRAVITY_CONVERSATION_ID|ANTIGRAVITY_AGENT)=/u;
 const EXPORT_SESSION_ENV =
   /(?:^|[\s;&|])export\s+(?:OPENCODE_SESSION_ID|TUKE_AGENT_SESSION|ANTIGRAVITY_CONVERSATION_ID|ANTIGRAVITY_AGENT)=/u;
+const FORGED_VERIFIER_ENV =
+  /(?:^|[\s;&|])(?:export\s+)?TUKE_VERIFIER_SESSION=/u;
 const RECEIPT_WRITE_REDIRECT = />\s*\|?\s*["']?[^\s;&|]*verify-receipt\.json/u;
+const HEREDOC_START_REGEX = /<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?/gu;
+const GH_GLOBAL_VALUE_FLAGS = new Set(["-R", "--repo", "-H", "--hostname"]);
+const GH_READONLY_REPO_SUBCMDS = new Set([
+  "view",
+  "list",
+  "clone",
+  "gitignore",
+  "license",
+]);
+const GH_READONLY_WORKFLOW_SUBCMDS = new Set(["list", "view"]);
 const RECEIPT_MUTATING_CMD =
   /(?:^|[\s;&|])(?:\/[^\s;&|]*\/)?(?:tee|cp|mv|rm|truncate|dd|install|ln|chmod|chown|touch|sed\s+-i|perl\s+-i|python3?|node)\b/u;
 const READ_ONLY_RECEIPT_CMD =
@@ -380,18 +392,24 @@ function skipCommandWrappers(tokens) {
   return i;
 }
 
+function resolveUnwrappedCommand(tokens) {
+  const index = skipCommandWrappers(tokens);
+  if (index < 0 || index >= tokens.length) return null;
+  const cmdTok = tokens[index];
+  const cmdBase = cmdTok.includes("/")
+    ? cmdTok.slice(cmdTok.lastIndexOf("/") + 1)
+    : cmdTok;
+  return { index, cmdBase, args: tokens.slice(index + 1) };
+}
+
 function segmentReadsProtectedEnv(trimmed, tokens) {
   for (const match of trimmed.matchAll(INPUT_REDIRECT_REGEX)) {
     if (isProtectedEnvPath(match[1])) return true;
   }
 
-  const cmdIdx = skipCommandWrappers(tokens);
-  if (cmdIdx < 0 || cmdIdx >= tokens.length) return false;
-  const cmdTok = tokens[cmdIdx];
-  const cmdBase = cmdTok.includes("/")
-    ? cmdTok.slice(cmdTok.lastIndexOf("/") + 1)
-    : cmdTok;
-  const args = tokens.slice(cmdIdx + 1);
+  const unwrapped = resolveUnwrappedCommand(tokens);
+  if (!unwrapped) return false;
+  const { cmdBase, args } = unwrapped;
 
   if (ENV_READ_COMMANDS.has(cmdBase)) {
     return args.some((arg) => {
@@ -531,11 +549,224 @@ function hasBypassFlag(subcmd, globalTokens, args) {
   return false;
 }
 
+function stripHeredocBodies(command) {
+  const lines = command.split("\n");
+  const out = [];
+  let activeDelimiter = null;
+
+  for (const line of lines) {
+    if (activeDelimiter !== null) {
+      if (line.trim() === activeDelimiter) {
+        activeDelimiter = null;
+      }
+      continue;
+    }
+    out.push(line);
+    const unquoted = stripQuotedText(line);
+    for (const match of unquoted.matchAll(HEREDOC_START_REGEX)) {
+      if (match[1]) {
+        activeDelimiter = match[1];
+        break;
+      }
+    }
+  }
+
+  return out.join("\n");
+}
+
+function inspectGhInvocation(tokens) {
+  let i = skipCommandWrappers(tokens);
+  if (i < 0 || i >= tokens.length) return undefined;
+  const cmdTok = tokens[i];
+  const cmdBase = cmdTok.includes("/")
+    ? cmdTok.slice(cmdTok.lastIndexOf("/") + 1)
+    : cmdTok;
+  if (cmdBase !== "gh") return undefined;
+  i++;
+
+  while (i < tokens.length) {
+    const tok = tokens[i];
+    if (GH_GLOBAL_VALUE_FLAGS.has(tok)) {
+      i += 2;
+      continue;
+    }
+    if (
+      tok.startsWith("--repo=") ||
+      tok.startsWith("--hostname=") ||
+      ((tok.startsWith("-R") || tok.startsWith("-H")) && tok.length > 2)
+    ) {
+      i++;
+      continue;
+    }
+    if (tok === "--help" || tok === "--version") return undefined;
+    break;
+  }
+
+  const category = tokens[i];
+  const rest = tokens.slice(i + 1);
+  if (!category) return undefined;
+
+  if (
+    category === "label" ||
+    category === "ruleset" ||
+    category === "secret" ||
+    category === "variable"
+  ) {
+    return `Managing GitHub ${category}s via \`gh ${category}\` is forbidden for coding agents.`;
+  }
+
+  if (category === "pr") {
+    const action = rest.find((t) => !t.startsWith("-")) ?? "";
+    if (action === "merge") {
+      if (rest.includes("--admin")) {
+        return "Bypassing branch rulesets via `gh pr merge --admin` is forbidden for coding agents.";
+      }
+      const hasSquash = rest.some(
+        (t) =>
+          t === "--squash" ||
+          (t.startsWith("-") &&
+            !t.startsWith("--") &&
+            t.slice(1).includes("s")),
+      );
+      const hasForbiddenMethod = rest.some(
+        (t) =>
+          t === "--merge" ||
+          t === "--rebase" ||
+          (t.startsWith("-") &&
+            !t.startsWith("--") &&
+            (t.slice(1).includes("m") || t.slice(1).includes("r"))),
+      );
+      if (!hasSquash || hasForbiddenMethod) {
+        return "Pull request merges by coding agents must use `--squash` (never `--merge`, `--rebase`, or `--admin`).";
+      }
+      return undefined;
+    }
+    if (action === "review") {
+      const approves = rest.some(
+        (t) =>
+          t === "--approve" ||
+          t === "-a" ||
+          (t.startsWith("-") &&
+            !t.startsWith("--") &&
+            !t.startsWith("-b") &&
+            !t.startsWith("-F") &&
+            t.slice(1).includes("a")),
+      );
+      if (approves) {
+        return "Approving pull requests via `gh pr review --approve` is forbidden for coding agents.";
+      }
+    }
+    const touchesLabels = rest.some(
+      (t) =>
+        t === "--add-label" ||
+        t.startsWith("--add-label=") ||
+        t === "--remove-label" ||
+        t.startsWith("--remove-label=") ||
+        t === "--label" ||
+        t.startsWith("--label=") ||
+        t === "-l" ||
+        (t.startsWith("-l") && !t.startsWith("--")),
+    );
+    if (touchesLabels) {
+      return "Modifying pull request labels via `gh pr` is forbidden for coding agents; policy override labels must be applied by a human reviewer.";
+    }
+    return undefined;
+  }
+
+  if (category === "repo") {
+    const action = rest.find((t) => !t.startsWith("-")) ?? "";
+    if (action && !GH_READONLY_REPO_SUBCMDS.has(action)) {
+      return `Mutating repository settings via \`gh repo ${action}\` is forbidden for coding agents.`;
+    }
+    return undefined;
+  }
+
+  if (category === "workflow") {
+    const action = rest.find((t) => !t.startsWith("-")) ?? "";
+    if (action && !GH_READONLY_WORKFLOW_SUBCMDS.has(action)) {
+      return `Mutating or dispatching workflows via \`gh workflow ${action}\` is forbidden for coding agents.`;
+    }
+    return undefined;
+  }
+
+  if (category === "api") {
+    let explicitMethod = null;
+    let impliesPost = false;
+    let hasGraphqlMutation = false;
+
+    for (let j = 0; j < rest.length; j++) {
+      const tok = rest[j];
+      if ((tok === "-X" || tok === "--method") && rest[j + 1]) {
+        explicitMethod = rest[++j].toUpperCase();
+        continue;
+      }
+      if (tok.startsWith("--method=")) {
+        explicitMethod = tok.slice("--method=".length).toUpperCase();
+        continue;
+      }
+      if (tok.startsWith("-X") && tok.length > 2 && !tok.startsWith("--")) {
+        explicitMethod = tok.slice(2).toUpperCase();
+        continue;
+      }
+      if (
+        tok === "-f" ||
+        tok === "--raw-field" ||
+        tok === "-F" ||
+        tok === "--field" ||
+        tok.startsWith("-f") ||
+        tok.startsWith("-F") ||
+        tok.startsWith("--raw-field=") ||
+        tok.startsWith("--field=") ||
+        tok === "--input" ||
+        tok.startsWith("--input=")
+      ) {
+        impliesPost = true;
+        const val =
+          tok === "-f" ||
+          tok === "-F" ||
+          tok === "--raw-field" ||
+          tok === "--field" ||
+          tok === "--input"
+            ? (rest[j + 1] ?? "")
+            : tok;
+        if (/\bmutation\b/iu.test(val)) {
+          hasGraphqlMutation = true;
+        }
+        if (
+          (tok === "-f" ||
+            tok === "-F" ||
+            tok === "--raw-field" ||
+            tok === "--field" ||
+            tok === "--input") &&
+          rest[j + 1]
+        ) {
+          j++;
+        }
+      }
+    }
+
+    const effectiveMethod = explicitMethod ?? (impliesPost ? "POST" : "GET");
+    if (
+      hasGraphqlMutation ||
+      (effectiveMethod !== "GET" && effectiveMethod !== "HEAD")
+    ) {
+      return "Mutating GitHub API calls via `gh api` are forbidden for coding agents; use local git commits/pushes and read-only GET queries.";
+    }
+  }
+
+  return undefined;
+}
+
 export function inspectAgentShellCommand(root, command, options = {}) {
   const committerSessionId = options.committerSessionId ?? null;
   const payloads = collectPayloads(command);
 
-  const sanitizedPayloads = payloads.map(stripQuotedText);
+  const sanitizedPayloads = payloads.map((p) =>
+    stripQuotedText(stripHeredocBodies(p)),
+  );
+  if (sanitizedPayloads.some((p) => FORGED_VERIFIER_ENV.test(p))) {
+    return "Forging TUKE_VERIFIER_SESSION in shell commands is forbidden.";
+  }
   const anyForgedEnv = sanitizedPayloads.some((p) =>
     FORGED_SESSION_ENV.test(p),
   );
@@ -548,7 +779,8 @@ export function inspectAgentShellCommand(root, command, options = {}) {
   }
 
   for (const payload of payloads) {
-    for (const rawSegment of splitShellSegments(payload)) {
+    const commandLinesOnly = stripHeredocBodies(payload);
+    for (const rawSegment of splitShellSegments(commandLinesOnly)) {
       const trimmed = rawSegment.trim();
       if (!trimmed) continue;
 
@@ -564,6 +796,11 @@ export function inspectAgentShellCommand(root, command, options = {}) {
       const tokens = tokenizeShellSegment(trimmed);
       if (segmentReadsProtectedEnv(trimmed, tokens)) {
         return ENV_SECRET_DENY_REASON;
+      }
+
+      const ghViolation = inspectGhInvocation(tokens);
+      if (ghViolation) {
+        return ghViolation;
       }
 
       const git = parseGitInvocation(tokens);
