@@ -18,6 +18,7 @@ import {
   evaluateFactoryPolicy,
   evaluateTestRatchet,
   fetchAllIssueEvents,
+  fetchMergedPullForCommit,
   hydrateCiProofArtifacts,
   isAgentActor,
   isFastPathDocOrTicketPath,
@@ -337,6 +338,70 @@ describe("human override label verification and GitHub Issue Events pagination",
           fetchImpl: async () => ({ ok: false, status: 403 }),
         }),
       /HTTP 403/u,
+    );
+
+    // Merged PR lookup for push-to-main runs inherits only merged PR labels
+    const mergedSha = "0fb0786890cd1ac95320322c56a9f7cba8ac05ca";
+    const resolvedPull = await fetchMergedPullForCommit({
+      apiBaseUrl: "https://api.github.example/",
+      repository: "beardedtim/tuke",
+      commitSha: mergedSha,
+      token: "ghs_secret",
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            number: 12,
+            merged_at: null,
+            merge_commit_sha: mergedSha,
+            user: { login: "beardedtim-agent" },
+            labels: [{ name: OVERRIDE_LABELS.twin }],
+          },
+          {
+            number: 13,
+            merged_at: "2026-12-22T17:48:16Z",
+            merge_commit_sha: mergedSha,
+            user: { login: "beardedtim-agent" },
+            labels: [{ name: OVERRIDE_LABELS.harness }],
+          },
+        ],
+      }),
+    });
+    assert.deepEqual(resolvedPull, {
+      prNumber: "13",
+      prAuthor: "beardedtim-agent",
+      activeLabels: [OVERRIDE_LABELS.harness],
+    });
+
+    const unmergedOnly = await fetchMergedPullForCommit({
+      repository: "beardedtim/tuke",
+      commitSha: mergedSha,
+      token: "ghs_secret",
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            number: 99,
+            merged_at: null,
+            merge_commit_sha: mergedSha,
+            labels: [{ name: OVERRIDE_LABELS.harness }],
+          },
+        ],
+      }),
+    });
+    assert.equal(unmergedOnly, null);
+
+    await assert.rejects(
+      () =>
+        fetchMergedPullForCommit({
+          repository: "beardedtim/tuke",
+          commitSha: mergedSha,
+          token: "ghs_secret",
+          fetchImpl: async () => ({ ok: false, status: 500 }),
+        }),
+      /HTTP 500/u,
     );
   });
 });

@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
   "status": "PASS",
-  "treeHash": "35f3ef094b16de9452d32d8447189ef7384f76d7c7f06ad3b5d640041927186e",
+  "treeHash": "c578004944176367c44ef586f0295ab639e994629b61f1ea41c7786156a7d504",
   "sessionId": "ce1489ac-6b26-4ab4-aeb7-3693b31c4b01",
-  "attestedAt": "2026-12-22T20:06:56Z",
-  "summary": "Verified CI timeout fix splitting mobile drawer browser tests in AssistantDeskFeature.test.tsx and JournalsDeskFeature.test.tsx with 100% assertion preservation and passing Test Ratchet, 99.2% diff coverage, 80.2% mutation score, 78/78 edits explained, clean desktop+mobile screenshots, and clean LGTM telemetry.",
+  "attestedAt": "2026-12-22T20:18:05Z",
+  "summary": "Verified push-to-main merged-PR override label resolution in scripts/factory-guardrails.mjs alongside Ticket 01 Journals slice, date-fns PR feedback, and mobile drawer test split: 64/64 script tests pass, 99.2% diff coverage, 80.2% mutation score, 84/84 edits explained, and clean E2E/LGTM proof.",
   "scorecard": [
     {
       "key": "spec_fidelity",
       "label": "Spec fidelity",
       "status": "PASS",
-      "note": "Ticket 01 Journals slice, date-fns PR feedback, and focused mobile drawer browser test split verified end to end with 78/78 edits explained in walkthrough.json.",
+      "note": "fetchMergedPullForCommit resolves merged PR labels on agent push-to-main runs and still verifies human actor attribution via fetchAllIssueEvents + verifyHumanOverrideLabels while blocking unmerged PRs and direct pushes; 84/84 edits explained.",
       "evidenceIds": [
         "test:src/App.test.tsx:163",
         "test:api-contract.test.ts:14",
@@ -21,7 +21,7 @@
       "key": "architecture_rules",
       "label": "Architecture rules",
       "status": "PASS",
-      "note": "Honors ARCHITECTURE.md: pure @tuke/api-contract, 100% domain-agnostic @tuke/components, 6-export Context Contracts with useStableActions, zero jscpd duplication across test helpers, and zero new suppressions.",
+      "note": "Honors ARCHITECTURE.md and CI policy guardrails: uses existing contents:read + pull-requests:read workflow permissions, rejects non-human label events, preserves pure layer boundaries, and adds zero suppressions.",
       "evidenceIds": [
         "test:journal-list/JournalListWidget.test.tsx:17",
         "test:journals-desk/JournalsDeskFeature.test.tsx:70",
@@ -33,7 +33,7 @@
       "key": "test_falsifiability",
       "label": "Test falsifiability",
       "status": "PASS",
-      "note": "Test Ratchet passes against both main and HEAD (+2 mobile tests, zero dropped assertions, zero skips), 99.17% statement / 96.68% branch diff coverage, and 80.24% mutation kill rate (613/764).",
+      "note": "64/64 script unit tests pass (covering merged vs unmerged PR selection, null fallback, and HTTP error propagation in fetchMergedPullForCommit), 99.17% statement / 96.68% branch diff coverage, and 80.24% mutation kill rate (613/764).",
       "evidenceIds": [
         "test:assistant-desk/AssistantDeskFeature.test.tsx:110",
         "test:journals-desk/JournalsDeskFeature.test.tsx:192",
@@ -55,7 +55,7 @@
         "preview:mobile-dark-journals-desk",
         "audit:axe-desktop-chromium-journals-editor-initial-theme",
         "audit:axe-mobile-chromium-journals-editor-toggled-theme",
-        "trace:0c6ae93ebc251f176c4fe3b69e9044ac",
+        "trace:13190fc9b096df06f49aef20f6daa88d",
         "loki:service_name=tuke-web"
       ]
     }

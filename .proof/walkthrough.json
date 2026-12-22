@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "treeHash": "35f3ef094b16de9452d32d8447189ef7384f76d7c7f06ad3b5d640041927186e",
-  "generatedAt": "2026-12-22T20:06:00.000Z",
+  "treeHash": "c578004944176367c44ef586f0295ab639e994629b61f1ea41c7786156a7d504",
+  "generatedAt": "2026-12-22T20:16:00.000Z",
   "authorSessionId": "4335925f-0aeb-48a6-8266-97704fdda662",
-  "title": "Add standalone Journals API, subtitle RichTextEditor, sidebar switcher, and /journals screen",
-  "lead": "Delivers Ticket 01 of the Journals epic end to end: defines JournalsApi in @tuke/api-contract, implements JournalRepository.layerMemory and handlers in services/api, extends RichTextEditor with optional subtitles and adds domain-agnostic SidebarLayout in @tuke/components, and wires /journals with date-fns relative times and 300ms autosave.",
+  "title": "Add Journals API, subtitle editor, /journals screen, and push-to-main PR label check",
+  "lead": "Delivers Ticket 01 of the Journals epic end to end and fixes CI policy-gate on push-to-main runs so merged PRs retain their human-verified override labels when merged by an agent actor.",
   "attentionItems": [],
   "flow": [
     {
@@ -129,7 +129,7 @@
         "audit:axe-mobile-chromium-journals-editor-toggled-theme",
         "audit:layout-desktop-chromium-journals-editor-initial-theme",
         "audit:layout-mobile-chromium-journals-editor-initial-theme",
-        "trace:0c6ae93ebc251f176c4fe3b69e9044ac",
+        "trace:13190fc9b096df06f49aef20f6daa88d",
         "loki:service_name=tuke-web"
       ],
       "chapterId": "ch-e2e-proof",
@@ -261,6 +261,20 @@
         "chg_2f2322c9852c",
         "chg_018abad7b002",
         "chg_970b8efd492b"
+      ]
+    },
+    {
+      "id": "ch-ci-policy-push",
+      "order": 7,
+      "title": "Resolve merged PR override labels on push-to-main policy-gate runs",
+      "prose": "Adds fetchMergedPullForCommit to scripts/factory-guardrails.mjs so push events triggered by an agent actor look up the merged pull request for the pushed commit via the GitHub Commit Pulls API and verify its human-applied override labels with fetchAllIssueEvents, while continuing to reject direct agent pushes without a merged PR or verified human labels.",
+      "editIds": [
+        "chg_fc675f7d196c",
+        "chg_61365dc5ee13",
+        "chg_9acde927b83c",
+        "chg_38418529fa41",
+        "chg_51a17a1e15d0",
+        "chg_cd2bec35bad1"
       ]
     }
   ]
