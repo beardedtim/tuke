@@ -5,6 +5,7 @@ import {
   Flex,
   Heading,
   HStack,
+  MarkdownContent,
   SendGlyph,
   Stack,
   StopGlyph,
@@ -216,15 +217,13 @@ export function ConversationPaneWidget() {
                     borderWidth={isUser ? "1px" : "0"}
                     borderColor="border.subtle"
                   >
-                    <Text
-                      fontSize="sm"
-                      lineHeight="1.7"
-                      whiteSpace="pre-wrap"
-                      color="fg"
-                    >
-                      {msg.content ||
-                        (msg.isStreaming ? "Preparing reply..." : "")}
-                    </Text>
+                    {msg.content ? (
+                      <MarkdownContent content={msg.content} />
+                    ) : msg.isStreaming ? (
+                      <Text fontSize="sm" lineHeight="1.7" color="fg">
+                        Preparing reply...
+                      </Text>
+                    ) : null}
                   </Box>
 
                   {msg.openedNotes.length > 0 ? (
