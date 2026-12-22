@@ -24,17 +24,52 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+if ! command -v curl >/dev/null 2>&1; then
+  echo "Error: curl is not installed."
+  exit 1
+fi
+
 if ! command -v cloudflared >/dev/null 2>&1; then
   echo "Error: cloudflared is not installed."
   echo "Install it from: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/"
   exit 1
 fi
 
+wait_for_url() {
+  local name="$1"
+  local url="$2"
+  local pid="$3"
+  local max_attempts="${4:-60}"
+  local sleep_seconds="${5:-0.5}"
+  local log_file="${6:-}"
+  local attempt
+
+  for attempt in $(seq 1 "$max_attempts"); do
+    if [[ -n "$pid" ]] && ! kill -0 "$pid" 2>/dev/null; then
+      echo "Error: ${name} exited unexpectedly while waiting for ${url}."
+      if [[ -n "$log_file" ]] && [[ -f "$log_file" ]]; then
+        cat "$log_file"
+      fi
+      return 1
+    fi
+    if curl -fsS --max-time 5 "$url" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep "$sleep_seconds"
+  done
+
+  echo "Error: timed out waiting for ${name} at ${url}."
+  if [[ -n "$log_file" ]] && [[ -f "$log_file" ]]; then
+    cat "$log_file"
+  fi
+  return 1
+}
+
 echo "==> Starting backing services (db, cache, lgtm, alloy)..."
 docker compose -f compose.services.yaml up -d --wait
 
-echo "==> Starting cloudflared tunnel on http://localhost:${PREVIEW_PORT}..."
-cloudflared tunnel --url "http://localhost:${PREVIEW_PORT}" >"$TUNNEL_LOG" 2>&1 &
+echo "==> Starting cloudflared tunnel on http://127.0.0.1:${PREVIEW_PORT}..."
+cloudflared tunnel --url "http://127.0.0.1:${PREVIEW_PORT}" >"$TUNNEL_LOG" 2>&1 &
 TUNNEL_PID=$!
 
 TUNNEL_URL=""
@@ -87,8 +122,18 @@ OTEL_LOGS_EXPORTER="otlp" \
 API_PID=$!
 
 echo "==> Starting Vite preview server on port ${PREVIEW_PORT}..."
-pnpm --filter @tuke/app-web preview --port "$PREVIEW_PORT" --strictPort &
+API_PROXY_TARGET="http://127.0.0.1:${API_PORT}" \
+  pnpm --filter @tuke/app-web preview --host 127.0.0.1 --port "$PREVIEW_PORT" --strictPort &
 WEB_PID=$!
+
+echo "==> Waiting for local services to be ready..."
+wait_for_url "Together digital twin" "http://127.0.0.1:${TWIN_PORT}/.well-known/ready" "$TWIN_PID" 60 0.5
+wait_for_url "API" "http://127.0.0.1:${API_PORT}/.well-known/ready" "$API_PID" 60 0.5
+wait_for_url "Vite preview" "http://127.0.0.1:${PREVIEW_PORT}/" "$WEB_PID" 60 0.5
+
+echo "==> Waiting for Cloudflare tunnel DNS and HTTPS routing (${TUNNEL_URL})..."
+wait_for_url "Cloudflare tunnel" "${TUNNEL_URL}/.well-known/ready" "$TUNNEL_PID" 90 1 "$TUNNEL_LOG"
+wait_for_url "Cloudflare tunnel PWA" "${TUNNEL_URL}/" "$TUNNEL_PID" 30 1 "$TUNNEL_LOG"
 
 echo ""
 echo "================================================================"
@@ -105,4 +150,4 @@ echo ""
 echo "  Press Ctrl+C to stop the preview server, API, and tunnel."
 echo ""
 
-wait -n "$API_PID" "$WEB_PID" "$TUNNEL_PID"
+wait -n "$TWIN_PID" "$API_PID" "$WEB_PID" "$TUNNEL_PID"
