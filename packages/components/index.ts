@@ -11,6 +11,8 @@ export {
   StopGlyph,
   SunGlyph,
 } from "./icons/Icons";
+export type { MarkdownContentProps } from "./markdown-content/MarkdownContent";
+export { MarkdownContent } from "./markdown-content/MarkdownContent";
 export type { RichTextEditorProps } from "./rich-text-editor/RichTextEditor";
 export { RichTextEditor } from "./rich-text-editor/RichTextEditor";
 export { useStableActions } from "./stable-actions/useStableActions";

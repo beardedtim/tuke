@@ -87,14 +87,21 @@ describe("ConversationPaneWidget", () => {
         {
           id: "m1",
           role: "user",
-          content: "Open my John 15 word study",
+          content: "Open my **John 15** word study",
           openedNotes: [],
         },
         {
           id: "m2",
           role: "assistant",
-          content: "Here is your word study note.",
+          content: "Here is your *word study* note.\n\n- Abide\n- Bear fruit",
           openedNotes: [{ id: "note-1", title: "Word Study: Meno" }],
+        },
+        {
+          id: "m-empty",
+          role: "assistant",
+          content: "",
+          openedNotes: [],
+          isStreaming: false,
         },
       ],
     };
@@ -113,7 +120,15 @@ describe("ConversationPaneWidget", () => {
       .element(screen.getByRole("alert"))
       .toHaveTextContent("Temporary network hiccup");
     await expect.element(screen.getByText("You")).toBeVisible();
-    await expect.element(screen.getByText("tuke")).toBeVisible();
+    await expect.element(screen.getByText("tuke").first()).toBeVisible();
+    expect(screen.container.querySelector("strong")?.textContent).toBe(
+      "John 15",
+    );
+    expect(screen.container.querySelector("em")?.textContent).toBe(
+      "word study",
+    );
+    expect(screen.container.querySelectorAll("ul li")).toHaveLength(2);
+    expect(screen.container.textContent).not.toContain("Preparing reply...");
     expect(screen.container.textContent).not.toContain(
       "Stale status hidden when not streaming",
     );
