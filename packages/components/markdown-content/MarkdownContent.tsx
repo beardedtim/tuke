@@ -1,11 +1,12 @@
 import { Box, defineStyle } from "@chakra-ui/react";
 import { memo } from "react";
 import Markdown, { type Components } from "react-markdown";
+import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import markdownStyles from "./markdown-styles.json" with { type: "json" };
 
 const markdownContentCss = defineStyle(markdownStyles);
-const REMARK_PLUGINS = [remarkGfm];
+const REMARK_PLUGINS = [remarkGfm, remarkBreaks];
 
 const MARKDOWN_COMPONENTS: Components = {
   a: ({ href, children }) =>

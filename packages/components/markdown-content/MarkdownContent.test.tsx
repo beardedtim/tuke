@@ -9,7 +9,7 @@ describe("MarkdownContent", () => {
     const markdown = [
       "## Study Notes",
       "",
-      "Read **Psalm 23** and *reflect* on ~~hurry~~ `stillness`.",
+      "Read **Psalm 23** and *reflect* on ~~hurry~~ `stillness`.\nNext line after soft break.",
       "",
       "- First point",
       "- Second point",
@@ -46,6 +46,7 @@ describe("MarkdownContent", () => {
     expect(root.querySelector("em")?.textContent).toBe("reflect");
     expect(root.querySelector("del")?.textContent).toBe("hurry");
     expect(root.querySelector("p code")?.textContent).toBe("stillness");
+    expect(root.querySelector("p br")).not.toBeNull();
     expect(root.querySelectorAll("ul li")).toHaveLength(2);
     expect(root.querySelector("blockquote")?.textContent).toContain(
       "The Lord is my shepherd.",

@@ -29,6 +29,7 @@
     "@tiptap/starter-kit": "catalog:",
     "next-themes": "catalog:",
     "react-markdown": "catalog:",
+    "remark-breaks": "catalog:",
     "remark-gfm": "catalog:"
   },
   "devDependencies": {

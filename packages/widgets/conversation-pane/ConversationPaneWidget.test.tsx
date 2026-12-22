@@ -87,7 +87,7 @@ describe("ConversationPaneWidget", () => {
         {
           id: "m1",
           role: "user",
-          content: "Open my **John 15** word study",
+          content: "Open my **John 15** word study\nFocus on verse 4",
           openedNotes: [],
         },
         {
@@ -124,6 +124,7 @@ describe("ConversationPaneWidget", () => {
     expect(screen.container.querySelector("strong")?.textContent).toBe(
       "John 15",
     );
+    expect(screen.container.querySelector("p br")).not.toBeNull();
     expect(screen.container.querySelector("em")?.textContent).toBe(
       "word study",
     );
