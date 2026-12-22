@@ -90,3 +90,20 @@ export function MoonGlyph(props: GlyphProps) {
     </SvgBase>
   );
 }
+
+export function NotebookGlyph(props: GlyphProps) {
+  return (
+    <SvgBase {...props}>
+      <rect x="5" y="3" width="14" height="18" rx="2" />
+      <path d="M9 3v18M3 8h2M3 12h2M3 16h2M12 8h4M12 12h4" />
+    </SvgBase>
+  );
+}
+
+export function TrashGlyph(props: GlyphProps) {
+  return (
+    <SvgBase {...props}>
+      <path d="M4 7h16M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M10 11v6M14 11v6" />
+    </SvgBase>
+  );
+}

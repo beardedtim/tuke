@@ -11,7 +11,9 @@ import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import { App } from "./App";
 import { ApiClient, type ApiRuntime, makeLiveApiRuntime } from "./api";
+import { formatRelativeTime } from "./lib/relative-time";
 import {
+  buildJournalPath,
   buildSessionPath,
   decodeRouteParam,
   makeViewTransitionAroundNav,
@@ -21,7 +23,6 @@ import {
   resolveDbStatus,
 } from "./screens/admin-health/health-checks";
 import {
-  formatRelativeSessionTime,
   mapMessageToConversationItem,
   sortSessionsMostRecentFirst,
   upsertAndSortSessions,
@@ -161,6 +162,7 @@ async function renderBootstrappedApp(runtime: ApiRuntime) {
 describe("routes & session formatters", () => {
   it("encodes/decodes /sessions/:id params, triggers View Transitions via aroundNav, and formats relative timestamps", () => {
     expect(buildSessionPath("ses a/b")).toBe("/sessions/ses%20a%2Fb");
+    expect(buildJournalPath("jrn a/b")).toBe("/journals/jrn%20a%2Fb");
     expect(decodeRouteParam("ses%20a%2Fb")).toBe("ses a/b");
     expect(decodeRouteParam("%E0%A4%A")).toBe("%E0%A4%A");
 
@@ -398,24 +400,27 @@ describe("routes & session formatters", () => {
     expect(notStreaming.isStreaming).toBe(false);
 
     const refNow = Date.parse("2026-12-20T15:00:00.000Z");
-    expect(formatRelativeSessionTime("invalid", refNow)).toBe("");
-    expect(formatRelativeSessionTime("2026-12-20T14:59:45.000Z", refNow)).toBe(
-      "Just now",
+    expect(formatRelativeTime("invalid", refNow)).toBe("");
+    expect(formatRelativeTime("2026-12-20T14:59:45.000Z", refNow)).toBe(
+      "15 seconds ago",
     );
-    expect(formatRelativeSessionTime("2026-12-20T14:59:00.000Z", refNow)).toBe(
-      "1m ago",
+    expect(formatRelativeTime("2026-12-20T14:59:00.000Z", refNow)).toBe(
+      "1 minute ago",
     );
-    expect(formatRelativeSessionTime("2026-12-20T14:00:00.000Z", refNow)).toBe(
-      "1h ago",
+    expect(formatRelativeTime("2026-12-20T14:58:20.000Z", refNow)).toBe(
+      "2 minutes ago",
     );
-    expect(formatRelativeSessionTime("2026-12-19T15:00:00.000Z", refNow)).toBe(
-      "Yesterday",
+    expect(formatRelativeTime("2026-12-20T14:00:00.000Z", refNow)).toBe(
+      "1 hour ago",
     );
-    expect(formatRelativeSessionTime("2026-12-14T15:00:00.000Z", refNow)).toBe(
-      "6d ago",
+    expect(formatRelativeTime("2026-12-19T15:00:00.000Z", refNow)).toBe(
+      "1 day ago",
     );
-    expect(formatRelativeSessionTime("2026-12-13T15:00:00.000Z", refNow)).toBe(
-      "2026-12-13",
+    expect(formatRelativeTime("2026-12-14T15:00:00.000Z", refNow)).toBe(
+      "6 days ago",
+    );
+    expect(formatRelativeTime("2026-12-13T15:00:00.000Z", refNow)).toBe(
+      "7 days ago",
     );
   });
 

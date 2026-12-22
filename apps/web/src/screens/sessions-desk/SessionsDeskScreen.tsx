@@ -10,9 +10,9 @@ import { Effect, Stream } from "effect";
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { useLocation, useRoute } from "wouter";
 import { ApiClient, type ApiRuntime } from "../../api";
+import { formatRelativeTime } from "../../lib/relative-time";
 import { buildSessionPath, decodeRouteParam } from "../../routes";
 import {
-  formatRelativeSessionTime,
   mapMessageToConversationItem,
   sortSessionsMostRecentFirst,
 } from "./formatters";
@@ -355,6 +355,13 @@ export function SessionsDeskScreen({ runtime }: SessionsDeskScreenProps) {
       scheduleNotePatch(noteId, { contentHtml });
     },
 
+    openJournals: () => {
+      streamAbortRef.current?.abort();
+      streamAbortRef.current = null;
+      flushPendingEdits();
+      setLocation("/journals");
+    },
+
     openAdmin: () => {
       streamAbortRef.current?.abort();
       streamAbortRef.current = null;
@@ -379,7 +386,7 @@ export function SessionsDeskScreen({ runtime }: SessionsDeskScreenProps) {
       id: session.id,
       title: session.title,
       preview: session.preview,
-      lastUsedLabel: formatRelativeSessionTime(session.lastUsedAt),
+      lastUsedLabel: formatRelativeTime(session.lastUsedAt),
       noteCount: session.workspaceItemCount,
     })),
     messages: state.messages.map((msg) =>

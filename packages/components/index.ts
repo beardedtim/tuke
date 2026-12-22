@@ -5,16 +5,30 @@ export {
   CloseGlyph,
   DocumentGlyph,
   MoonGlyph,
+  NotebookGlyph,
   PlusGlyph,
   SendGlyph,
   SidebarGlyph,
   StopGlyph,
   SunGlyph,
+  TrashGlyph,
 } from "./icons/Icons";
 export type { MarkdownContentProps } from "./markdown-content/MarkdownContent";
 export { MarkdownContent } from "./markdown-content/MarkdownContent";
 export type { RichTextEditorProps } from "./rich-text-editor/RichTextEditor";
 export { RichTextEditor } from "./rich-text-editor/RichTextEditor";
+export type {
+  SidebarItemButtonProps,
+  SidebarLayoutProps,
+  SidebarNavItem,
+  SidebarPrimaryButtonProps,
+} from "./sidebar-layout/SidebarLayout";
+export {
+  SidebarItemButton,
+  SidebarLayout,
+  SidebarPrimaryButton,
+  useIsDesktopViewport,
+} from "./sidebar-layout/SidebarLayout";
 export { useStableActions } from "./stable-actions/useStableActions";
 export { ThemeToggleButton } from "./theme-toggle/ThemeToggleButton";
 export { Toaster, toaster } from "./toaster/Toaster";

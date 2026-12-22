@@ -4,11 +4,13 @@ import {
   CloseGlyph,
   DocumentGlyph,
   MoonGlyph,
+  NotebookGlyph,
   PlusGlyph,
   SendGlyph,
   SidebarGlyph,
   StopGlyph,
   SunGlyph,
+  TrashGlyph,
 } from "./Icons";
 
 describe("Icons", () => {
@@ -23,16 +25,19 @@ describe("Icons", () => {
         <StopGlyph />
         <SunGlyph />
         <MoonGlyph />
+        <NotebookGlyph />
+        <TrashGlyph size={18} />
       </div>,
     );
 
     const svgs = screen.container.querySelectorAll("svg");
-    expect(svgs.length).toBe(8);
+    expect(svgs.length).toBe(10);
     for (const svg of svgs) {
       expect(svg.getAttribute("aria-hidden")).toBe("true");
       expect(svg.getAttribute("focusable")).toBe("false");
     }
     expect(svgs[0]?.getAttribute("width")).toBe("16");
     expect(svgs[1]?.getAttribute("width")).toBe("20");
+    expect(svgs[9]?.getAttribute("width")).toBe("18");
   });
 });

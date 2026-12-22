@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
+import { evaluateMutationReport } from "./check-diff-mutations.mjs";
 import {
   classifyProtectedPath,
   collectDiffNameStatus,
@@ -18,6 +19,7 @@ import {
   evaluateFactoryPolicy,
   evaluateTestRatchet,
   fetchAllIssueEvents,
+  fetchMergedPullForCommit,
   hydrateCiProofArtifacts,
   isAgentActor,
   isFastPathDocOrTicketPath,
@@ -337,6 +339,70 @@ describe("human override label verification and GitHub Issue Events pagination",
           fetchImpl: async () => ({ ok: false, status: 403 }),
         }),
       /HTTP 403/u,
+    );
+
+    // Merged PR lookup for push-to-main runs inherits only merged PR labels
+    const mergedSha = "0fb0786890cd1ac95320322c56a9f7cba8ac05ca";
+    const resolvedPull = await fetchMergedPullForCommit({
+      apiBaseUrl: "https://api.github.example/",
+      repository: "beardedtim/tuke",
+      commitSha: mergedSha,
+      token: "ghs_secret",
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            number: 12,
+            merged_at: null,
+            merge_commit_sha: mergedSha,
+            user: { login: "beardedtim-agent" },
+            labels: [{ name: OVERRIDE_LABELS.twin }],
+          },
+          {
+            number: 13,
+            merged_at: "2026-12-22T17:48:16Z",
+            merge_commit_sha: mergedSha,
+            user: { login: "beardedtim-agent" },
+            labels: [{ name: OVERRIDE_LABELS.harness }],
+          },
+        ],
+      }),
+    });
+    assert.deepEqual(resolvedPull, {
+      prNumber: "13",
+      prAuthor: "beardedtim-agent",
+      activeLabels: [OVERRIDE_LABELS.harness],
+    });
+
+    const unmergedOnly = await fetchMergedPullForCommit({
+      repository: "beardedtim/tuke",
+      commitSha: mergedSha,
+      token: "ghs_secret",
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            number: 99,
+            merged_at: null,
+            merge_commit_sha: mergedSha,
+            labels: [{ name: OVERRIDE_LABELS.harness }],
+          },
+        ],
+      }),
+    });
+    assert.equal(unmergedOnly, null);
+
+    await assert.rejects(
+      () =>
+        fetchMergedPullForCommit({
+          repository: "beardedtim/tuke",
+          commitSha: mergedSha,
+          token: "ghs_secret",
+          fetchImpl: async () => ({ ok: false, status: 500 }),
+        }),
+      /HTTP 500/u,
     );
   });
 });
@@ -1056,7 +1122,8 @@ describe("portable .proof/ envelope and clean-room CI Change Proof validation", 
       assert.equal(missingHumanCi.ok, true);
       assert.equal(existsSync(missingHumanCi.dashboardPath), true);
 
-      // Hydrate helper handles multi-shard merging for the same package
+      // Hydrate helper handles multi-shard merging for the same package without
+      // clobbering shard-local Stryker test IDs ("t1", "0", ...)
       mkdirSync(join(repo, ".cache/mutation-shards/shard-2"), {
         recursive: true,
       });
@@ -1065,8 +1132,35 @@ describe("portable .proof/ envelope and clean-room CI Change Proof validation", 
         JSON.stringify({
           pkgDir: "services/api",
           report: {
-            files: { "src/other.ts": { source: "", mutants: [] } },
-            testFiles: {},
+            files: {
+              "src/other.ts": {
+                source: "export const other = () => 2;\n",
+                mutants: [
+                  {
+                    id: "1",
+                    mutatorName: "ArithmeticOperator",
+                    replacement: "3",
+                    status: "Killed",
+                    killedBy: ["t1"],
+                    location: {
+                      start: { line: 1, column: 28 },
+                      end: { line: 1, column: 29 },
+                    },
+                  },
+                ],
+              },
+            },
+            testFiles: {
+              "test/other.test.ts": {
+                tests: [
+                  {
+                    id: "t1",
+                    name: "tests other",
+                    location: { start: { line: 4, column: 1 } },
+                  },
+                ],
+              },
+            },
           },
         }),
         "utf8",
@@ -1080,6 +1174,25 @@ describe("portable .proof/ envelope and clean-room CI Change Proof validation", 
       );
       assert.ok(mergedPkgReport.files["src/calc.ts"]);
       assert.ok(mergedPkgReport.files["src/other.ts"]);
+      const evaluatedMerged = evaluateMutationReport(
+        mergedPkgReport,
+        "services/api",
+      );
+      const killedBySet = new Set(
+        evaluatedMerged.mutants.map((m) => m.killedBy),
+      );
+      assert.ok(
+        Array.from(killedBySet).some((k) =>
+          k?.startsWith("test/calc.test.ts:"),
+        ),
+        `Expected calc.test.ts killer to survive shard merge, got: ${Array.from(killedBySet).join(", ")}`,
+      );
+      assert.ok(
+        Array.from(killedBySet).some((k) =>
+          k?.startsWith("test/other.test.ts:4"),
+        ),
+        `Expected other.test.ts killer to survive shard merge, got: ${Array.from(killedBySet).join(", ")}`,
+      );
 
       // syncTrackedProofEnvelope helper check when bundle exists
       mkdirSync(join(repo, ".verification", ciSnapshot.treeHash), {

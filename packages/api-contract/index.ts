@@ -92,6 +92,63 @@ export const UpdateNotePayload = Schema.Struct({
 
 export type UpdateNotePayload = typeof UpdateNotePayload.Type;
 
+export const JournalSummary = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  subtitle: Schema.NullOr(Schema.String),
+  preview: Schema.String,
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+});
+
+export type JournalSummary = typeof JournalSummary.Type;
+
+export const JournalDetail = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  subtitle: Schema.NullOr(Schema.String),
+  contentHtml: Schema.String,
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+});
+
+export type JournalDetail = typeof JournalDetail.Type;
+
+export const JournalListResponse = Schema.Struct({
+  journals: Schema.Array(JournalSummary),
+});
+
+export type JournalListResponse = typeof JournalListResponse.Type;
+
+const journalMutationFields = {
+  title: Schema.optionalKey(Schema.String),
+  subtitle: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  contentHtml: Schema.optionalKey(Schema.String),
+} as const;
+
+export const CreateJournalPayload = Schema.Struct(journalMutationFields);
+
+export type CreateJournalPayload = typeof CreateJournalPayload.Type;
+
+export const UpdateJournalPayload = Schema.Struct(journalMutationFields);
+
+export type UpdateJournalPayload = typeof UpdateJournalPayload.Type;
+
+export const DeleteJournalResponse = Schema.Struct({
+  deletedId: Schema.String,
+});
+
+export type DeleteJournalResponse = typeof DeleteJournalResponse.Type;
+
+export class JournalNotFoundError extends Schema.TaggedError<JournalNotFoundError>()(
+  "JournalNotFoundError",
+  {
+    journalId: Schema.String,
+    message: Schema.String,
+  },
+  { httpApiStatus: 404 },
+) {}
+
 export class SessionNotFoundError extends Schema.TaggedError<SessionNotFoundError>()(
   "SessionNotFoundError",
   {
@@ -264,6 +321,43 @@ export class SessionsApi extends HttpApiGroup.make("sessions")
   )
   .prefix("/api") {}
 
+export class JournalsApi extends HttpApiGroup.make("journals")
+  .add(
+    HttpApiEndpoint.get("list", "/journals", {
+      success: JournalListResponse,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("create", "/journals", {
+      payload: CreateJournalPayload,
+      success: JournalDetail.pipe(HttpApiSchema.status(201)),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("get", "/journals/:journalId", {
+      params: { journalId: Schema.String },
+      success: JournalDetail,
+      error: JournalNotFoundError,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.patch("update", "/journals/:journalId", {
+      params: { journalId: Schema.String },
+      payload: UpdateJournalPayload,
+      success: JournalDetail,
+      error: JournalNotFoundError,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("remove", "/journals/:journalId", {
+      params: { journalId: Schema.String },
+      success: DeleteJournalResponse,
+      error: JournalNotFoundError,
+    }),
+  )
+  .prefix("/api") {}
+
 export class Api extends HttpApi.make("tuke-api")
   .add(SystemApi)
-  .add(SessionsApi) {}
+  .add(SessionsApi)
+  .add(JournalsApi) {}

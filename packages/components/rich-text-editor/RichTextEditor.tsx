@@ -5,6 +5,7 @@ import {
   Flex,
   HStack,
   Input,
+  Stack,
   StackSeparator,
   Text,
 } from "@chakra-ui/react";
@@ -16,7 +17,7 @@ import {
   useEditorState,
 } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import prosemirrorStyles from "./prosemirror-styles.json" with { type: "json" };
 import toolbarIcons from "./toolbar-icons.json" with { type: "json" };
 
@@ -194,13 +195,18 @@ function RichTextToolbar({
 export interface RichTextEditorProps {
   readonly documentId: string;
   readonly title: string;
+  readonly subtitle?: string | undefined;
   readonly contentHtml: string;
   readonly onTitleChange?: (nextTitle: string) => void;
+  readonly onSubtitleChange?: (nextSubtitle: string) => void;
   readonly onContentChange?: (nextHtml: string) => void;
   readonly placeholder?: string;
+  readonly subtitlePlaceholder?: string;
   readonly statusText?: string;
+  readonly headerActions?: ReactNode;
   readonly readOnly?: boolean;
   readonly titleAriaLabel?: string;
+  readonly subtitleAriaLabel?: string;
   readonly editorAriaLabel?: string;
   readonly toolbarAriaLabel?: string;
 }
@@ -208,16 +214,22 @@ export interface RichTextEditorProps {
 export function RichTextEditor({
   documentId,
   title,
+  subtitle,
   contentHtml,
   onTitleChange,
+  onSubtitleChange,
   onContentChange,
   placeholder = "Write notes, observations, or steps...",
+  subtitlePlaceholder = "Add a subtitle (optional)...",
   statusText,
+  headerActions,
   readOnly = false,
   titleAriaLabel = "Document title",
+  subtitleAriaLabel = "Document subtitle",
   editorAriaLabel = "Document body",
   toolbarAriaLabel = "Text formatting",
 }: RichTextEditorProps) {
+  const showSubtitle = subtitle !== undefined || onSubtitleChange !== undefined;
   const lastDocIdRef = useRef(documentId);
   const lastEmittedHtmlRef = useRef(contentHtml);
   const onContentChangeRef = useRef(onContentChange);
@@ -294,27 +306,51 @@ export function RichTextEditor({
         borderColor="border.subtle"
         bg="bg.panel"
       >
-        <Input
-          value={title}
-          aria-label={titleAriaLabel}
-          readOnly={readOnly}
-          variant="flushed"
-          fontFamily="editorial"
-          fontSize="lg"
-          fontWeight="600"
-          px="1"
-          borderBottomColor="transparent"
-          onChange={(event) => onTitleChange?.(event.target.value)}
-        />
-        {statusText ? (
-          <Text
-            fontSize="xs"
-            color="fg.muted"
-            flexShrink={0}
-            aria-live="polite"
-          >
-            {statusText}
-          </Text>
+        <Stack gap="0.5" flex="1" minW="0">
+          <Input
+            value={title}
+            aria-label={titleAriaLabel}
+            readOnly={readOnly}
+            variant="flushed"
+            fontFamily="editorial"
+            fontSize="lg"
+            fontWeight="600"
+            px="1"
+            borderBottomColor="transparent"
+            onChange={(event) => onTitleChange?.(event.target.value)}
+          />
+          {showSubtitle ? (
+            <Input
+              value={subtitle ?? ""}
+              placeholder={subtitlePlaceholder}
+              aria-label={subtitleAriaLabel}
+              readOnly={readOnly}
+              size="sm"
+              minH="28px"
+              variant="flushed"
+              fontSize="sm"
+              color="fg.muted"
+              px="1"
+              borderBottomColor="transparent"
+              onChange={(event) => onSubtitleChange?.(event.target.value)}
+            />
+          ) : null}
+        </Stack>
+
+        {statusText || headerActions ? (
+          <HStack gap="2.5" flexShrink={0} align="center">
+            {statusText ? (
+              <Text
+                fontSize="xs"
+                color="fg.muted"
+                flexShrink={0}
+                aria-live="polite"
+              >
+                {statusText}
+              </Text>
+            ) : null}
+            {headerActions}
+          </HStack>
         ) : null}
       </Flex>
 

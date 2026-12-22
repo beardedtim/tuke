@@ -205,6 +205,14 @@ export function verifyHumanOverrideLabels({
   return { verified, rejected };
 }
 
+function buildGithubApiHeaders(token) {
+  return {
+    Accept: "application/vnd.github+json",
+    Authorization: `Bearer ${token}`,
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+}
+
 export async function fetchAllIssueEvents({
   apiBaseUrl = process.env.GITHUB_API_URL || "https://api.github.com",
   repository,
@@ -225,11 +233,7 @@ export async function fetchAllIssueEvents({
   for (let page = 1; page <= 10; page++) {
     const url = `${cleanBase}/repos/${repository}/issues/${issueNumber}/events?per_page=100&page=${page}`;
     const res = await fetchImpl(url, {
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${token}`,
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
+      headers: buildGithubApiHeaders(token),
     });
     if (!res.ok) {
       throw new Error(
@@ -242,6 +246,41 @@ export async function fetchAllIssueEvents({
     if (batch.length < 100) break;
   }
   return events;
+}
+
+export async function fetchMergedPullForCommit({
+  apiBaseUrl = process.env.GITHUB_API_URL || "https://api.github.com",
+  repository,
+  commitSha,
+  token,
+  fetchImpl = globalThis.fetch,
+}) {
+  if (!repository || !commitSha || !token || typeof fetchImpl !== "function") {
+    return null;
+  }
+  const cleanBase = apiBaseUrl.replace(/\/+$/u, "");
+  const url = `${cleanBase}/repos/${repository}/commits/${commitSha}/pulls`;
+  const res = await fetchImpl(url, {
+    headers: buildGithubApiHeaders(token),
+  });
+  if (!res.ok) {
+    throw new Error(
+      `GitHub Commit Pulls API returned HTTP ${res.status} for ${repository}@${commitSha.slice(0, 12)}`,
+    );
+  }
+  const pulls = await res.json();
+  if (!Array.isArray(pulls) || pulls.length === 0) return null;
+
+  const merged =
+    pulls.find((pr) => pr?.merged_at && pr?.merge_commit_sha === commitSha) ??
+    pulls.find((pr) => Boolean(pr?.merged_at));
+  if (!merged) return null;
+
+  return {
+    prNumber: String(merged.number ?? ""),
+    prAuthor: merged.user?.login ?? "",
+    activeLabels: (merged.labels ?? []).map((l) => l?.name).filter(Boolean),
+  };
 }
 
 export function countTestMetrics(sourceText) {
@@ -628,19 +667,67 @@ export function hydrateCiProofArtifacts(
     resolve(rootDir, mutationShardsDir),
   );
   const byPkgReport = new Map();
-  for (const shardFile of shardFiles) {
+  for (let shardIdx = 0; shardIdx < shardFiles.length; shardIdx++) {
+    const shardFile = shardFiles[shardIdx];
     const parsed = JSON.parse(readFileSync(shardFile, "utf8"));
     if (typeof parsed?.pkgDir !== "string" || !parsed?.report) continue;
+
+    // Namespace shard-local Stryker test IDs ("0", "1", ...) before merging so
+    // two shards mutating files in the same package never clobber killedBy lookups.
+    const prefix = `s${shardIdx}:`;
+    const scopedFiles = {};
+    for (const [fileName, fileResult] of Object.entries(
+      parsed.report.files ?? {},
+    )) {
+      scopedFiles[fileName] = {
+        ...fileResult,
+        mutants: (fileResult?.mutants ?? []).map((m) => ({
+          ...m,
+          ...(Array.isArray(m?.killedBy)
+            ? { killedBy: m.killedBy.map((id) => `${prefix}${id}`) }
+            : {}),
+          ...(Array.isArray(m?.coveredBy)
+            ? { coveredBy: m.coveredBy.map((id) => `${prefix}${id}`) }
+            : {}),
+        })),
+      };
+    }
+
+    const scopedTestFiles = {};
+    for (const [testFile, def] of Object.entries(
+      parsed.report.testFiles ?? {},
+    )) {
+      scopedTestFiles[testFile] = {
+        ...def,
+        tests: (def?.tests ?? []).map((t) => ({
+          ...t,
+          id: `${prefix}${t.id}`,
+        })),
+      };
+    }
+
     const prev = byPkgReport.get(parsed.pkgDir);
     if (!prev) {
-      byPkgReport.set(parsed.pkgDir, structuredClone(parsed.report));
+      byPkgReport.set(parsed.pkgDir, {
+        ...structuredClone(parsed.report),
+        files: scopedFiles,
+        testFiles: scopedTestFiles,
+      });
       continue;
     }
-    prev.files = { ...(prev.files ?? {}), ...(parsed.report.files ?? {}) };
-    prev.testFiles = {
-      ...(prev.testFiles ?? {}),
-      ...(parsed.report.testFiles ?? {}),
-    };
+    prev.files = { ...(prev.files ?? {}), ...scopedFiles };
+    prev.testFiles = { ...(prev.testFiles ?? {}) };
+    for (const [testFile, def] of Object.entries(scopedTestFiles)) {
+      const existing = prev.testFiles[testFile];
+      if (!existing) {
+        prev.testFiles[testFile] = def;
+      } else {
+        prev.testFiles[testFile] = {
+          ...existing,
+          tests: [...(existing.tests ?? []), ...(def.tests ?? [])],
+        };
+      }
+    }
   }
 
   for (const [pkgDir, mergedReport] of byPkgReport) {
@@ -1043,9 +1130,40 @@ async function runCli(argv = process.argv.slice(2)) {
       }
     }
 
+    if (
+      eventName === "push" &&
+      activeLabels.length === 0 &&
+      isAgentActor(process.env.GITHUB_ACTOR || "") &&
+      process.env.GITHUB_TOKEN &&
+      process.env.GITHUB_REPOSITORY
+    ) {
+      let commitSha = process.env.GITHUB_SHA || "";
+      if (!commitSha) {
+        try {
+          commitSha = execFileSync("git", ["rev-parse", "HEAD"], {
+            cwd: rootDir,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+          }).trim();
+        } catch {
+          commitSha = "";
+        }
+      }
+      const mergedPull = await fetchMergedPullForCommit({
+        repository: process.env.GITHUB_REPOSITORY,
+        commitSha,
+        token: process.env.GITHUB_TOKEN,
+      });
+      if (mergedPull) {
+        prNumber ||= mergedPull.prNumber;
+        prAuthor ||= mergedPull.prAuthor;
+        activeLabels = mergedPull.activeLabels;
+      }
+    }
+
     let issueEvents = [];
     if (
-      eventName === "pull_request" &&
+      (eventName === "pull_request" || eventName === "push") &&
       activeLabels.some((l) => ALL_OVERRIDE_LABELS.includes(l)) &&
       process.env.GITHUB_TOKEN &&
       process.env.GITHUB_REPOSITORY &&

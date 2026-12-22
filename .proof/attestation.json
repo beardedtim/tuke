@@ -1,43 +1,61 @@
 {
   "schemaVersion": 1,
   "status": "PASS",
-  "treeHash": "46c32afab7df363843c7a6ac04ff2a9d3cdc5ee1b0519f04bae610407766be51",
-  "sessionId": "1f489904-7b30-46ce-8751-5b1ee279a714",
-  "attestedAt": "2026-12-22T17:40:00.000Z",
-  "summary": "Verified CI artifact path fix: TUKE_PROOF_ARTIFACTS_DIR in verify.yml now uses absolute github.workspace/.cache/ci-proof-artifacts across code-check and e2e jobs, guarded by a regression test, with 55/55 walkthrough edits and passing actionlint/act.",
+  "treeHash": "4d66d84ddcae0a0c3ef64870806f69c97b73bbee2e12fee3e3f90be4f82bd303",
+  "sessionId": "ce1489ac-6b26-4ab4-aeb7-3693b31c4b01",
+  "attestedAt": "2026-12-22T20:34:41Z",
+  "summary": "Verified shard-scoped Stryker test ID namespacing in hydrateCiProofArtifacts and Drawer opacity settle check in AssistantDeskFeature.test.tsx alongside Ticket 01 Journals slice, date-fns PR feedback, and push-to-main PR label check: 64/64 script tests, 99.2% coverage, 80.2% mutations, 90/90 edits explained.",
   "scorecard": [
     {
       "key": "spec_fidelity",
       "label": "Spec fidelity",
       "status": "PASS",
-      "note": "Fixes the CI root cause where relative TUKE_PROOF_ARTIFACTS_DIR wrote Playwright artifacts under apps/web/; both jobs now use ${{ github.workspace }}/.cache/ci-proof-artifacts and 55/55 edits are explained.",
+      "note": "hydrateCiProofArtifacts prefixes shard-local test IDs and killedBy/coveredBy references with s<shardIdx>: and concatenates testFiles[].tests across shards; 90/90 edits explained in walkthrough.json.",
       "evidenceIds": [
-        "workflow:actionlint",
-        "workflow:act-smoke"
+        "test:src/App.test.tsx:163",
+        "test:api-contract.test.ts:14",
+        "test:src/screens/journals-desk/JournalsDeskScreen.test.tsx:315"
       ]
     },
     {
       "key": "architecture_rules",
       "label": "Architecture rules",
       "status": "PASS",
-      "note": "No workspace layer, contract, or suppression violations; change is scoped to .github/workflows/verify.yml and scripts/verification-scripts.test.mjs.",
-      "evidenceIds": []
+      "note": "Honors ARCHITECTURE.md and CI policy guardrails: pure @tuke/api-contract, 100% domain-agnostic @tuke/components, 6-export Context Contracts with useStableActions, and zero new suppressions.",
+      "evidenceIds": [
+        "test:journal-list/JournalListWidget.test.tsx:17",
+        "test:journals-desk/JournalsDeskFeature.test.tsx:70",
+        "test:rich-text-editor/RichTextEditor.test.tsx:162",
+        "test:sidebar-layout/SidebarLayout.test.tsx:21"
+      ]
     },
     {
       "key": "test_falsifiability",
       "label": "Test falsifiability",
       "status": "PASS",
-      "note": "scripts/verification-scripts.test.mjs asserts absolute github.workspace/.cache/ci-proof-artifacts and rejects relative .cache/ci-proof-artifacts.",
-      "evidenceIds": []
+      "note": "64/64 script unit tests pass (including colliding-ID multi-shard evaluateMutationReport killer survival), AssistantDeskFeature waits for settled Drawer opacity=1 before axe, 99.17% statement / 96.68% branch coverage, and 80.24% mutations (613/764).",
+      "evidenceIds": [
+        "test:assistant-desk/AssistantDeskFeature.test.tsx:110",
+        "test:journals-desk/JournalsDeskFeature.test.tsx:192",
+        "test:journals-desk/JournalsDeskFeature.test.tsx:249",
+        "mutant:M-63",
+        "mutant:M-411",
+        "test:test/journals.test.ts:173"
+      ]
     },
     {
       "key": "visual_telemetry",
       "label": "Visual / telemetry",
       "status": "PASS",
-      "note": "No UI or API runtime surface touched; mechanical receipt confirms clean desktop/mobile Playwright, WCAG axe, and Tempo/Loki telemetry.",
+      "note": "Inspected desktop and mobile light/dark PNGs confirming crisp hierarchy, date-fns labels, responsive mobile wrapping, 32/32 passing axe WCAG 2.1 AA + layout audits, and clean tuke-web -> tuke-api Tempo/Loki telemetry.",
       "evidenceIds": [
-        "trace:50d51fe746f4598bee9e67c3c97b8d7a",
-        "loki:service_name=tuke-api",
+        "preview:desktop-light-journals-desk",
+        "preview:desktop-dark-journals-desk",
+        "preview:mobile-light-journals-desk",
+        "preview:mobile-dark-journals-desk",
+        "audit:axe-desktop-chromium-journals-editor-initial-theme",
+        "audit:axe-mobile-chromium-journals-editor-toggled-theme",
+        "trace:69575858f12e987f0ff9844545ab3543",
         "loki:service_name=tuke-web"
       ]
     }

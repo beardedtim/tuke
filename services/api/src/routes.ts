@@ -3,6 +3,8 @@ import { Config, Effect, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import { SqlClient } from "effect/sql";
+import { JournalsApiHandlers } from "./journals/handlers.ts";
+import { JournalRepository } from "./journals/repository.ts";
 import { PromptRegistry } from "./prompts/registry.ts";
 import { AssistantEngine } from "./sessions/assistant.ts";
 import { SessionsApiHandlers } from "./sessions/handlers.ts";
@@ -155,5 +157,8 @@ const SessionsLive = SessionsApiHandlers.pipe(
 );
 
 export const ApiRoutes = HttpApiBuilder.layer(Api).pipe(
-  Layer.provide(Layer.mergeAll(SystemApiHandlers, SessionsLive)),
+  Layer.provide(
+    Layer.mergeAll(SystemApiHandlers, SessionsLive, JournalsApiHandlers),
+  ),
+  Layer.provide(JournalRepository.layerMemory),
 );
