@@ -1,4 +1,10 @@
-import type { SessionDetail, SessionListResponse } from "@tuke/api-contract";
+import type { Page } from "@playwright/test";
+import type {
+  JournalDetail,
+  JournalListResponse,
+  SessionDetail,
+  SessionListResponse,
+} from "@tuke/api-contract";
 import { expect, test } from "./fixtures.ts";
 import { captureProofScreenshot } from "./proof-artifacts.ts";
 import {
@@ -16,6 +22,14 @@ interface WebManifest {
     readonly sizes: string;
     readonly type: string;
   }>;
+}
+
+async function openHomeSidebar(page: Page, isMobile: boolean): Promise<void> {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "tuke" })).toBeVisible();
+  if (isMobile) {
+    await page.getByRole("button", { name: "Sessions" }).click();
+  }
 }
 
 test.describe("tuke full-stack verification", () => {
@@ -139,12 +153,7 @@ test.describe("tuke full-stack verification", () => {
       ).toBe(true);
     }
 
-    await page.goto("/");
-    await expect(page.getByRole("heading", { name: "tuke" })).toBeVisible();
-
-    if (isMobile) {
-      await page.getByRole("button", { name: "Sessions" }).click();
-    }
+    await openHomeSidebar(page, isMobile);
 
     const nav = page.getByRole("navigation", { name: "Recent sessions" });
     await expect(nav).toBeVisible();
@@ -256,6 +265,132 @@ test.describe("tuke full-stack verification", () => {
       },
     );
     expect(twinTraceSummary.errorSpans).toEqual([]);
+  });
+
+  test("switches between Sessions and Journals, supports full journal create/edit/subtitle/reload/delete lifecycle, and passes light & dark WCAG audits", async ({
+    page,
+    request,
+    uiAudit,
+  }, testInfo) => {
+    const projectName = testInfo.project.name;
+    const isMobile = (page.viewportSize()?.width ?? 1280) < 1024;
+
+    const initialJournalsRes = await request.get("/api/journals");
+    expect(initialJournalsRes.status()).toBe(200);
+    const initialJournals =
+      (await initialJournalsRes.json()) as JournalListResponse;
+    expect(initialJournals.journals.length).toBeGreaterThanOrEqual(2);
+    expect(
+      initialJournals.journals.some(
+        (j) => typeof j.subtitle === "string" && j.subtitle.length > 0,
+      ),
+    ).toBe(true);
+    expect(initialJournals.journals.some((j) => j.subtitle === null)).toBe(
+      true,
+    );
+
+    await openHomeSidebar(page, isMobile);
+    await page.getByRole("button", { name: "Journals" }).click();
+
+    await expect(page).toHaveURL(/\/journals\/jrn-/u);
+    await expect(page.getByRole("heading", { name: "Journals" })).toBeVisible();
+
+    const urlBeforeCreate = page.url();
+    if (isMobile) {
+      await page.getByRole("button", { name: "Journals" }).click();
+    }
+    await page.getByRole("button", { name: "New journal" }).click();
+    await expect(page).not.toHaveURL(urlBeforeCreate);
+    await expect(page).toHaveURL(/\/journals\/jrn-/u);
+    const createdId = page.url().split("/journals/")[1] ?? "";
+    expect(createdId.length).toBeGreaterThan(0);
+
+    const customTitle = `Evening Examen (${projectName})`;
+    const customSubtitle = `Quiet winter rhythm (${projectName})`;
+    const customBody = `Grateful for steady patience today (${projectName}).`;
+
+    await page
+      .getByRole("textbox", { name: "Journal title" })
+      .fill(customTitle);
+    await page
+      .getByRole("textbox", { name: "Journal subtitle" })
+      .fill(customSubtitle);
+
+    const bodyEditor = page.getByRole("textbox", { name: "Journal body" });
+    await bodyEditor.click();
+    await page.keyboard.type(customBody);
+
+    await expect
+      .poll(
+        async () => {
+          const detailRes = await request.get(`/api/journals/${createdId}`);
+          if (detailRes.status() !== 200) {
+            return null;
+          }
+          const detail = (await detailRes.json()) as JournalDetail;
+          return {
+            title: detail.title,
+            subtitle: detail.subtitle,
+            hasBody: detail.contentHtml.includes(customBody),
+          };
+        },
+        { timeout: 5_000 },
+      )
+      .toEqual({
+        title: customTitle,
+        subtitle: customSubtitle,
+        hasBody: true,
+      });
+
+    await expect(page.getByText("Saved")).toBeVisible();
+
+    await uiAudit.checkAll("journals editor initial theme");
+    await captureProofScreenshot(page, {
+      projectName,
+      slug: "journals-desk",
+      label: "Journals desk (initial theme)",
+      route: `/journals/${createdId}`,
+    });
+
+    const themeToggle = page.getByRole("button", {
+      name: /Dark mode|Light mode/u,
+    });
+    await themeToggle.click();
+    await uiAudit.checkAll("journals editor toggled theme");
+    await captureProofScreenshot(page, {
+      projectName,
+      slug: "journals-desk",
+      label: "Journals desk (toggled theme)",
+      route: `/journals/${createdId}`,
+    });
+
+    // Reload directly into the created journal URL and confirm persistence
+    await page.goto(`/journals/${createdId}`);
+    await expect(
+      page.getByRole("textbox", { name: "Journal title" }),
+    ).toHaveValue(customTitle);
+    await expect(
+      page.getByRole("textbox", { name: "Journal subtitle" }),
+    ).toHaveValue(customSubtitle);
+    await expect(
+      page.getByRole("textbox", { name: "Journal body" }),
+    ).toContainText(customBody);
+
+    // Delete the created journal and verify 404 + fallback to remaining journal
+    await page.getByRole("button", { name: "Delete" }).click();
+    await expect(page).not.toHaveURL(
+      new RegExp(`/journals/${createdId}$`, "u"),
+    );
+
+    const deletedLookup = await request.get(`/api/journals/${createdId}`);
+    expect(deletedLookup.status()).toBe(404);
+
+    // Switch back to Sessions via the primary sidebar switcher
+    if (isMobile) {
+      await page.getByRole("button", { name: "Journals" }).click();
+    }
+    await page.getByRole("button", { name: "Sessions" }).click();
+    await expect(page).toHaveURL(/\/sessions\/ses-/u);
   });
 
   test("registers the production PWA manifest, icon assets, and Workbox service worker", async ({

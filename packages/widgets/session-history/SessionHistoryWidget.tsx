@@ -1,10 +1,9 @@
 import {
   Badge,
-  Box,
-  Button,
   Flex,
   HStack,
-  PlusGlyph,
+  SidebarItemButton,
+  SidebarPrimaryButton,
   Stack,
   Text,
 } from "@tuke/components";
@@ -61,22 +60,11 @@ export function SessionHistoryWidget() {
 
   return (
     <Flex direction="column" h="full" minH="0" gap="3">
-      <Box px="3" pt="2">
-        <Button
-          type="button"
-          w="full"
-          minH="38px"
-          justifyContent="flex-start"
-          gap="2"
-          colorPalette="ink"
-          variant="solid"
-          disabled={isCreating}
-          onClick={createSession}
-        >
-          <PlusGlyph size={16} />
-          New session
-        </Button>
-      </Box>
+      <SidebarPrimaryButton
+        label="New session"
+        disabled={isCreating}
+        onClick={createSession}
+      />
 
       <Flex
         as="nav"
@@ -106,28 +94,9 @@ export function SessionHistoryWidget() {
             {items.map((item) => {
               const isActive = item.id === activeSessionId;
               return (
-                <Button
+                <SidebarItemButton
                   key={item.id}
-                  type="button"
-                  variant="ghost"
-                  w="full"
-                  h="auto"
-                  minH="52px"
-                  py="2.5"
-                  px="3"
-                  textAlign="left"
-                  justifyContent="flex-start"
-                  alignItems="flex-start"
-                  whiteSpace="normal"
-                  rounded="md"
-                  bg={isActive ? "ink.subtle" : "transparent"}
-                  color={isActive ? "ink.fg" : "fg"}
-                  borderWidth="1px"
-                  borderColor={isActive ? "ink.emphasized" : "transparent"}
-                  _hover={{
-                    bg: isActive ? "ink.subtle" : "bg.muted",
-                  }}
-                  aria-current={isActive ? "true" : undefined}
+                  isActive={isActive}
                   onClick={() => selectSession(item.id)}
                 >
                   <Stack gap="1" w="full" align="stretch">
@@ -166,7 +135,7 @@ export function SessionHistoryWidget() {
                       ) : null}
                     </HStack>
                   </Stack>
-                </Button>
+                </SidebarItemButton>
               );
             })}
           </Stack>

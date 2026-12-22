@@ -2,6 +2,7 @@ import { flushSync } from "react-dom";
 import { type AroundNavHandler, Redirect, Route, Router, Switch } from "wouter";
 import type { ApiRuntime } from "./api";
 import { AdminHealthScreen } from "./screens/admin-health/AdminHealthScreen";
+import { JournalsDeskScreen } from "./screens/journals-desk/JournalsDeskScreen";
 import { SessionsDeskScreen } from "./screens/sessions-desk/SessionsDeskScreen";
 import { AppShell } from "./shell/AppShell";
 
@@ -15,6 +16,10 @@ export function decodeRouteParam(raw: string): string {
 
 export function buildSessionPath(sessionId: string): string {
   return `/sessions/${encodeURIComponent(sessionId)}`;
+}
+
+export function buildJournalPath(journalId: string): string {
+  return `/journals/${encodeURIComponent(journalId)}`;
 }
 
 function prefersReducedMotion(): boolean {
@@ -63,6 +68,12 @@ export function AppRoutes({ runtime }: AppRoutesProps) {
         <Switch>
           <Route path="/admin">
             <AdminHealthScreen runtime={runtime} />
+          </Route>
+          <Route path="/journals/:journalId">
+            <JournalsDeskScreen runtime={runtime} />
+          </Route>
+          <Route path="/journals">
+            <JournalsDeskScreen runtime={runtime} />
           </Route>
           <Route path="/sessions/:sessionId">
             <SessionsDeskScreen runtime={runtime} />

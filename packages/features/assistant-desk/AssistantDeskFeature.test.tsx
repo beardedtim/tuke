@@ -99,6 +99,7 @@ describe("AssistantDeskFeature", () => {
         createNote: () => calls.push("createNote"),
         updateNoteTitle: (id, title) => calls.push(`title:${id}:${title}`),
         updateNoteContent: (id) => calls.push(`content:${id}`),
+        openJournals: () => calls.push("openJournals"),
         openAdmin: () => calls.push("openAdmin"),
       };
 
@@ -127,6 +128,9 @@ describe("AssistantDeskFeature", () => {
       screen.getByRole("button", { name: "System health" }),
     );
     expect(calls).toContain("openAdmin");
+
+    await userEvent.click(screen.getByRole("button", { name: "Journals" }));
+    expect(calls).toContain("openJournals");
 
     await userEvent.click(
       screen.getByRole("button", { name: /Abiding in John 15/u }),
@@ -172,6 +176,7 @@ describe("AssistantDeskFeature", () => {
 
     const selected: string[] = [];
     let openedAdmin = 0;
+    let openedJournals = 0;
     const actions: AssistantDeskActions = {
       selectSession: (id) => selected.push(id),
       createSession: () => {},
@@ -183,6 +188,9 @@ describe("AssistantDeskFeature", () => {
       createNote: () => {},
       updateNoteTitle: () => {},
       updateNoteContent: () => {},
+      openJournals: () => {
+        openedJournals++;
+      },
       openAdmin: () => {
         openedAdmin++;
       },
@@ -203,6 +211,10 @@ describe("AssistantDeskFeature", () => {
       screen.getByRole("button", { name: "System health" }),
     );
     expect(openedAdmin).toBe(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Sessions" }));
+    await userEvent.click(screen.getByRole("button", { name: "Journals" }));
+    expect(openedJournals).toBe(1);
 
     await userEvent.click(screen.getByRole("button", { name: "Sessions" }));
     await userEvent.click(

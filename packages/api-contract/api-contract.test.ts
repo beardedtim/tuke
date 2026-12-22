@@ -1,43 +1,177 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { Sse } from "effect/encoding";
-import {
-  Api,
-  AssistantStreamError,
-  CreateNotePayload,
-  CreateSessionPayload,
-  EmptyMessageError,
-  HealthResponse,
-  SendMessagePayload,
-  SessionDetail,
-  SessionListResponse,
+import type {
   SessionMessage,
-  SessionMessageRole,
-  SessionNotFoundError,
   SessionStreamEvent,
   SessionSummary,
-  UpdateNotePayload,
-  WorkspaceItemNotFoundError,
   WorkspaceNoteItem,
 } from "./index";
 
+const loadContract = Effect.promise(() => import("./index"));
+
 describe("@tuke/api-contract", () => {
-  it.effect.prop(
-    "round-trips HealthResponse through encode and decode",
-    [HealthResponse],
-    ([value]) =>
-      Effect.gen(function* () {
-        const encoded = yield* Schema.encodeEffect(HealthResponse)(value);
-        const decoded =
-          yield* Schema.decodeUnknownEffect(HealthResponse)(encoded);
-        assert.deepStrictEqual(decoded, value);
-      }),
+  it("declares the tuke-api identifier, system endpoints, /api/sessions endpoints, and /api/journals endpoints with schemas", async () => {
+    const {
+      Api,
+      AssistantStreamError,
+      CreateJournalPayload,
+      DeleteJournalResponse,
+      EmptyMessageError,
+      HealthResponse,
+      JournalDetail,
+      JournalListResponse,
+      JournalNotFoundError,
+      JournalSummary,
+      SendMessagePayload,
+      SessionDetail,
+      SessionListResponse,
+      SessionMessage: SessionMessageSchema,
+      SessionMessageRole,
+      SessionNotFoundError,
+      UpdateJournalPayload,
+      WorkspaceItemNotFoundError,
+      WorkspaceNoteItem: WorkspaceNoteItemSchema,
+    } = await import("./index");
+
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(HealthResponse)({ status: "ok" }),
+      { status: "ok" },
+    );
+    for (const requiredSchema of [
+      WorkspaceNoteItemSchema,
+      SessionMessageSchema,
+      SessionDetail,
+      SessionListResponse,
+      SendMessagePayload,
+      JournalSummary,
+      JournalDetail,
+      JournalListResponse,
+      DeleteJournalResponse,
+      SessionNotFoundError,
+      WorkspaceItemNotFoundError,
+      EmptyMessageError,
+      AssistantStreamError,
+      JournalNotFoundError,
+    ]) {
+      assert.throws(() => Schema.decodeUnknownSync(requiredSchema)({}));
+    }
+    for (const [optSchema, bad] of [
+      [CreateJournalPayload, { title: false }],
+      [CreateJournalPayload, { subtitle: 0 }],
+      [UpdateJournalPayload, { contentHtml: true }],
+    ] as const) {
+      assert.throws(() => Schema.decodeUnknownSync(optSchema)(bad));
+    }
+    assert.strictEqual(
+      Schema.decodeUnknownSync(SessionMessageRole)("user"),
+      "user",
+    );
+    assert.strictEqual(
+      JournalNotFoundError.ast.annotations?.httpApiStatus,
+      404,
+    );
+    const jErr = new JournalNotFoundError({
+      journalId: "jrn-404",
+      message: "Missing journal",
+    });
+    assert.strictEqual(jErr._tag, "JournalNotFoundError");
+    assert.strictEqual(jErr.journalId, "jrn-404");
+    assert.strictEqual(jErr.message, "Missing journal");
+
+    assert.strictEqual(Api.identifier, "tuke-api");
+    const systemGroup = Api.groups.system;
+    assert.isDefined(systemGroup);
+    assert.strictEqual(
+      systemGroup.endpoints.healthy.path,
+      "/.well-known/healthy",
+    );
+    assert.strictEqual(systemGroup.endpoints.ready.path, "/.well-known/ready");
+
+    const sessionsGroup = Api.groups.sessions;
+    assert.isDefined(sessionsGroup);
+    assert.strictEqual(sessionsGroup.endpoints.list.path, "/api/sessions");
+    assert.isTrue(sessionsGroup.endpoints.list.success.size > 0);
+    assert.strictEqual(sessionsGroup.endpoints.create.path, "/api/sessions");
+    assert.isTrue(sessionsGroup.endpoints.create.success.size > 0);
+    assert.strictEqual(
+      sessionsGroup.endpoints.get.path,
+      "/api/sessions/:sessionId",
+    );
+    assert.isTrue(sessionsGroup.endpoints.get.error.size > 0);
+    assert.strictEqual(
+      sessionsGroup.endpoints.sendMessage.path,
+      "/api/sessions/:sessionId/messages",
+    );
+    assert.strictEqual(sessionsGroup.endpoints.sendMessage.error.size, 2);
+    assert.strictEqual(
+      sessionsGroup.endpoints.createNote.path,
+      "/api/sessions/:sessionId/notes",
+    );
+    assert.strictEqual(sessionsGroup.endpoints.createNote.error.size, 1);
+    assert.strictEqual(
+      sessionsGroup.endpoints.updateNote.path,
+      "/api/sessions/:sessionId/notes/:noteId",
+    );
+    assert.strictEqual(sessionsGroup.endpoints.updateNote.error.size, 2);
+
+    const journalsGroup = Api.groups.journals;
+    assert.isDefined(journalsGroup);
+    assert.strictEqual(journalsGroup.endpoints.list.path, "/api/journals");
+    assert.isTrue(journalsGroup.endpoints.list.success.size > 0);
+    assert.strictEqual(journalsGroup.endpoints.create.path, "/api/journals");
+    assert.isTrue(journalsGroup.endpoints.create.success.size > 0);
+    assert.strictEqual(
+      journalsGroup.endpoints.get.path,
+      "/api/journals/:journalId",
+    );
+    assert.strictEqual(journalsGroup.endpoints.get.error.size, 1);
+    assert.strictEqual(
+      journalsGroup.endpoints.update.path,
+      "/api/journals/:journalId",
+    );
+    assert.strictEqual(journalsGroup.endpoints.update.error.size, 1);
+    assert.strictEqual(
+      journalsGroup.endpoints.remove.path,
+      "/api/journals/:journalId",
+    );
+    assert.strictEqual(journalsGroup.endpoints.remove.error.size, 1);
+  });
+
+  it.effect("round-trips HealthResponse through encode and decode", () =>
+    Effect.gen(function* () {
+      const { HealthResponse } = yield* loadContract;
+      const value = { status: "ok" as const };
+      const encoded = yield* Schema.encodeEffect(HealthResponse)(value);
+      const decoded =
+        yield* Schema.decodeUnknownEffect(HealthResponse)(encoded);
+      assert.deepStrictEqual(decoded, value);
+    }),
   );
 
   it.effect(
-    "validates required fields and rejects malformed payloads across all session & note schemas",
+    "validates required fields and rejects malformed payloads across all session, note & journal schemas",
     () =>
       Effect.gen(function* () {
+        const {
+          CreateJournalPayload,
+          CreateNotePayload,
+          CreateSessionPayload,
+          DeleteJournalResponse,
+          JournalDetail,
+          JournalListResponse,
+          JournalSummary,
+          SendMessagePayload,
+          SessionDetail,
+          SessionListResponse,
+          SessionMessage: SessionMessageSchema,
+          SessionMessageRole,
+          SessionSummary: SessionSummarySchema,
+          UpdateJournalPayload,
+          UpdateNotePayload,
+          WorkspaceNoteItem: WorkspaceNoteItemSchema,
+        } = yield* loadContract;
+
         assert.strictEqual(
           yield* Schema.decodeUnknownEffect(SessionMessageRole)("user"),
           "user",
@@ -52,12 +186,16 @@ describe("@tuke/api-contract", () => {
         assert.strictEqual(badRole._tag, "SchemaError");
 
         for (const schema of [
-          WorkspaceNoteItem,
-          SessionMessage,
-          SessionSummary,
+          WorkspaceNoteItemSchema,
+          SessionMessageSchema,
+          SessionSummarySchema,
           SessionDetail,
           SessionListResponse,
           SendMessagePayload,
+          JournalSummary,
+          JournalDetail,
+          JournalListResponse,
+          DeleteJournalResponse,
         ]) {
           const err = yield* Schema.decodeUnknownEffect(schema)({}).pipe(
             Effect.flip,
@@ -65,10 +203,54 @@ describe("@tuke/api-contract", () => {
           assert.strictEqual(err._tag, "SchemaError");
         }
 
+        const validSummary = yield* Schema.decodeUnknownEffect(JournalSummary)({
+          id: "jrn-1",
+          title: "Daily Examen",
+          subtitle: "Winter prayer rhythm",
+          preview: "Where did I notice grace today?",
+          createdAt: "2026-12-20T08:00:00.000Z",
+          updatedAt: "2026-12-20T09:00:00.000Z",
+        });
+        assert.strictEqual(validSummary.subtitle, "Winter prayer rhythm");
+
+        const nullSubDetail = yield* Schema.decodeUnknownEffect(JournalDetail)({
+          id: "jrn-2",
+          title: "Kingdom Practices",
+          subtitle: null,
+          contentHtml: "<p>Hidden faithfulness.</p>",
+          createdAt: "2026-12-19T08:00:00.000Z",
+          updatedAt: "2026-12-19T09:00:00.000Z",
+        });
+        assert.isNull(nullSubDetail.subtitle);
+
+        const validCreate = yield* Schema.decodeUnknownEffect(
+          CreateJournalPayload,
+        )({
+          title: "Morning Examen",
+          subtitle: null,
+          contentHtml: "<p>Peace</p>",
+        });
+        assert.isNull(validCreate.subtitle);
+
         for (const [schema, badInput] of [
           [CreateSessionPayload, { title: 42 }],
           [CreateNotePayload, { title: 42 }],
           [UpdateNotePayload, { contentHtml: 42 }],
+          [CreateJournalPayload, { title: 42 }],
+          [CreateJournalPayload, { subtitle: 42 }],
+          [UpdateJournalPayload, { subtitle: 99 }],
+          [UpdateJournalPayload, { contentHtml: 42 }],
+          [
+            JournalSummary,
+            {
+              id: "jrn-1",
+              title: "Daily Examen",
+              subtitle: 42,
+              preview: "Text",
+              createdAt: "2026-12-20T08:00:00.000Z",
+              updatedAt: "2026-12-20T09:00:00.000Z",
+            },
+          ],
         ] as const) {
           const err = yield* Schema.decodeUnknownEffect(schema)(badInput).pipe(
             Effect.flip,
@@ -82,6 +264,9 @@ describe("@tuke/api-contract", () => {
     "encodes and decodes all 7 named SessionStreamEvent variants and rejects missing event fields",
     () =>
       Effect.gen(function* () {
+        const { SessionStreamEvent: SessionStreamEventSchema } =
+          yield* loadContract;
+
         const note: WorkspaceNoteItem = {
           kind: "note",
           id: "note-1",
@@ -131,7 +316,9 @@ describe("@tuke/api-contract", () => {
         ];
 
         for (const ev of allEvents) {
-          const encoded = yield* Schema.encodeEffect(SessionStreamEvent)(ev);
+          const encoded = yield* Schema.encodeEffect(SessionStreamEventSchema)(
+            ev,
+          );
           assert.strictEqual(encoded.event, ev.event);
           const sseFrame = Sse.encoder.write({
             _tag: "Event",
@@ -140,12 +327,13 @@ describe("@tuke/api-contract", () => {
             data: encoded.data,
           });
           assert.include(sseFrame, `event: ${ev.event}\n`);
-          const decoded =
-            yield* Schema.decodeUnknownEffect(SessionStreamEvent)(encoded);
+          const decoded = yield* Schema.decodeUnknownEffect(
+            SessionStreamEventSchema,
+          )(encoded);
           assert.deepStrictEqual(decoded, ev);
 
           const badPayload = yield* Schema.decodeUnknownEffect(
-            SessionStreamEvent,
+            SessionStreamEventSchema,
           )({
             event: ev.event,
             data: "{}",
@@ -159,12 +347,17 @@ describe("@tuke/api-contract", () => {
     "rejects invalid HealthResponse and unknown SSE event names in the error channel",
     () =>
       Effect.gen(function* () {
+        const { HealthResponse, SessionStreamEvent: SessionStreamEventSchema } =
+          yield* loadContract;
+
         const healthErr = yield* Schema.decodeUnknownEffect(HealthResponse)({
           status: "degraded",
         }).pipe(Effect.flip);
         assert.strictEqual(healthErr._tag, "SchemaError");
 
-        const sseErr = yield* Schema.decodeUnknownEffect(SessionStreamEvent)({
+        const sseErr = yield* Schema.decodeUnknownEffect(
+          SessionStreamEventSchema,
+        )({
           event: "unknown.event",
           data: "{}",
         }).pipe(Effect.flip);
@@ -176,6 +369,14 @@ describe("@tuke/api-contract", () => {
     "constructs typed tagged errors with expected tags, fields, and HTTP statuses",
     () =>
       Effect.gen(function* () {
+        const {
+          AssistantStreamError,
+          EmptyMessageError,
+          JournalNotFoundError,
+          SessionNotFoundError,
+          WorkspaceItemNotFoundError,
+        } = yield* loadContract;
+
         assert.strictEqual(
           SessionNotFoundError.ast.annotations?.httpApiStatus,
           404,
@@ -188,12 +389,17 @@ describe("@tuke/api-contract", () => {
           EmptyMessageError.ast.annotations?.httpApiStatus,
           400,
         );
+        assert.strictEqual(
+          JournalNotFoundError.ast.annotations?.httpApiStatus,
+          404,
+        );
 
         for (const errSchema of [
           SessionNotFoundError,
           WorkspaceItemNotFoundError,
           EmptyMessageError,
           AssistantStreamError,
+          JournalNotFoundError,
         ]) {
           const invalidErr = yield* Schema.decodeUnknownEffect(errSchema)(
             {},
@@ -227,44 +433,14 @@ describe("@tuke/api-contract", () => {
         }).pipe(Effect.flip);
         assert.strictEqual(streamErr._tag, "AssistantStreamError");
         assert.strictEqual(streamErr.message, "Interrupted");
+
+        const journalErr = yield* new JournalNotFoundError({
+          journalId: "jrn-404",
+          message: "Missing journal",
+        }).pipe(Effect.flip);
+        assert.strictEqual(journalErr._tag, "JournalNotFoundError");
+        assert.strictEqual(journalErr.journalId, "jrn-404");
+        assert.strictEqual(journalErr.message, "Missing journal");
       }),
   );
-
-  it("declares the tuke-api identifier, system endpoints, and /api/sessions endpoints with schemas", () => {
-    assert.strictEqual(Api.identifier, "tuke-api");
-    const systemGroup = Api.groups.system;
-    assert.isDefined(systemGroup);
-    assert.strictEqual(
-      systemGroup.endpoints.healthy.path,
-      "/.well-known/healthy",
-    );
-    assert.strictEqual(systemGroup.endpoints.ready.path, "/.well-known/ready");
-
-    const sessionsGroup = Api.groups.sessions;
-    assert.isDefined(sessionsGroup);
-    assert.strictEqual(sessionsGroup.endpoints.list.path, "/api/sessions");
-    assert.isTrue(sessionsGroup.endpoints.list.success.size > 0);
-    assert.strictEqual(sessionsGroup.endpoints.create.path, "/api/sessions");
-    assert.isTrue(sessionsGroup.endpoints.create.success.size > 0);
-    assert.strictEqual(
-      sessionsGroup.endpoints.get.path,
-      "/api/sessions/:sessionId",
-    );
-    assert.isTrue(sessionsGroup.endpoints.get.error.size > 0);
-    assert.strictEqual(
-      sessionsGroup.endpoints.sendMessage.path,
-      "/api/sessions/:sessionId/messages",
-    );
-    assert.strictEqual(sessionsGroup.endpoints.sendMessage.error.size, 2);
-    assert.strictEqual(
-      sessionsGroup.endpoints.createNote.path,
-      "/api/sessions/:sessionId/notes",
-    );
-    assert.strictEqual(sessionsGroup.endpoints.createNote.error.size, 1);
-    assert.strictEqual(
-      sessionsGroup.endpoints.updateNote.path,
-      "/api/sessions/:sessionId/notes/:noteId",
-    );
-    assert.strictEqual(sessionsGroup.endpoints.updateNote.error.size, 2);
-  });
 });

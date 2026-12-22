@@ -12,6 +12,18 @@ export {
   useConversationPaneActions,
 } from "./conversation-pane/ConversationPaneWidget";
 export type {
+  JournalListActions,
+  JournalListContract,
+  JournalListItem,
+} from "./journal-list/JournalListWidget";
+export {
+  JournalListActionsContext,
+  JournalListContext,
+  JournalListWidget,
+  useJournalList,
+  useJournalListActions,
+} from "./journal-list/JournalListWidget";
+export type {
   SessionHistoryActions,
   SessionHistoryContract,
   SessionHistoryItem,

@@ -10,6 +10,18 @@ export {
   useAssistantDeskActions,
 } from "./assistant-desk/AssistantDeskFeature";
 export type {
+  ActiveJournalView,
+  JournalsDeskActions,
+  JournalsDeskContract,
+} from "./journals-desk/JournalsDeskFeature";
+export {
+  JournalsDeskActionsContext,
+  JournalsDeskContext,
+  JournalsDeskFeature,
+  useJournalsDesk,
+  useJournalsDeskActions,
+} from "./journals-desk/JournalsDeskFeature";
+export type {
   HealthCheckState,
   SystemHealthActions,
   SystemHealthCheckItem,

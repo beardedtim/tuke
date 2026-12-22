@@ -75,6 +75,9 @@ describe("RichTextEditor", () => {
 
     await expect.element(screen.getByText("Initial body copy.")).toBeVisible();
     await expect.element(screen.getByText("Saved")).toBeVisible();
+    expect(
+      screen.container.querySelector('[aria-label="Document subtitle"]'),
+    ).toBeNull();
     expect(screen.getByTestId("change-count").element().textContent).toBe("0");
 
     const titleInput = screen.getByRole("textbox", { name: "Document title" });
@@ -154,5 +157,79 @@ describe("RichTextEditor", () => {
 
     const results = await axe.run(screen.container);
     expect(results.violations).toEqual([]);
+  });
+
+  it("renders optional subtitle input and headerActions when configured and passes axe", async () => {
+    const subtitleUpdates: string[] = [];
+    let actionClicks = 0;
+
+    function SubtitleHarness() {
+      const [subtitle, setSubtitle] = useState<string | undefined>(undefined);
+      return (
+        <TukeStyleProvider>
+          <RichTextEditor
+            documentId="doc-sub"
+            title="Primary Heading"
+            subtitle={subtitle}
+            contentHtml="<p>Body paragraph.</p>"
+            subtitleAriaLabel="Custom subtitle"
+            subtitlePlaceholder="Optional subhead..."
+            onSubtitleChange={(next) => {
+              subtitleUpdates.push(next);
+              setSubtitle(next);
+            }}
+            headerActions={
+              <button
+                type="button"
+                onClick={() => {
+                  actionClicks += 1;
+                }}
+              >
+                Remove entry
+              </button>
+            }
+          />
+        </TukeStyleProvider>
+      );
+    }
+
+    const screen = await render(<SubtitleHarness />);
+
+    const subInput = screen.getByRole("textbox", { name: "Custom subtitle" });
+    await expect.element(subInput).toBeVisible();
+    await expect.element(subInput).toHaveValue("");
+    expect(subInput.element().getAttribute("placeholder")).toBe(
+      "Optional subhead...",
+    );
+
+    await userEvent.type(subInput, "Winter rhythm");
+    await expect.element(subInput).toHaveValue("Winter rhythm");
+    expect(subtitleUpdates[subtitleUpdates.length - 1]).toBe("Winter rhythm");
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove entry" }));
+    expect(actionClicks).toBe(1);
+
+    const results = await axe.run(screen.container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it("renders read-only subtitle value when subtitle prop is provided without onSubtitleChange", async () => {
+    const screen = await render(
+      <TukeStyleProvider>
+        <RichTextEditor
+          documentId="doc-sub-readonly"
+          title="Static Entry"
+          subtitle="Read-only subhead"
+          contentHtml="<p>Static text.</p>"
+          readOnly
+        />
+      </TukeStyleProvider>,
+    );
+
+    const subInput = screen.getByRole("textbox", {
+      name: "Document subtitle",
+    });
+    await expect.element(subInput).toHaveValue("Read-only subhead");
+    expect(subInput.element().hasAttribute("readonly")).toBe(true);
   });
 });
