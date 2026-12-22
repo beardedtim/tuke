@@ -27,7 +27,6 @@ export default defineConfig({
     VitePWA({
       registerType: "prompt",
       includeAssets: [
-        "icon.svg",
         "favicon-16x16.png",
         "favicon-32x32.png",
         "apple-touch-icon.png",
@@ -54,16 +53,16 @@ export default defineConfig({
             purpose: "any",
           },
           {
-            src: "pwa-maskable-512x512.png",
-            sizes: "512x512",
+            src: "pwa-maskable-192x192.png",
+            sizes: "192x192",
             type: "image/png",
             purpose: "maskable",
           },
           {
-            src: "icon.svg",
-            sizes: "any",
-            type: "image/svg+xml",
-            purpose: "any",
+            src: "pwa-maskable-512x512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
           },
         ],
       },
