@@ -402,22 +402,25 @@ describe("routes & session formatters", () => {
     const refNow = Date.parse("2026-12-20T15:00:00.000Z");
     expect(formatRelativeTime("invalid", refNow)).toBe("");
     expect(formatRelativeTime("2026-12-20T14:59:45.000Z", refNow)).toBe(
-      "Just now",
+      "15 seconds ago",
     );
     expect(formatRelativeTime("2026-12-20T14:59:00.000Z", refNow)).toBe(
-      "1m ago",
+      "1 minute ago",
+    );
+    expect(formatRelativeTime("2026-12-20T14:58:20.000Z", refNow)).toBe(
+      "2 minutes ago",
     );
     expect(formatRelativeTime("2026-12-20T14:00:00.000Z", refNow)).toBe(
-      "1h ago",
+      "1 hour ago",
     );
     expect(formatRelativeTime("2026-12-19T15:00:00.000Z", refNow)).toBe(
-      "Yesterday",
+      "1 day ago",
     );
     expect(formatRelativeTime("2026-12-14T15:00:00.000Z", refNow)).toBe(
-      "6d ago",
+      "6 days ago",
     );
     expect(formatRelativeTime("2026-12-13T15:00:00.000Z", refNow)).toBe(
-      "2026-12-13",
+      "7 days ago",
     );
   });
 

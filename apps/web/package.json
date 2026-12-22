@@ -20,6 +20,7 @@
     "@tuke/api-contract": "workspace:*",
     "@tuke/components": "workspace:*",
     "@tuke/features": "workspace:*",
+    "date-fns": "catalog:",
     "effect": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",

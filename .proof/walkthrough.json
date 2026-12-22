@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "treeHash": "e9abc613436ce18eeb966598f9c31619eb8cd79cbd8a03d1c894d11e0a8547bd",
-  "generatedAt": "2026-12-22T19:13:00.000Z",
+  "treeHash": "a51102463a8f84180b4d079bd9f35d08c05f2a34f8c0e5ab3e6d9d29b7ee62fe",
+  "generatedAt": "2026-12-22T19:40:00.000Z",
   "authorSessionId": "4335925f-0aeb-48a6-8266-97704fdda662",
   "title": "Add standalone Journals API, subtitle RichTextEditor, sidebar switcher, and /journals screen",
-  "lead": "Delivers Ticket 01 of the Journals epic end to end: defines JournalsApi in @tuke/api-contract, implements JournalRepository.layerMemory and handlers in services/api, extends RichTextEditor with optional subtitles and adds domain-agnostic SidebarLayout in @tuke/components, and wires /journals with 300ms debounced autosave.",
+  "lead": "Delivers Ticket 01 of the Journals epic end to end: defines JournalsApi in @tuke/api-contract, implements JournalRepository.layerMemory and handlers in services/api, extends RichTextEditor with optional subtitles and adds domain-agnostic SidebarLayout in @tuke/components, and wires /journals with date-fns relative times and 300ms autosave.",
   "attentionItems": [],
   "flow": [
     {
@@ -46,8 +46,8 @@
       "summary": "JournalSummary, JournalDetail, CreateJournalPayload, UpdateJournalPayload, DeleteJournalResponse, and JournalNotFoundError reject malformed shapes and expose /api/journals CRUD routes.",
       "evidenceIds": [
         "test:api-contract.test.ts:14",
-        "mutant:M-448",
-        "mutant:M-454"
+        "mutant:M-411",
+        "mutant:M-418"
       ],
       "chapterId": "ch-api-contract",
       "proofNote": "Unit and mutation tests in api-contract.test.ts kill 27 of 27 contract mutants including every Schema.Struct boundary and endpoint parameter declaration."
@@ -100,17 +100,17 @@
     {
       "id": "c-web-autosave-lifecycle",
       "status": "verified",
-      "title": "JournalsDeskScreen supports routing, 300ms debounced autosave, flush on navigation, and deletion",
-      "summary": "Navigating to /journals loads the most recent journal, debounces title/subtitle/body edits into PATCH requests, flushes pending edits on route transitions, and falls back cleanly on delete.",
+      "title": "JournalsDeskScreen supports routing, date-fns relative times, 300ms autosave, and deletion",
+      "summary": "Navigating to /journals loads the most recent journal, formats timestamps with date-fns, debounces title/subtitle/body edits into PATCH requests, cancels queued patches on delete, and falls back cleanly.",
       "evidenceIds": [
         "test:src/screens/journals-desk/JournalsDeskScreen.test.tsx:78",
         "test:src/screens/journals-desk/JournalsDeskScreen.test.tsx:315",
-        "test:src/screens/journals-desk/JournalsDeskScreen.test.tsx:505",
-        "test:src/screens/journals-desk/JournalsDeskScreen.test.tsx:583",
+        "test:src/screens/journals-desk/JournalsDeskScreen.test.tsx:521",
+        "test:src/screens/journals-desk/JournalsDeskScreen.test.tsx:599",
         "test:src/App.test.tsx:163"
       ],
       "chapterId": "ch-web-screens",
-      "proofNote": "Reducer unit tests and browser integration tests exercise create, edit, subtitle clearing, delete down to empty state, popstate 404 alerts, and screen switching."
+      "proofNote": "Reducer unit tests, date-fns formatting tests, and browser integration tests exercise create, edit, subtitle clearing, delete cancellation, popstate 404 alerts, and screen switching."
     },
     {
       "id": "c-fullstack-e2e-wcag",
@@ -128,7 +128,7 @@
         "audit:axe-mobile-chromium-journals-editor-toggled-theme",
         "audit:layout-desktop-chromium-journals-editor-initial-theme",
         "audit:layout-mobile-chromium-journals-editor-initial-theme",
-        "trace:925842dafdbf58366699f3b5e6463f7b",
+        "trace:5dac6230e0bf22365716bccb4f6ae9e9",
         "loki:service_name=tuke-web"
       ],
       "chapterId": "ch-e2e-proof",
@@ -163,11 +163,11 @@
       "prose": "Declares the JournalRepository Effect service port with layerMemory seeded from seed-journals.json (covering both non-null and null subtitles), reuses stripHtmlPreview for summaries, normalizes blank titles and subtitles, wires JournalsApiHandlers into ApiRoutes with a shared repository layer scope, and verifies CRUD and 404 error channels via HttpApiTest.",
       "editIds": [
         "chg_c8276e21f97f",
-        "chg_6543ab0c8473",
+        "chg_0f0fbe444e90",
         "chg_6590c83c1533",
         "chg_4b41a847dbad",
         "chg_dbe1339b584d",
-        "chg_562a5c82103b"
+        "chg_bc1c9181002f"
       ]
     },
     {
@@ -186,8 +186,8 @@
         "chg_f32b26dbb98b",
         "chg_8f12caa1786c",
         "chg_5efbce62457d",
-        "chg_67268f22db1d",
-        "chg_31feb5ea5115",
+        "chg_3adcfa3c7b14",
+        "chg_19f15f84af49",
         "chg_3c19794bd32b"
       ]
     },
@@ -204,8 +204,8 @@
         "chg_34782706d4a4",
         "chg_f6ec3e9fd66f",
         "chg_afbfeaebdd0b",
-        "chg_ae84649d87fc",
-        "chg_d9281ebb4753",
+        "chg_ba3816a75d51",
+        "chg_bd644ff9cbbe",
         "chg_85b985e88ff8",
         "chg_ae67832d3e72",
         "chg_52d71653cc8f",
@@ -223,10 +223,16 @@
     {
       "id": "ch-web-screens",
       "order": 5,
-      "title": "Wire /journals routes, JournalsDeskScreen autosave, and screen navigation",
-      "prose": "Adds /journals and /journals/:journalId routes and buildJournalPath, extracts shared formatRelativeTime and useCollectionRouteSync helpers in apps/web/src/lib, implements JournalsDeskScreen and journalsDeskReducer with optimistic edits, 300ms debounced PATCH saves, flush-on-navigation, and deletion fallback, and wires openJournals on SessionsDeskScreen.",
+      "title": "Wire /journals routes, date-fns relative times, and JournalsDeskScreen autosave",
+      "prose": "Adds date-fns to the pnpm catalog and apps/web for formatRelativeTime, adds /journals and /journals/:journalId routes and buildJournalPath, extracts shared useCollectionRouteSync, implements JournalsDeskScreen and journalsDeskReducer with optimistic edits, 300ms debounced PATCH saves, and deletion fallback, and wires openJournals on SessionsDeskScreen.",
       "editIds": [
-        "chg_387acff91713",
+        "chg_58ddb22d460f",
+        "chg_4bef78105b66",
+        "chg_c09db183e1a3",
+        "chg_5d5d37ac91b2",
+        "chg_8b9681fb44cf",
+        "chg_821a9bd4c7b4",
+        "chg_7a07bac63630",
         "chg_12a96ea989a2",
         "chg_e1967545bed4",
         "chg_4e980fb497d5",
@@ -235,13 +241,13 @@
         "chg_c1d83704b98d",
         "chg_f5b6f9d69329",
         "chg_53adaad9c8ea",
-        "chg_8eb009079133",
-        "chg_565cf94b9b96",
-        "chg_853aa9ab083a",
+        "chg_5bb5ae118a5e",
+        "chg_e566e54a89ad",
+        "chg_b40fc36fe461",
         "chg_448e3b037b4b",
         "chg_a3d63f2b8fad",
         "chg_3d00a881b69a",
-        "chg_c0678c6a47bc"
+        "chg_a0e6dfbc8cb1"
       ]
     },
     {

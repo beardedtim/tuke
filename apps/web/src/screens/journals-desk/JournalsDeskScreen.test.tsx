@@ -321,6 +321,7 @@ describe("JournalsDeskScreen integration", () => {
       readonly id: string;
       readonly body: Record<string, unknown>;
     }> = [];
+    let getCount = 0;
     let nextNum = 1;
 
     const runtime = createStubJournalsRuntime((url, req) => {
@@ -353,6 +354,7 @@ describe("JournalsDeskScreen integration", () => {
           );
         }
         if (req.method === "GET") {
+          getCount += 1;
           return Response.json(existing, { status: 200 });
         }
         if (req.method === "PATCH") {
@@ -412,6 +414,13 @@ describe("JournalsDeskScreen integration", () => {
       .toBeVisible();
     expect(window.location.pathname).toBe("/journals/jrn-newer");
 
+    // Clicking the already-active journal does not refetch
+    const getsBeforeSameClick = getCount;
+    await userEvent.click(
+      screen.getByRole("button", { name: /Rule of Life & Daily Examen/u }),
+    );
+    expect(getCount).toBe(getsBeforeSameClick);
+
     // Switch to older journal with null subtitle
     await userEvent.click(
       screen.getByRole("button", { name: /Matthew 5 Kingdom Practices/u }),
@@ -462,11 +471,18 @@ describe("JournalsDeskScreen integration", () => {
       .element(screen.getByRole("textbox", { name: "Journal body" }))
       .toHaveTextContent("Waiting quietly in hope.");
 
-    // Delete all 3 journals down to empty state
+    // Editing then immediately deleting cancels the queued PATCH for the deleted journal
+    const patchesBeforeDelete = patchPayloads.length;
+    await userEvent.type(titleBox, " Pending");
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     await expect
       .element(screen.getByText("Begin before screens."))
       .toBeVisible();
+    expect(
+      patchPayloads
+        .slice(patchesBeforeDelete)
+        .some((p) => p.id === "jrn-new-1"),
+    ).toBe(false);
 
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     await expect

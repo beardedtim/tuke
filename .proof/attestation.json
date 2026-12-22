@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
   "status": "PASS",
-  "treeHash": "e9abc613436ce18eeb966598f9c31619eb8cd79cbd8a03d1c894d11e0a8547bd",
+  "treeHash": "a51102463a8f84180b4d079bd9f35d08c05f2a34f8c0e5ab3e6d9d29b7ee62fe",
   "sessionId": "ce1489ac-6b26-4ab4-aeb7-3693b31c4b01",
-  "attestedAt": "2026-12-22T19:17:10Z",
-  "summary": "Verified Ticket 01 Journals vertical slice: JournalsApi schemas, seeded JournalRepository.layerMemory, domain-agnostic subtitle RichTextEditor and SidebarLayout, 6-export Context Contracts, /journals 300ms autosave screen, 98.4% diff coverage, 80.8% mutation score, light/dark desktop+mobile screenshots, and clean LGTM telemetry.",
+  "attestedAt": "2026-12-22T19:41:01Z",
+  "summary": "Verified PR #14 feedback replacing manual relative-time math with date-fns (catalog: 4.4.0) alongside Ticket 01 Journals vertical slice: 99.2% diff coverage, 80.6% mutation score (8/8 relative-time mutants killed), 78/78 edits explained, clean desktop+mobile screenshots, and clean LGTM telemetry.",
   "scorecard": [
     {
       "key": "spec_fidelity",
       "label": "Spec fidelity",
       "status": "PASS",
-      "note": "All Ticket 01 requirements implemented end to end: JournalsApi CRUD, seeded layerMemory normalization, optional subtitle RichTextEditor, SidebarLayout switcher, /journals screen with 300ms debounced autosave, and 72/72 edits explained in walkthrough.json.",
+      "note": "PR feedback applied cleanly: apps/web/src/lib/relative-time.ts uses date-fns parseISO, isValid, and formatDistanceStrict({ addSuffix: true }), pinned in pnpm-workspace.yaml catalog and apps/web/package.json, with 78/78 edits explained in walkthrough.json.",
       "evidenceIds": [
+        "test:src/App.test.tsx:163",
         "test:api-contract.test.ts:14",
-        "test:test/journals.test.ts:66",
         "test:src/screens/journals-desk/JournalsDeskScreen.test.tsx:315"
       ]
     },
@@ -21,7 +21,7 @@
       "key": "architecture_rules",
       "label": "Architecture rules",
       "status": "PASS",
-      "note": "Honors ARCHITECTURE.md: pure @tuke/api-contract, 100% domain-agnostic @tuke/components, intra-layer isolation, exact 6-export Context Contracts with useStableActions, typed Effect error channel in services/api, and zero new suppressions.",
+      "note": "Honors ARCHITECTURE.md: date-fns pinned in pnpm-workspace.yaml catalog and consumed via catalog: only in apps/web (authorized by user PR feedback), domain-agnostic @tuke/components, 6-export Context Contracts, and zero new suppressions.",
       "evidenceIds": [
         "test:journal-list/JournalListWidget.test.tsx:17",
         "test:journals-desk/JournalsDeskFeature.test.tsx:57",
@@ -33,27 +33,29 @@
       "key": "test_falsifiability",
       "label": "Test falsifiability",
       "status": "PASS",
-      "note": "98.4% statement / 96.0% branch diff coverage and 80.8% mutation kill rate (647/801) with falsifiable Effect.flip 404/SchemaError checks, missing-provider throws, HTTP 500/404 UI error alerts, and full-stack reload/delete assertions.",
+      "note": "99.17% statement / 96.68% branch diff coverage and 80.63% mutation kill rate (616/764, including 8/8 mutants killed in relative-time.ts), plus new integration assertions verifying active-journal click no-op and pending PATCH cancellation on delete.",
       "evidenceIds": [
+        "mutant:M-240",
+        "mutant:M-411",
         "test:test/journals.test.ts:173",
-        "test:src/screens/journals-desk/JournalsDeskScreen.test.tsx:505",
-        "test:src/screens/journals-desk/JournalsDeskScreen.test.tsx:583",
-        "mutant:M-448"
+        "test:src/screens/journals-desk/JournalsDeskScreen.test.tsx:521",
+        "test:src/screens/journals-desk/JournalsDeskScreen.test.tsx:599"
       ]
     },
     {
       "key": "visual_telemetry",
       "label": "Visual / telemetry",
       "status": "PASS",
-      "note": "Inspected 8 desktop and mobile light/dark PNGs confirming crisp hierarchy, responsive mobile wrapping, preserved single-field Note header, 32/32 passing axe WCAG 2.1 AA + layout audits, and clean tuke-web -> tuke-api Tempo/Loki telemetry.",
+      "note": "Inspected updated desktop and mobile light/dark PNGs confirming date-fns relative labels ('0 seconds ago', '2 days ago', 'Updated 0 seconds ago') fit cleanly without wrapping or clipping, 32/32 passing axe + layout audits, and clean Tempo/Loki telemetry.",
       "evidenceIds": [
         "preview:desktop-light-journals-desk",
         "preview:desktop-dark-journals-desk",
         "preview:mobile-light-journals-desk",
         "preview:mobile-dark-journals-desk",
+        "preview:desktop-light-sessions-home",
         "audit:axe-desktop-chromium-journals-editor-initial-theme",
         "audit:axe-mobile-chromium-journals-editor-toggled-theme",
-        "trace:925842dafdbf58366699f3b5e6463f7b",
+        "trace:5dac6230e0bf22365716bccb4f6ae9e9",
         "loki:service_name=tuke-web"
       ]
     }
