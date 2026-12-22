@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { assertContainedPath, getProofDir } from "./proof-paths.mjs";
-import { deriveProofVerdict } from "./proof-validate.mjs";
+import { deriveProofVerdict, validateWalkthrough } from "./proof-validate.mjs";
 
 const TEMPLATE_REL_PATH = ".docs/change-proof/template-prototype.html";
 const MAX_INLINE_LOGS = 200;
@@ -1958,45 +1958,122 @@ export function renderProofBundle(rootDir, target, options = {}) {
   mkdirSync(dirname(htmlPath), { recursive: true });
   writeFileSync(htmlPath, html, "utf8");
 
+  let walkthroughValidation;
+  if (walkthroughParseError) {
+    walkthroughValidation = {
+      status: "invalid",
+      ok: false,
+      errors: [walkthroughParseError],
+    };
+  } else if (walkthrough === null) {
+    walkthroughValidation = {
+      status: "missing",
+      ok: false,
+      errors: ["walkthrough.json is missing"],
+    };
+  } else {
+    const wtRes = validateWalkthrough(walkthrough, facts);
+    walkthroughValidation = {
+      status: wtRes.ok ? "valid" : "invalid",
+      ok: wtRes.ok,
+      errors: wtRes.errors,
+    };
+  }
+
   return {
     htmlPath,
     htmlRelPath: options.outPath
       ? relative(rootDir, htmlPath).replaceAll("\\", "/")
       : `.verification/${facts.treeHash}/index.html`,
+    walkthroughPath: join(bundleDir, "walkthrough.json"),
+    walkthroughRelPath: relative(
+      rootDir,
+      join(bundleDir, "walkthrough.json"),
+    ).replaceAll("\\", "/"),
+    walkthroughValidation,
     verdict: viewModel.verdict,
     viewModel,
   };
 }
 
-function runCli() {
-  const args = process.argv.slice(2);
-  let target = args[0];
+const PROOF_RENDER_USAGE =
+  "Usage: node scripts/proof-render.mjs [treeHash|dir|latest] [--out <path>] [--allow-missing-walkthrough]\n";
+
+export function runProofRenderCli(
+  argv = process.argv.slice(2),
+  rootDir = process.cwd(),
+  io = { stdout: process.stdout, stderr: process.stderr },
+) {
+  let target;
   let outPath;
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--out" && args[i + 1]) {
-      outPath = args[i + 1];
+  let allowMissingWalkthrough = false;
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--out" && argv[i + 1]) {
+      outPath = argv[++i];
+    } else if (arg === "--allow-missing-walkthrough") {
+      allowMissingWalkthrough = true;
+    } else if (arg.startsWith("-")) {
+      io.stderr.write(`✗ Unknown option: ${arg}\n${PROOF_RENDER_USAGE}`);
+      return 1;
+    } else {
+      target = arg;
     }
   }
+
   if (!target || target === "latest") {
-    const receiptPath = resolve(process.cwd(), ".cache/verify-receipt.json");
+    const receiptPath = resolve(rootDir, ".cache/verify-receipt.json");
     if (!existsSync(receiptPath)) {
-      process.stderr.write(
-        "Usage: node scripts/proof-render.mjs <treeHash|dir|latest> [--out <path>]\n",
-      );
-      process.exit(1);
+      io.stderr.write(PROOF_RENDER_USAGE);
+      return 1;
     }
     const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
     target = receipt.treeHash;
   }
-  const result = renderProofBundle(process.cwd(), target, { outPath });
-  process.stdout.write(
+
+  const result = renderProofBundle(rootDir, target, { outPath });
+  io.stdout.write(
     `✓ Rendered Change Proof dashboard (${result.verdict}): ${result.htmlPath}\n`,
   );
+
+  const wt = result.walkthroughValidation;
+  if (wt.status === "valid") {
+    io.stdout.write(
+      `✓ walkthrough.json valid (${result.viewModel.explainedCount}/${result.viewModel.totalEdits} edits explained)\n`,
+    );
+    return 0;
+  }
+
+  if (wt.status === "invalid") {
+    io.stderr.write(
+      `✗ Invalid walkthrough.json (${wt.errors.length} error(s)):\n`,
+    );
+    for (const err of wt.errors) {
+      io.stderr.write(`  - ${err}\n`);
+    }
+    return 1;
+  }
+
+  if (allowMissingWalkthrough) {
+    io.stdout.write(
+      `ℹ walkthrough.json is missing at ${result.walkthroughRelPath} (allowed via --allow-missing-walkthrough).\n`,
+    );
+    return 0;
+  }
+
+  io.stderr.write(
+    `✗ Missing walkthrough.json at ${result.walkthroughRelPath}. Author walkthrough.json covering 100% of facts.edits[] or pass --allow-missing-walkthrough to render a Stage 1 dashboard.\n`,
+  );
+  return 1;
 }
 
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
-  runCli();
+  const exitCode = runProofRenderCli();
+  if (exitCode !== 0) {
+    process.exit(exitCode);
+  }
 }

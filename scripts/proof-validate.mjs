@@ -380,6 +380,12 @@ export function validateWalkthrough(walkthrough, facts) {
   if (!isIsoDateTime(walkthrough.generatedAt)) {
     errors.push("walkthrough.generatedAt must be an ISO date-time string");
   }
+  if (
+    walkthrough.authorSessionId !== null &&
+    typeof walkthrough.authorSessionId !== "string"
+  ) {
+    errors.push("walkthrough.authorSessionId must be a string or null");
+  }
   if (!isNonEmptyString(walkthrough.title, 4, 100)) {
     errors.push("walkthrough.title must be 4..100 characters");
   }

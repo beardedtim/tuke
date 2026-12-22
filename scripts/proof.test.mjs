@@ -31,6 +31,7 @@ import {
   extractPrototypeStyles,
   renderProofBundle,
   renderProofHtml,
+  runProofRenderCli,
   serializeJsonForScript,
 } from "./proof-render.mjs";
 import { formatProofSummary, resolveProofBundleDir } from "./proof-summary.mjs";
@@ -866,6 +867,20 @@ describe("proof-validate & verdict derivation", () => {
       };
       assert.equal(validateWalkthrough(badChapterClaim, facts).ok, false);
 
+      // BLOCKED: missing or non-string/non-null authorSessionId
+      const missingAuthor = { ...walkthrough };
+      delete missingAuthor.authorSessionId;
+      assert.equal(validateWalkthrough(missingAuthor, facts).ok, false);
+      assert.equal(
+        validateWalkthrough({ ...walkthrough, authorSessionId: 123 }, facts).ok,
+        false,
+      );
+      assert.equal(
+        validateWalkthrough({ ...walkthrough, authorSessionId: null }, facts)
+          .ok,
+        true,
+      );
+
       const badSection = {
         ...walkthrough,
         attentionItems: [
@@ -1241,6 +1256,36 @@ describe("structured verifier attestation", () => {
 });
 
 describe("proof-render", () => {
+  const makeSkippedCheckStats = () => ({
+    coverage: {
+      ok: true,
+      skipped: true,
+      statementPct: 100,
+      minStatementPct: 90,
+      coveredStatements: 0,
+      totalStatements: 0,
+      branchPct: 100,
+      minBranchPct: 80,
+      coveredBranches: 0,
+      totalBranches: 0,
+      unexecutedFiles: [],
+      uncovered: [],
+      reportPaths: [],
+    },
+    mutations: {
+      ok: true,
+      skipped: true,
+      scorePct: 100,
+      minScorePct: 80,
+      detected: 0,
+      undetected: 0,
+      errors: 0,
+      total: 0,
+      mutants: [],
+      reportPaths: [],
+    },
+  });
+
   it("escapes script tags safely, inlines verified PNG screenshots, and stays self-contained offline", () => {
     const escaped = serializeJsonForScript({
       evil: "</script><img src=x>",
@@ -1312,33 +1357,7 @@ describe("proof-render", () => {
           },
         ],
         evidenceIndex: ["preview:desktop-light-home"],
-        coverage: {
-          ok: true,
-          skipped: true,
-          statementPct: 100,
-          minStatementPct: 90,
-          coveredStatements: 0,
-          totalStatements: 0,
-          branchPct: 100,
-          minBranchPct: 80,
-          coveredBranches: 0,
-          totalBranches: 0,
-          unexecutedFiles: [],
-          uncovered: [],
-          reportPaths: [],
-        },
-        mutations: {
-          ok: true,
-          skipped: true,
-          scorePct: 100,
-          minScorePct: 80,
-          detected: 0,
-          undetected: 0,
-          errors: 0,
-          total: 0,
-          mutants: [],
-          reportPaths: [],
-        },
+        ...makeSkippedCheckStats(),
         visuals: makeSampleVisuals(
           "artifacts/playwright/desktop-light-home.png",
           pngSha,
@@ -1567,6 +1586,181 @@ describe("proof-render", () => {
       assert.equal(customOut.viewModel.binding.repoRoot, null);
       assert.equal(customOut.htmlRelPath, "custom/report.html");
       assert.equal(existsSync(join(root, "custom/report.html")), true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reports walkthroughValidation in renderProofBundle and exits non-zero in runProofRenderCli on missing or invalid walkthrough.json", () => {
+    const root = makeTempDir("tuke-proof-render-cli-");
+    try {
+      const hash = makeHash("a");
+      const bundleDir = join(root, ".verification", hash);
+      mkdirSync(bundleDir, { recursive: true });
+      const facts = {
+        schemaVersion: 1,
+        treeHash: hash,
+        head: "abc1234",
+        branch: "devex/proof-render",
+        baseRef: "origin/main",
+        fileCount: 1,
+        generatedAt: "2026-12-22T15:00:00.000Z",
+        runnerSessionId: "ses_build",
+        status: "pass",
+        failedStep: null,
+        layers: [
+          { name: "scripts", ring: 3, ringLabel: "tooling", fileCount: 1 },
+        ],
+        untouchedLayers: ["apps/web"],
+        edits: [
+          {
+            id: "chg_0123456789ab",
+            label: "Edit 1",
+            file: "scripts/proof-render.mjs",
+            layer: "scripts",
+            ring: 3,
+            changeType: "modified",
+            newStart: 1,
+            newCount: 2,
+            lines: ["+const a = 1;"],
+            mutantIds: [],
+          },
+        ],
+        evidenceIndex: ["test:scripts/proof.test.mjs:1"],
+        ...makeSkippedCheckStats(),
+        visuals: null,
+        telemetry: null,
+        timeline: [],
+        receipt: { schemaVersion: 2, treeHash: hash, verifier: null },
+      };
+      writeFileSync(join(bundleDir, "facts.json"), JSON.stringify(facts));
+
+      const makeIo = () => {
+        let out = "";
+        let err = "";
+        return {
+          stdout: { write: (s) => (out += s) },
+          stderr: { write: (s) => (err += s) },
+          read: () => ({ out, err }),
+        };
+      };
+
+      // Missing receipt with `latest` exits 1
+      const noReceiptIo = makeIo();
+      assert.equal(runProofRenderCli(["latest"], root, noReceiptIo), 1);
+      assert.ok(noReceiptIo.read().err.includes("Usage:"));
+
+      // Unknown flag exits 1
+      const badFlagIo = makeIo();
+      assert.equal(runProofRenderCli(["--bogus"], root, badFlagIo), 1);
+      assert.ok(badFlagIo.read().err.includes("Unknown option: --bogus"));
+
+      mkdirSync(join(root, ".cache"), { recursive: true });
+      writeFileSync(
+        join(root, ".cache/verify-receipt.json"),
+        JSON.stringify({ schemaVersion: 2, treeHash: hash, verifier: null }),
+      );
+
+      // Missing walkthrough.json: renderProofBundle reports missing without throwing, CLI exits 1
+      const missingRes = renderProofBundle(root, hash);
+      assert.equal(missingRes.walkthroughValidation.status, "missing");
+      assert.equal(missingRes.walkthroughValidation.ok, false);
+      assert.equal(existsSync(missingRes.htmlPath), true);
+
+      const missingIo = makeIo();
+      assert.equal(runProofRenderCli([], root, missingIo), 1);
+      assert.ok(missingIo.read().err.includes("--allow-missing-walkthrough"));
+
+      const allowMissingIo = makeIo();
+      assert.equal(
+        runProofRenderCli(
+          ["latest", "--allow-missing-walkthrough", "--out", "out.html"],
+          root,
+          allowMissingIo,
+        ),
+        0,
+      );
+      assert.equal(existsSync(join(root, "out.html")), true);
+
+      // Malformed JSON walkthrough.json exits 1 with parse error on stderr
+      writeFileSync(join(bundleDir, "walkthrough.json"), "{bad-json");
+      const brokenIo = makeIo();
+      assert.equal(runProofRenderCli([hash], root, brokenIo), 1);
+      assert.ok(
+        brokenIo.read().err.includes("walkthrough.json is not valid JSON"),
+      );
+
+      // Schema-invalid walkthrough.json (247-char attentionItem) exits 1 and prints details
+      const validWalkthrough = {
+        schemaVersion: 1,
+        treeHash: hash,
+        generatedAt: "2026-12-22T15:01:00.000Z",
+        authorSessionId: "ses_build",
+        title: "Validate walkthrough on render",
+        lead: "Validates walkthrough.json during pnpm proof:render so errors surface immediately.",
+        attentionItems: [],
+        flow: [],
+        claims: [
+          {
+            id: "c-validate",
+            status: "verified",
+            title: "Validates walkthrough",
+            summary: "Exits non-zero when walkthrough.json is invalid.",
+            evidenceIds: ["test:scripts/proof.test.mjs:1"],
+            chapterId: "ch-main",
+            proofNote: "Covered by CLI unit and subprocess tests.",
+          },
+        ],
+        chapters: [
+          {
+            id: "ch-main",
+            order: 1,
+            title: "Proof render validation",
+            prose: "Checks walkthrough.json schema and edit coverage.",
+            editIds: ["chg_0123456789ab"],
+          },
+        ],
+      };
+      const tooLongWalkthrough = {
+        ...validWalkthrough,
+        attentionItems: [{ text: "x".repeat(247) }],
+      };
+      writeFileSync(
+        join(bundleDir, "walkthrough.json"),
+        JSON.stringify(tooLongWalkthrough),
+      );
+      const invalidIo = makeIo();
+      assert.equal(runProofRenderCli([hash], root, invalidIo), 1);
+      assert.ok(invalidIo.read().err.includes("5..240 chars"));
+      assert.equal(existsSync(join(bundleDir, "index.html")), true);
+
+      // Subprocess check against real CLI entrypoint (invalid -> exit 1)
+      const scriptPath = resolve("scripts/proof-render.mjs");
+      const badProc = spawnSync("node", [scriptPath, hash], {
+        cwd: root,
+        encoding: "utf8",
+      });
+      assert.equal(badProc.status, 1);
+      assert.ok(badProc.stderr.includes("Invalid walkthrough.json"));
+
+      // Valid walkthrough.json without attestation.json -> exit 0 (BLOCKED HTML still rendered)
+      writeFileSync(
+        join(bundleDir, "walkthrough.json"),
+        JSON.stringify(validWalkthrough),
+      );
+      const validIo = makeIo();
+      assert.equal(runProofRenderCli([hash], root, validIo), 0);
+      assert.ok(
+        validIo.read().out.includes("walkthrough.json valid (1/1 edits"),
+      );
+      assert.ok(validIo.read().out.includes("(BLOCKED)"));
+
+      const goodProc = spawnSync("node", [scriptPath, hash], {
+        cwd: root,
+        encoding: "utf8",
+      });
+      assert.equal(goodProc.status, 0);
+      assert.ok(goodProc.stdout.includes("walkthrough.json valid"));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
