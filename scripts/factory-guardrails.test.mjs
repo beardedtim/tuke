@@ -125,7 +125,7 @@ function makePassingScorecard(evidenceIds = []) {
   ];
 }
 
-describe("CODEOWNERS and main ruleset guardrails", () => {
+describe("CODEOWNERS guardrails", () => {
   it("assigns @beardedtim to sacred harness, law, gate config, supply-chain, twin, contract, UI primitive, and migration paths", () => {
     const codeowners = readFileSync(".github/CODEOWNERS", "utf8");
     const requiredRules = [
@@ -161,26 +161,6 @@ describe("CODEOWNERS and main ruleset guardrails", () => {
     // Ring 1/2 product lanes stay unowned for fast iteration behind CI
     assert.ok(!codeowners.includes("/packages/features/ @beardedtim"));
     assert.ok(!codeowners.includes("/.tickets/ @beardedtim"));
-
-    const ruleset = JSON.parse(
-      readFileSync(".github/rulesets/main.json", "utf8"),
-    );
-    assert.equal(ruleset.enforcement, "active");
-    assert.deepEqual(ruleset.conditions.ref_name.include, ["refs/heads/main"]);
-    const prRule = ruleset.rules.find((r) => r.type === "pull_request");
-    assert.ok(prRule);
-    assert.equal(prRule.parameters.require_code_owner_review, true);
-    assert.equal(prRule.parameters.dismiss_stale_reviews_on_push, true);
-    assert.equal(prRule.parameters.require_last_push_approval, true);
-    assert.deepEqual(prRule.parameters.allowed_merge_methods, ["squash"]);
-
-    const statusRule = ruleset.rules.find(
-      (r) => r.type === "required_status_checks",
-    );
-    assert.ok(statusRule);
-    assert.deepEqual(statusRule.parameters.required_status_checks, [
-      { context: "verify" },
-    ]);
   });
 });
 
@@ -641,7 +621,7 @@ describe("local gh subcommand and verifier session env guards", () => {
         "gh api -X POST repos/beardedtim/tuke/issues/12/labels -f 'labels[]=allow-harness-edit'",
         "gh api --method=PUT repos/beardedtim/tuke/pulls/12/merge",
         "gh api repos/beardedtim/tuke/git/blobs -f content='bypass'",
-        "gh api repos/beardedtim/tuke/rulesets --input .github/rulesets/main.json",
+        "gh api repos/beardedtim/tuke/rulesets --input ruleset.json",
         "gh api graphql -f query='mutation { mergePullRequest(input:{}) { clientMutationId } }'",
         'sh -c "gh pr merge 12"',
       ];

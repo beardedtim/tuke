@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "treeHash": "7127cc41f4ba792e8e2aae8d055ecca21bc2ae810c6fb6099ec80c38e2ce7625",
-  "generatedAt": "2026-12-22T17:12:00.000Z",
+  "treeHash": "cf69b404e15eb041914f59a937c4c26cb04dfcb816f9d7ee1f8b89dfc95c61de",
+  "generatedAt": "2026-12-22T17:22:00.000Z",
   "authorSessionId": "fa4ac527-1da2-440d-a339-4c56c82391e9",
-  "title": "Add software factory ownership, CI policy gate, test ratchet, and proof bridge",
-  "lead": "Adds CODEOWNERS and a main branch ruleset, blocks agent gh merge, approval, label, or mutating API calls locally while keeping local harness iteration fast, enforces a base-pinned CI policy gate and test/twin ratchet, and validates tracked .proof Change Proof bundles in clean-room CI.",
+  "title": "Add software factory CODEOWNERS, CI policy gate, test ratchet, and proof bridge",
+  "lead": "Adds CODEOWNERS for @beardedtim on Ring 3 and harness paths, blocks agent gh merge, approval, label, or mutating API calls locally while keeping local harness iteration fast, enforces a base-pinned CI policy gate and test/twin ratchet, and validates tracked .proof Change Proof bundles in clean-room CI.",
   "flow": [
     {
       "title": "Local gh Guard",
@@ -31,8 +31,8 @@
       "tone": "neutral"
     },
     {
-      "title": "GitHub Ruleset",
-      "sub": "CODEOWNERS + main.json",
+      "title": "Code Ownership",
+      "sub": "CODEOWNERS",
       "note": "Requires @beardedtim review on Ring 3 and harness",
       "tone": "neutral"
     }
@@ -59,7 +59,7 @@
         "preview:desktop-light-sessions-home",
         "preview:mobile-dark-admin-health",
         "audit:axe-desktop-chromium-sessions-home",
-        "trace:1bd4b103999210bbc69d552b7e38da49",
+        "trace:9481bced46eaa364f8feededa1b4cbb7",
         "loki:service_name=tuke-api",
         "loki:service_name=tuke-web"
       ],
@@ -69,13 +69,12 @@
   ],
   "chapters": [
     {
-      "id": "ch-codeowners-ruleset",
+      "id": "ch-codeowners",
       "order": 1,
-      "title": "Define CODEOWNERS and declarative main branch ruleset",
-      "prose": "Assigns @beardedtim ownership across Ring 3 shared packages, CI workflows, scripts, hooks, canonical governance docs, supply-chain manifests, digital-twin oracles, and DB migrations while keeping Ring 1/2 feature lanes unowned, paired with a ready-to-apply main ruleset JSON requiring Code Owner review, stale-approval dismissal, squash merges, and passing verify status.",
+      "title": "Define CODEOWNERS for Ring 3, harness, and oracle surfaces",
+      "prose": "Assigns @beardedtim ownership across Ring 3 shared packages, CI workflows, scripts, hooks, canonical governance docs, supply-chain manifests, digital-twin oracles, and DB migrations while keeping Ring 1/2 feature lanes unowned for fast iteration behind the UI-managed GitHub main ruleset.",
       "editIds": [
-        "chg_65ace69aa842",
-        "chg_947eefdad08b"
+        "chg_65ace69aa842"
       ]
     },
     {
@@ -97,7 +96,7 @@
       "title": "Implement factory policy gate, human label check, and test ratchet",
       "prose": "Adds scripts/factory-guardrails.mjs and CLI tasks (check:factory, proof:export) to classify governed docs, harness files, and twin/infra oracles, verify human-applied GitHub PR override labels via paginated Issue Events API lookups, enforce the test ratchet against .only, unapproved skips, deleted test files, E2E oracle edits, or dropped test/assertion counts, and assemble clean-room CI Change Proof bundles with workflow lint evidence.",
       "editIds": [
-        "chg_f8593f1ed05e",
+        "chg_b93cbcffd57b",
         "chg_fa0770e23e72",
         "chg_86409f0603a4",
         "chg_3344ed279643",
@@ -161,9 +160,9 @@
       "id": "ch-script-unit-suites",
       "order": 6,
       "title": "Add adversarial unit tests for factory guardrails and CI detection",
-      "prose": "Adds scripts/factory-guardrails.test.mjs and extends scripts/verification-scripts.test.mjs to cover CODEOWNERS and ruleset invariants, governed-doc hash and CI fast-path rules, github_changed detection, Issue Events pagination and actor verification, test ratchet failure modes, gh and verifier env blocks, runProofRenderCli .proof sync, and clean-room .proof trace/workflow rebinding.",
+      "prose": "Adds scripts/factory-guardrails.test.mjs and extends scripts/verification-scripts.test.mjs to cover CODEOWNERS invariants, governed-doc hash and CI fast-path rules, github_changed detection, Issue Events pagination and actor verification, test ratchet failure modes, gh and verifier env blocks, runProofRenderCli .proof sync, and clean-room .proof trace/workflow rebinding.",
       "editIds": [
-        "chg_681b046e3839",
+        "chg_4e3daea40925",
         "chg_8bd9cda9f59b",
         "chg_fd970c43f85c",
         "chg_75195dca8610",

@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
   "status": "PASS",
-  "treeHash": "7127cc41f4ba792e8e2aae8d055ecca21bc2ae810c6fb6099ec80c38e2ce7625",
+  "treeHash": "cf69b404e15eb041914f59a937c4c26cb04dfcb816f9d7ee1f8b89dfc95c61de",
   "sessionId": "1f489904-7b30-46ce-8751-5b1ee279a714",
-  "attestedAt": "2026-12-22T17:15:00.000Z",
-  "summary": "All blocking findings resolved and verified: CODEOWNERS, main ruleset, CI policy-gate/test ratchet, actionlint-backed ci-proof workflow rebinding, proof:render .proof/ sync, and local gh guards pass with full behavioral test coverage.",
+  "attestedAt": "2026-12-22T17:23:00.000Z",
+  "summary": "Verified complete removal of .github/rulesets/main.json and all its references across docs, tests, and walkthrough while retaining CODEOWNERS, CI policy-gate/ratchet/actionlint/ci-proof, .proof/ sync, and local gh guards.",
   "scorecard": [
     {
       "key": "spec_fidelity",
       "label": "Spec fidelity",
       "status": "PASS",
-      "note": "Matches all user decisions (CODEOWNERS, main ruleset, CI policy-gate/ratchet/actionlint/ci-proof, local gh guard, local harness edits allowed for CI gating, rollout #3 excluded) and 56/56 edits accounted for.",
+      "note": "Removed .github/rulesets/main.json and all references per user decision; 55/55 edits accounted for in walkthrough.json and synced to .proof/walkthrough.json.",
       "evidenceIds": [
         "workflow:actionlint",
         "workflow:act-smoke"
@@ -20,14 +20,14 @@
       "key": "architecture_rules",
       "label": "Architecture rules",
       "status": "PASS",
-      "note": "No workspace layer, Context Contract, Effect boundary, or .suppressions.txt violations; changes are cleanly scoped to CI, scripts, config, and governance docs.",
+      "note": "No workspace layer, contract, or suppression violations; changes remain cleanly scoped to CI, scripts, config, and governance docs.",
       "evidenceIds": []
     },
     {
       "key": "test_falsifiability",
       "label": "Test falsifiability",
       "status": "PASS",
-      "note": "Behavioral unit and temp-git-repo tests cover CODEOWNERS/ruleset, governed docs, github_changed, Issue Events pagination/spoofing, test ratchet failures, gh/-l blocks, runProofRenderCli .proof sync, and clean-room ci-proof workflow/trace rebinding.",
+      "note": "factory-guardrails.test.mjs and verification-scripts.test.mjs cover CODEOWNERS, governed docs, github_changed, human label verification, test ratchet, gh guards, proof:render sync, and clean-room ci-proof.",
       "evidenceIds": []
     },
     {
@@ -36,7 +36,7 @@
       "status": "PASS",
       "note": "No UI or API runtime surface touched; mechanical receipt confirms clean desktop/mobile Playwright, WCAG axe, and Tempo/Loki telemetry.",
       "evidenceIds": [
-        "trace:1bd4b103999210bbc69d552b7e38da49",
+        "trace:9481bced46eaa364f8feededa1b4cbb7",
         "loki:service_name=tuke-api",
         "loki:service_name=tuke-web"
       ]

@@ -59,11 +59,7 @@ Guidelines:
 ## Software factory guardrails and code ownership
 
 - **Code ownership (`.github/CODEOWNERS`):** `@beardedtim` owns all Ring 3, harness, CI workflow, hook, repo-law (`.docs/ARCHITECTURE.md`, `.docs/VERIFICATION.md`, `.docs/GIT_WORKFLOW.md`, `.docs/change-proof/**`), gate threshold, supply-chain (`pnpm-workspace.yaml`, `pnpm-lock.yaml`, `**/package.json`), digital-twin/infra (`services/together-twin/**`, `infra/**`, `compose*.yaml`), shared contract/UI (`packages/api-contract/**`, `packages/components/**`, `packages/widgets/**`), and database migration surfaces. Low-blast-radius Ring 1/2 product lanes (`packages/features/**`, `apps/web/src/screens/**`, `.tickets/**`, `.proof/**`, and non-governed `.docs/**` notes) remain unowned for fast iteration behind clean-room CI.
-- **Server-side `main` ruleset (`.github/rulesets/main.json`):** Requires pull requests, squash-only linear merges, Code Owner approval, last-push approval with stale-review dismissal on new pushes, resolved review threads, and a passing `verify` status check. Apply or update from a human `gh` profile with:
-
-  ```bash
-  gh api --method POST repos/beardedtim/tuke/rulesets --input .github/rulesets/main.json
-  ```
+- **Server-side `main` ruleset (managed in GitHub Settings UI):** Enforces pull requests, squash-only merges, Code Owner review (`require_code_owner_review`), stale-review dismissal on new pushes (`dismiss_stale_reviews_on_push`), and a passing `verify` status check.
 
 - **Human-only CI override labels:** Coding agents run as `beardedtim-agent` and are mechanically blocked from merging PRs, approving PRs, mutating PR labels, or running non-`GET` `gh api` calls. When an agent PR intentionally modifies a protected surface, a human reviewer must apply the matching PR label (verified in CI via GitHub's Issue Events API):
   - `allow-harness-edit` — permits edits to `.github/**`, `scripts/**`, hooks/plugins, canonical governance docs, configs, or dependency manifests.
