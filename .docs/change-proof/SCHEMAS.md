@@ -35,7 +35,7 @@ Concrete contracts for the 3-stage Change Proof Dashboard pipeline matching `.do
         loki-<projectName>-exceptions.json
 ```
 
-Large screenshots, coverage reports, mutation JSONs, and Tempo/Loki payloads stay under `.verification/` locally (upload as CI artifacts; optionally attach compact JSON summaries via `git notes` under `refs/notes/verify`). Never commit `evidence.tar.xz` archives.
+Large screenshots, coverage reports, mutation JSONs, and Tempo/Loki payloads stay under `.verification/` locally and are uploaded as CI artifacts (`change-proof-dashboard`). Compact validated `.proof/walkthrough.json` and `.proof/attestation.json` files (excluded from `treeHash` and `facts.edits`) are synced automatically on `pnpm proof:render` / `pnpm verify:attest` (or `pnpm proof:export`) and committed on agent branches so clean-room GitHub Actions CI can validate 100% edit accounting, verify cross-session verifier independence, rebind per-run trace IDs, and render `.verification/<treeHash>/index.html`. Never commit `evidence.tar.xz` archives.
 
 ## Trust Boundary
 

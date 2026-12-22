@@ -117,34 +117,36 @@ function runActSmoke(rootDir) {
       stdio: "inherit",
     });
 
-    // Overlay current working-tree .github/ so uncommitted workflow edits are tested too.
-    const sourceGithub = resolve(rootDir, ".github");
-    const targetGithub = join(tempRepo, ".github");
-    if (existsSync(sourceGithub)) {
-      rmSync(targetGithub, { recursive: true, force: true });
-      cpSync(sourceGithub, targetGithub, { recursive: true });
-      execFileSync("git", ["add", "-A", ".github"], { cwd: tempRepo });
-      const status = execFileSync(
-        "git",
-        ["status", "--porcelain", "--", ".github"],
-        { cwd: tempRepo, encoding: "utf8" },
-      ).trim();
-      if (status) {
-        execFileSync(
-          "git",
-          [
-            "-c",
-            "user.name=act",
-            "-c",
-            "user.email=act@local",
-            "commit",
-            "-q",
-            "-m",
-            "ci: overlay working-tree .github",
-          ],
-          { cwd: tempRepo },
-        );
+    // Overlay current working-tree .github/ and scripts/ so uncommitted workflow and gate edits are tested together.
+    for (const overlayDir of [".github", "scripts"]) {
+      const sourceDir = resolve(rootDir, overlayDir);
+      const targetDir = join(tempRepo, overlayDir);
+      if (existsSync(sourceDir)) {
+        rmSync(targetDir, { recursive: true, force: true });
+        cpSync(sourceDir, targetDir, { recursive: true });
       }
+    }
+    execFileSync("git", ["add", "-A", ".github", "scripts"], { cwd: tempRepo });
+    const status = execFileSync(
+      "git",
+      ["status", "--porcelain", "--", ".github", "scripts"],
+      { cwd: tempRepo, encoding: "utf8" },
+    ).trim();
+    if (status) {
+      execFileSync(
+        "git",
+        [
+          "-c",
+          "user.name=act",
+          "-c",
+          "user.email=act@local",
+          "commit",
+          "-q",
+          "-m",
+          "ci: overlay working-tree .github and scripts",
+        ],
+        { cwd: tempRepo },
+      );
     }
 
     const beforeSha = execFileSync("git", ["rev-parse", "HEAD"], {

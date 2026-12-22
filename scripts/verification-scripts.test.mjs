@@ -2161,8 +2161,14 @@ describe("github actions verify workflow", () => {
     assert.ok(workflow.includes(".cache/stryker-incremental"));
     assert.ok(workflow.includes("--merge-reports .cache/mutation-shards"));
     assert.ok(
-      workflow.includes("needs: [detect, lint, code-check, e2e, mutations]"),
+      workflow.includes(
+        "needs: [detect, policy-gate, lint, code-check, e2e, mutations]",
+      ),
     );
+    assert.ok(jobBlocks.has("policy-gate"), "missing policy-gate job block");
+    assert.ok(workflow.includes("change-proof-dashboard"));
+    assert.ok(workflow.includes("factory-guardrails.mjs ci-gate"));
+    assert.ok(workflow.includes("factory-guardrails.mjs ci-proof"));
     assert.ok(
       workflow.includes("docker compose -f compose.services.yaml logs"),
     );
@@ -2286,10 +2292,12 @@ describe("github actions verify workflow", () => {
       assert.deepEqual(runDetect({ BEFORE_SHA: baseSha }), {
         docs_only: "false",
         mutations_need_playwright: "true",
+        github_changed: "false",
       });
       assert.deepEqual(runDetect({ BEFORE_SHA: "0".repeat(40) }), {
         docs_only: "false",
         mutations_need_playwright: "true",
+        github_changed: "false",
       });
 
       // Docs-only commit passes fast-path and skips browser setup
@@ -2303,14 +2311,33 @@ describe("github actions verify workflow", () => {
       assert.deepEqual(runDetect({ BEFORE_SHA: baseSha }), {
         docs_only: "true",
         mutations_need_playwright: "false",
+        github_changed: "false",
+      });
+
+      // Governed canonical docs (.docs/ARCHITECTURE.md, .docs/change-proof/*) MUST NOT fast-path
+      writeFileSync(
+        join(repo, ".docs/ARCHITECTURE.md"),
+        "# Architecture\n",
+        "utf8",
+      );
+      commitAll(repo, "governed doc edit");
+      const govDocSha = execFileSync("git", ["rev-parse", "HEAD"], {
+        cwd: repo,
+        encoding: "utf8",
+      }).trim();
+      assert.deepEqual(runDetect({ BEFORE_SHA: docsSha }), {
+        docs_only: "false",
+        mutations_need_playwright: "false",
+        github_changed: "false",
       });
 
       // Rename from source into .docs/ MUST NOT fast-path (requires --no-renames)
       execFileSync("git", ["mv", "app.ts", ".docs/moved.md"], { cwd: repo });
       commitAll(repo, "rename source into docs");
-      assert.deepEqual(runDetect({ BEFORE_SHA: docsSha }), {
+      assert.deepEqual(runDetect({ BEFORE_SHA: govDocSha }), {
         docs_only: "false",
         mutations_need_playwright: "false",
+        github_changed: "false",
       });
 
       // Large (>64KB) diff with a single code file + many docs files MUST stay docs_only=false
@@ -2330,6 +2357,7 @@ describe("github actions verify workflow", () => {
       assert.deepEqual(runDetect({ BEFORE_SHA: preBigSha }), {
         docs_only: "false",
         mutations_need_playwright: "false",
+        github_changed: "false",
       });
 
       // Node-only service package change skips Playwright in mutations
@@ -2352,6 +2380,7 @@ describe("github actions verify workflow", () => {
       assert.deepEqual(runDetect({ BEFORE_SHA: afterBigSha }), {
         docs_only: "false",
         mutations_need_playwright: "false",
+        github_changed: "false",
       });
 
       // Browser-tested package change enables Playwright in mutations
@@ -2367,9 +2396,28 @@ describe("github actions verify workflow", () => {
         "utf8",
       );
       commitAll(repo, "browser package change");
+      const afterBrowserSha = execFileSync("git", ["rev-parse", "HEAD"], {
+        cwd: repo,
+        encoding: "utf8",
+      }).trim();
       assert.deepEqual(runDetect({ BEFORE_SHA: afterServiceSha }), {
         docs_only: "false",
         mutations_need_playwright: "true",
+        github_changed: "false",
+      });
+
+      // .github/ workflow edits set github_changed=true
+      mkdirSync(join(repo, ".github/workflows"), { recursive: true });
+      writeFileSync(
+        join(repo, ".github/workflows/verify.yml"),
+        "name: verify\n",
+        "utf8",
+      );
+      commitAll(repo, "workflow change");
+      assert.deepEqual(runDetect({ BEFORE_SHA: afterBrowserSha }), {
+        docs_only: "false",
+        mutations_need_playwright: "false",
+        github_changed: "true",
       });
     });
   });

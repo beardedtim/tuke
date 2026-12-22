@@ -1,0 +1,51 @@
+# Code ownership guardrails for tuke's agent software factory.
+#
+# Ring 1/2 product lanes (`packages/features/`, `apps/web/src/screens/`,
+# `.tickets/`, `.proof/`, and non-governed `.docs/` research notes) remain
+# unowned so low-blast-radius changes can move fast once clean-room CI passes.
+# Every Ring 3, harness, repo-law, threshold, supply-chain, digital-twin,
+# shared UI primitive, wire contract, and migration surface requires explicit
+# review from @beardedtim.
+
+# Sacred harness, CI workflows, hooks, and agent configuration
+/.github/ @beardedtim
+/scripts/ @beardedtim
+/.githooks/ @beardedtim
+/.agents/ @beardedtim
+/.opencode/ @beardedtim
+/AGENTS.md @beardedtim
+/opencode.json @beardedtim
+/Taskfile.yml @beardedtim
+
+# Canonical repository law and Change Proof schemas
+/.docs/ARCHITECTURE.md @beardedtim
+/.docs/VERIFICATION.md @beardedtim
+/.docs/GIT_WORKFLOW.md @beardedtim
+/.docs/change-proof/ @beardedtim
+
+# Gate configs, thresholds, and suppression allowlist
+/.suppressions.txt @beardedtim
+/biome.json @beardedtim
+/knip.json @beardedtim
+/.jscpd.json @beardedtim
+/tsconfig.base.json @beardedtim
+/**/tsconfig*.json @beardedtim
+/**/stryker.config.json @beardedtim
+/**/vitest.config.ts @beardedtim
+/apps/web/playwright.config.ts @beardedtim
+
+# Supply chain, containers, infrastructure, and digital twin oracles
+/pnpm-workspace.yaml @beardedtim
+/pnpm-lock.yaml @beardedtim
+/package.json @beardedtim
+/**/package.json @beardedtim
+/compose.dev.yaml @beardedtim
+/compose.services.yaml @beardedtim
+/infra/ @beardedtim
+/services/together-twin/ @beardedtim
+
+# High-blast-radius shared contracts, UI building blocks, and DB migrations
+/packages/api-contract/ @beardedtim
+/packages/components/ @beardedtim
+/packages/widgets/ @beardedtim
+/services/api/src/corpus/migrations.ts @beardedtim

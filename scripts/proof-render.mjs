@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { syncTrackedProofEnvelope } from "./factory-guardrails.mjs";
 import { assertContainedPath, getProofDir } from "./proof-paths.mjs";
 import { deriveProofVerdict, validateWalkthrough } from "./proof-validate.mjs";
 
@@ -1981,6 +1982,7 @@ export function renderProofBundle(rootDir, target, options = {}) {
   }
 
   return {
+    treeHash: facts.treeHash,
     htmlPath,
     htmlRelPath: options.outPath
       ? relative(rootDir, htmlPath).replaceAll("\\", "/")
@@ -2039,6 +2041,17 @@ export function runProofRenderCli(
 
   const wt = result.walkthroughValidation;
   if (wt.status === "valid") {
+    const receiptPath = resolve(rootDir, ".cache/verify-receipt.json");
+    if (existsSync(receiptPath)) {
+      try {
+        const savedReceipt = JSON.parse(readFileSync(receiptPath, "utf8"));
+        if (savedReceipt?.treeHash === result.treeHash) {
+          syncTrackedProofEnvelope(rootDir, result.treeHash);
+        }
+      } catch {
+        // Ignore malformed receipt cache during standalone renders.
+      }
+    }
     io.stdout.write(
       `✓ walkthrough.json valid (${result.viewModel.explainedCount}/${result.viewModel.totalEdits} edits explained)\n`,
     );

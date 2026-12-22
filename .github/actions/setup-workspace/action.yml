@@ -5,10 +5,32 @@ inputs:
   install-playwright:
     description: Install Playwright Chromium and system dependencies.
     default: "false"
+  pin-mode:
+    description: Optional base-branch restore mode ("none", "harness", or "twin").
+    default: "none"
+  base-ref:
+    description: Base branch name when pin-mode is active.
+    default: ${{ github.base_ref }}
 
 runs:
   using: composite
   steps:
+    - name: Restore protected paths from base branch
+      if: inputs.pin-mode != 'none' && inputs.base-ref != ''
+      shell: bash
+      env:
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        INPUT_MODE: ${{ inputs.pin-mode }}
+      run: |
+        set -euo pipefail
+        if [[ "$INPUT_MODE" == "twin" ]]; then
+          if git cat-file -e "origin/${INPUT_BASE_REF}:compose.services.yaml" 2>/dev/null; then
+            git checkout "origin/${INPUT_BASE_REF}" -- services/together-twin infra/aimock compose.services.yaml
+          fi
+        elif [[ "$INPUT_MODE" == "harness" ]] && git cat-file -e "origin/${INPUT_BASE_REF}:scripts/factory-guardrails.mjs" 2>/dev/null; then
+          git checkout "origin/${INPUT_BASE_REF}" -- scripts .suppressions.txt
+        fi
+
     - name: Setup pnpm
       uses: pnpm/action-setup@v6
 
