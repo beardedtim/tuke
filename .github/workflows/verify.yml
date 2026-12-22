@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
+      mutations_need_playwright: ${{ steps.changes.outputs.mutations_need_playwright }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -34,6 +35,7 @@ jobs:
           set -euo pipefail
           ZERO_SHA="0000000000000000000000000000000000000000"
           DOCS_ONLY="false"
+          MUTATIONS_NEED_PLAYWRIGHT="true"
           DIFF_ARGS=()
           if [[ "$EVENT_NAME" == "pull_request" && -n "$BASE_REF" ]]; then
             DIFF_ARGS=("origin/${BASE_REF}...HEAD")
@@ -44,22 +46,41 @@ jobs:
           if (( ${#DIFF_ARGS[@]} > 0 )); then
             COUNT=0
             NON_DOC=0
+            BROWSER_PKG=0
             while IFS= read -r -d '' file; do
               COUNT=$((COUNT + 1))
               if [[ "$file" != .docs/* && "$file" != .tickets/* ]]; then
                 NON_DOC=1
               fi
+              if (( BROWSER_PKG == 0 )); then
+                case "$file" in
+                  apps/*/*|packages/*/*|services/*/*)
+                    rest="${file#*/}"
+                    pkg_dir="${file%%/*}/${rest%%/*}"
+                    for cfg in "${pkg_dir}/vitest.config.ts" "${pkg_dir}/vitest.config.mts" "${pkg_dir}/vitest.config.js"; do
+                      if [[ -f "$cfg" ]] && grep -q "playwright" "$cfg"; then
+                        BROWSER_PKG=1
+                        break
+                      fi
+                    done
+                    ;;
+                esac
+              fi
             done < <(git diff --no-renames --name-only -z "${DIFF_ARGS[@]}")
             if (( COUNT > 0 && NON_DOC == 0 )); then
               DOCS_ONLY="true"
             fi
+            if (( COUNT > 0 && BROWSER_PKG == 0 )); then
+              MUTATIONS_NEED_PLAYWRIGHT="false"
+            fi
           fi
 
           echo "docs_only=${DOCS_ONLY}" >> "$GITHUB_OUTPUT"
+          echo "mutations_need_playwright=${MUTATIONS_NEED_PLAYWRIGHT}" >> "$GITHUB_OUTPUT"
           if [[ "$DOCS_ONLY" == "true" ]]; then
             echo "Only .docs/ or .tickets/ files changed; using fast lint path."
           else
-            echo "Code/UI/API/infra changes detected (or full diff required); running parallel verification jobs."
+            echo "Code/UI/API/infra changes detected (or full diff required); running parallel verification jobs (mutations_need_playwright=${MUTATIONS_NEED_PLAYWRIGHT})."
           fi
 
   lint:
@@ -172,7 +193,7 @@ jobs:
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
         with:
-          install-playwright: "true"
+          install-playwright: ${{ needs.detect.outputs.mutations_need_playwright }}
 
       - name: Cache Stryker incremental state
         uses: actions/cache@v4
