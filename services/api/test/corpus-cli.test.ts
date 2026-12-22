@@ -8,9 +8,30 @@ import { Command } from "effect/cli";
 import type { SqlClient } from "effect/sql";
 import { corpusCommand } from "../src/corpus/cli.ts";
 import { CorpusConfig } from "../src/corpus/config.ts";
+import {
+  CorpusEmbedder,
+  type EmbeddingProfile,
+} from "../src/corpus/embedding.ts";
 import { CorpusService } from "../src/corpus/service.ts";
 import { gz } from "./helpers/corpus-fixtures.ts";
 import { makeFakeSqlLayer } from "./helpers/fake-sql.ts";
+
+const TEST_PROFILE: EmbeddingProfile = {
+  key: "qwen3-4b",
+  togetherModel: "Qwen/Qwen3-Embedding-4B",
+  dims: 4,
+  indexDims: 2,
+  rerankDims: 4,
+  queryInstruction: "Retrieve passages",
+};
+
+const FakeEmbedderLayer = Layer.succeed(
+  CorpusEmbedder,
+  CorpusEmbedder.of({
+    profile: TEST_PROFILE,
+    embed: (texts) => Effect.succeed(texts.map(() => [0.5, 0.5, 0.5, 0.5])),
+  }),
+);
 
 function makeCaptureConsole() {
   const lines: string[] = [];
@@ -25,6 +46,7 @@ function makeCaptureConsole() {
 function makeCliRunner(
   layer: Layer.Layer<
     | CorpusConfig
+    | CorpusEmbedder
     | CorpusService
     | NodeServices.NodeServices
     | SqlClient.SqlClient
@@ -48,6 +70,7 @@ describe("corpusCommand CLI", () => {
         const fake = makeFakeSqlLayer(() => Effect.succeed([]));
         const layer = Layer.mergeAll(
           fake.layer,
+          FakeEmbedderLayer,
           CorpusConfig.layerStatic("/tmp/nonexistent-cli-corpus"),
           CorpusService.layerMemory({
             documents: [
@@ -189,7 +212,7 @@ describe("corpusCommand CLI", () => {
           "5",
         ]);
         assert.deepStrictEqual(capture.lines, [
-          "Found 1 passage(s):",
+          "Found 1 passage(s) (bm25):",
           "- [ccel] Confessions \u203a Book I (Augustine)",
           "  Our heart is restless.",
         ]);
@@ -203,15 +226,30 @@ describe("corpusCommand CLI", () => {
           "--era",
           "1500-1660",
         ]);
-        assert.strictEqual(capture.lines[0], "Found 0 passage(s):");
+        assert.strictEqual(capture.lines[0], "Found 0 passage(s) (bm25):");
 
         capture.lines.length = 0;
         yield* exec(["search", "restless missingword", "--mode", "all"]);
-        assert.strictEqual(capture.lines[0], "Found 0 passage(s):");
+        assert.strictEqual(capture.lines[0], "Found 0 passage(s) (bm25):");
 
         capture.lines.length = 0;
-        yield* exec(["search", "restless missingword", "--mode", "any"]);
-        assert.strictEqual(capture.lines[0], "Found 1 passage(s):");
+        yield* exec([
+          "search",
+          "restless missingword",
+          "--mode",
+          "any",
+          "--retrieval",
+          "bm25",
+        ]);
+        assert.strictEqual(capture.lines[0], "Found 1 passage(s) (bm25):");
+
+        const vecErr = yield* exec([
+          "search",
+          "restless",
+          "--retrieval",
+          "vector",
+        ]).pipe(Effect.flip);
+        assert.strictEqual(vecErr._tag, "CorpusEmbeddingError");
 
         capture.lines.length = 0;
         yield* exec([
@@ -222,7 +260,7 @@ describe("corpusCommand CLI", () => {
           "--translation",
           "NIV",
         ]);
-        assert.strictEqual(capture.lines[0], "Found 0 passage(s):");
+        assert.strictEqual(capture.lines[0], "Found 0 passage(s) (bm25):");
 
         capture.lines.length = 0;
         yield* exec([
@@ -233,7 +271,7 @@ describe("corpusCommand CLI", () => {
           "--collection",
           "bavli",
         ]);
-        assert.strictEqual(capture.lines[0], "Found 0 passage(s):");
+        assert.strictEqual(capture.lines[0], "Found 0 passage(s) (bm25):");
 
         capture.lines.length = 0;
         yield* exec([
@@ -272,7 +310,7 @@ describe("corpusCommand CLI", () => {
           "--author",
           "nobody",
         ]);
-        assert.strictEqual(capture.lines[0], "Found 0 passage(s):");
+        assert.strictEqual(capture.lines[0], "Found 0 passage(s) (bm25):");
 
         capture.lines.length = 0;
         yield* exec([
@@ -283,7 +321,7 @@ describe("corpusCommand CLI", () => {
           "--tradition",
           "baptist",
         ]);
-        assert.strictEqual(capture.lines[0], "Found 0 passage(s):");
+        assert.strictEqual(capture.lines[0], "Found 0 passage(s) (bm25):");
 
         capture.lines.length = 0;
         yield* exec(["scripture", "Psalm 23:1", "--translations", " , "]);
@@ -392,6 +430,7 @@ describe("corpusCommand CLI", () => {
             });
             const layer = Layer.mergeAll(
               fake.layer,
+              FakeEmbedderLayer,
               CorpusConfig.layerStatic(dir),
               CorpusService.layerMemory({ documents: [] }),
               NodeServices.layer,
@@ -440,5 +479,141 @@ describe("corpusCommand CLI", () => {
         (dir) =>
           Effect.sync(() => rmSync(dir, { recursive: true, force: true })),
       ),
+  );
+
+  it.effect(
+    "runs embed (default and full flags) and import-embeddings subcommands",
+    () =>
+      Effect.gen(function* () {
+        let fetched = false;
+        const fake = makeFakeSqlLayer((sql) => {
+          if (sql.includes("FROM pg_extension")) {
+            return Effect.succeed([{ nspname: "public" }]);
+          }
+          if (sql.includes("DELETE FROM corpus_embeddings")) {
+            return Effect.succeed([{ count: 2 }]);
+          }
+          if (sql.includes("COUNT(e.passage_uuid)")) {
+            return Effect.succeed([{ embedded: 0, total: 1 }]);
+          }
+          if (sql.includes("NOT EXISTS")) {
+            if (fetched) return Effect.succeed([]);
+            fetched = true;
+            return Effect.succeed([
+              {
+                id: 1,
+                uuid: "11111111-1111-5111-8111-111111111111",
+                source: "ccel",
+                title: "Confessions",
+                label: "",
+                collection: "",
+                section_path: ["Book I"],
+                kind: "text",
+                body: "Our heart is restless.",
+              },
+            ]);
+          }
+          if (sql.includes("FROM pg_indexes")) {
+            return Effect.succeed([]);
+          }
+          return Effect.succeed([]);
+        });
+        const layer = Layer.mergeAll(
+          fake.layer,
+          FakeEmbedderLayer,
+          CorpusConfig.layerStatic("/tmp/nonexistent-cli-corpus"),
+          CorpusService.layerMemory({ documents: [] }),
+          NodeServices.layer,
+        );
+        const { lines, exec } = makeCliRunner(layer);
+
+        // Full flags: --source, --limit, --batch-size, --prune, --build-index
+        yield* exec([
+          "embed",
+          "--source",
+          "ccel",
+          "--limit",
+          "1",
+          "--batch-size",
+          "5",
+          "--prune",
+          "--build-index",
+        ]);
+        const fullOut = JSON.parse(lines.pop() ?? "{}") as {
+          pruned?: number;
+          report: { profile: string; embedded: number; remaining: number };
+          indexBuilt?: boolean;
+        };
+        assert.strictEqual(fullOut.pruned, 2);
+        assert.strictEqual(fullOut.report.profile, "qwen3-4b");
+        assert.strictEqual(fullOut.report.embedded, 1);
+        assert.strictEqual(fullOut.report.remaining, 0);
+        assert.strictEqual(fullOut.indexBuilt, true);
+
+        const fullCountQ = fake.queries.find((q) =>
+          q.sql.includes("COUNT(e.passage_uuid)"),
+        );
+        assert.isTrue(fullCountQ?.params.includes("ccel"));
+        const fullBatchQ = fake.queries.find((q) =>
+          q.sql.includes("SELECT 1 FROM corpus_embeddings e"),
+        );
+        assert.isTrue(fullBatchQ?.params.includes("ccel"));
+        assert.strictEqual(fullBatchQ?.params.at(-1), 1);
+
+        // Default flags omit pruned and indexBuilt and use default batchSize 32
+        fake.queries.length = 0;
+        yield* exec(["embed"]);
+        const defaultOut = JSON.parse(lines.pop() ?? "{}") as Record<
+          string,
+          unknown
+        >;
+        assert.strictEqual("pruned" in defaultOut, false);
+        assert.strictEqual("indexBuilt" in defaultOut, false);
+        assert.strictEqual(
+          (defaultOut.report as { embedded: number }).embedded,
+          0,
+        );
+        const defaultBatchQ = fake.queries.find((q) =>
+          q.sql.includes("SELECT 1 FROM corpus_embeddings e"),
+        );
+        assert.strictEqual(defaultBatchQ?.params.at(-1), 32);
+
+        // import-embeddings forwards --batch-size validation cleanly
+        const badBatchErr = yield* exec([
+          "import-embeddings",
+          "--from-url",
+          "postgres://unused/source",
+          "--profile",
+          "custom-profile",
+          "--batch-size",
+          "0",
+        ]).pipe(Effect.flip);
+        assert.strictEqual(badBatchErr._tag, "CorpusDbError");
+        assert.isTrue(badBatchErr.message.includes("Import batchSize"));
+
+        // import-embeddings parses flags and fails cleanly when target DB lacks pgvector
+        const noVecFake = makeFakeSqlLayer(() => Effect.succeed([]));
+        const importLayer = Layer.mergeAll(
+          noVecFake.layer,
+          FakeEmbedderLayer,
+          CorpusConfig.layerStatic("/tmp/nonexistent-cli-corpus"),
+          CorpusService.layerMemory({ documents: [] }),
+          NodeServices.layer,
+        );
+        const importRunner = makeCliRunner(importLayer);
+        const importErr = yield* importRunner
+          .exec([
+            "import-embeddings",
+            "--from-url",
+            "postgres://unused/source",
+            "--profile",
+            "custom-profile",
+            "--batch-size",
+            "100",
+          ])
+          .pipe(Effect.flip);
+        assert.strictEqual(importErr._tag, "CorpusDbError");
+        assert.isTrue(importErr.message.includes("pgvector extension schema"));
+      }),
   );
 });

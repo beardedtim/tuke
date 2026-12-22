@@ -56,3 +56,12 @@ export class CorpusDbError extends Schema.TaggedError<CorpusDbError>()(
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
+
+export class CorpusEmbeddingError extends Schema.TaggedError<CorpusEmbeddingError>()(
+  "CorpusEmbeddingError",
+  {
+    message: Schema.String,
+    status: Schema.optional(Schema.Int),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}

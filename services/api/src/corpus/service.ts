@@ -1,13 +1,26 @@
-import { Context, Effect, Layer, Predicate, Schema } from "effect";
+import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import {
+  CorpusEmbedder,
+  type CorpusEmbedderService,
+  formatWhere,
+} from "./embedding.ts";
+import {
   CorpusDbError,
+  CorpusEmbeddingError,
   CorpusItemNotFoundError,
   InvalidCorpusQueryError,
   type InvalidScriptureRefError,
 } from "./errors.ts";
 import { parseScriptureRef, verseKey } from "./osis.ts";
 import type { ExtractedScripRef, ReadingBlock } from "./readers/types.d.ts";
+import {
+  type AlsoInEntry,
+  foldDuplicateFingerprints,
+  fuseRankingsRrf,
+  HYBRID_DEPTH,
+  RRF_K,
+} from "./rrf.ts";
 import {
   ERAS,
   eraByKey,
@@ -20,9 +33,15 @@ import {
   sourceSpec,
   traditionNames,
 } from "./taxonomy.ts";
+import {
+  hasProfileEmbeddings,
+  type VectorSearchParams,
+  vectorSearch,
+} from "./vector.ts";
 
 type SearchMode = "any" | "all" | "phrase";
 type NotesFilter = "include" | "exclude" | "only";
+export type RetrievalMode = "bm25" | "vector" | "hybrid";
 
 interface SearchScopeInput {
   readonly source: PublicSourceKey;
@@ -34,15 +53,10 @@ interface SearchPassagesRequest {
   readonly scopes?: ReadonlyArray<SearchScopeInput>;
   readonly mode?: SearchMode;
   readonly notes?: NotesFilter;
+  readonly retrieval?: RetrievalMode;
   readonly limit?: number;
   readonly cursor?: string;
   readonly facets?: boolean;
-}
-
-interface AlsoInEntry {
-  readonly workId: string;
-  readonly title: string;
-  readonly where: string;
 }
 
 interface PlacedPassageFields {
@@ -79,7 +93,7 @@ interface FacetValueCount {
 interface SearchPassagesResponse {
   readonly total: number;
   readonly nextCursor: string | null;
-  readonly retrievalUsed: "bm25";
+  readonly retrievalUsed: RetrievalMode;
   readonly hits: ReadonlyArray<SearchHit>;
   readonly facets: Readonly<
     Record<string, Readonly<Record<string, ReadonlyArray<FacetValueCount>>>>
@@ -251,7 +265,7 @@ export interface CorpusServiceShape {
     request: SearchPassagesRequest,
   ) => Effect.Effect<
     SearchPassagesResponse,
-    InvalidCorpusQueryError | CorpusDbError
+    InvalidCorpusQueryError | CorpusDbError | CorpusEmbeddingError
   >;
   readonly getPassage: (
     passageId: string,
@@ -290,7 +304,6 @@ const MODE_OPERATORS: Readonly<Record<SearchMode, string>> = {
   phrase: "###",
 };
 const AUTHORED_FILTERS = new Set(["author", "era", "tradition"]);
-const SEPARATOR = " \u203a ";
 
 const CursorPayloadSchema = Schema.fromJsonString(
   Schema.Struct({ offset: Schema.Int }),
@@ -342,24 +355,6 @@ function normalizeSearchText(raw: string): string {
     .replace(/\p{M}+/gu, "")
     .toLowerCase()
     .trim();
-}
-
-function formatWhere(row: {
-  readonly source: string;
-  readonly title: string;
-  readonly label: string;
-  readonly collection: string;
-  readonly sectionPath: ReadonlyArray<string>;
-}): string {
-  if (row.source === "biblegateway") {
-    const heading = row.sectionPath.slice(1).filter(Boolean);
-    const base = `${row.label || row.title} (${row.collection})`;
-    return [base, ...heading].join(SEPARATOR);
-  }
-  if (row.source === "sefaria") {
-    return row.label || row.title;
-  }
-  return [row.title, ...row.sectionPath.filter(Boolean)].join(SEPARATOR);
 }
 
 function formatBy(row: {
@@ -573,54 +568,58 @@ interface CandidateHit extends SearchHit {
   readonly fingerprint: string | null;
 }
 
-function deduplicateByFingerprint(
-  candidates: ReadonlyArray<CandidateHit>,
+interface Bm25Result {
+  readonly total: number;
+  readonly candidates: ReadonlyArray<CandidateHit>;
+  readonly facets: SearchPassagesResponse["facets"];
+}
+
+function emptySearchResponse(
+  retrievalUsed: RetrievalMode,
+): SearchPassagesResponse {
+  return {
+    total: 0,
+    nextCursor: null,
+    retrievalUsed,
+    hits: [],
+    facets: {},
+  };
+}
+
+function sliceRankedResponse(
+  dedupedAll: ReadonlyArray<SearchHit>,
+  offset: number,
   limit: number,
-): ReadonlyArray<SearchHit> {
-  const kept: Array<{
-    hit: SearchHit;
-    alsoIn: AlsoInEntry[];
-    seenWorkIds: Set<string>;
-  }> = [];
-  const byFp = new Map<string, number>();
+  retrievalUsed: RetrievalMode,
+  total: number,
+  facets: SearchPassagesResponse["facets"],
+): SearchPassagesResponse {
+  const hits = dedupedAll.slice(offset, offset + limit);
+  const nextOffset = offset + hits.length;
+  return {
+    total,
+    nextCursor:
+      nextOffset < dedupedAll.length ? encodeCursor(nextOffset) : null,
+    retrievalUsed,
+    hits,
+    facets,
+  };
+}
 
-  for (const candidate of candidates) {
-    const { fingerprint, ...hit } = candidate;
-    if (fingerprint !== null) {
-      const existingIdx = byFp.get(fingerprint);
-      if (existingIdx !== undefined) {
-        const target = kept[existingIdx];
-        if (target && !target.seenWorkIds.has(hit.workId)) {
-          target.seenWorkIds.add(hit.workId);
-          target.alsoIn.push({
-            workId: hit.workId,
-            title: hit.title,
-            where: hit.where,
-          });
-        }
-        continue;
-      }
-      if (kept.length >= limit) break;
-      byFp.set(fingerprint, kept.length);
-      kept.push({
-        hit,
-        alsoIn: [],
-        seenWorkIds: new Set([hit.workId]),
-      });
-    } else {
-      if (kept.length >= limit) break;
-      kept.push({
-        hit,
-        alsoIn: [],
-        seenWorkIds: new Set([hit.workId]),
-      });
-    }
-  }
-
-  return kept.map((entry) => ({
-    ...entry.hit,
-    alsoIn: entry.alsoIn,
-  }));
+function bm25PageResponse(
+  bm25: Bm25Result,
+  offset: number,
+  limit: number,
+): SearchPassagesResponse {
+  const hits = foldDuplicateFingerprints(bm25.candidates, limit);
+  const nextOffset = offset + limit;
+  return {
+    total: bm25.total,
+    nextCursor: nextOffset < bm25.total ? encodeCursor(nextOffset) : null,
+    retrievalUsed: "bm25",
+    hits,
+    facets: bm25.facets,
+  };
 }
 
 function validateSearchInput(request: SearchPassagesRequest) {
@@ -764,7 +763,10 @@ function safeParseJsonArray<T>(raw: unknown): ReadonlyArray<T> {
   return [];
 }
 
-function makePgService(sql: SqlClient.SqlClient): CorpusServiceShape {
+function makePgService(
+  sql: SqlClient.SqlClient,
+  maybeEmbedder: Option.Option<CorpusEmbedderService>,
+): CorpusServiceShape {
   const queryDb = <A extends object = Record<string, unknown>>(
     statement: string,
     params?: ReadonlyArray<unknown>,
@@ -871,6 +873,7 @@ function makePgService(sql: SqlClient.SqlClient): CorpusServiceShape {
   ) {
     const { query, mode, notes, limit, offset, checkedScopes } =
       yield* validateSearchInput(request);
+    const requestedRetrieval: RetrievalMode = request.retrieval ?? "hybrid";
 
     const params: unknown[] = [query];
     const whereParts: string[] = [`p.body ${MODE_OPERATORS[mode]} $1`];
@@ -880,12 +883,18 @@ function makePgService(sql: SqlClient.SqlClient): CorpusServiceShape {
     }
 
     const scopeBlocks: string[] = [];
+    const vectorScopes: Array<VectorSearchParams["scopes"][number]> = [];
     for (const { spec, filters } of checkedScopes) {
       const stored = PUBLIC_TO_STORED_SOURCE[spec.key];
       const filterEntries = Object.entries(filters);
       if (filterEntries.length === 0) {
         params.push(stored);
         scopeBlocks.push(`p.source === $${params.length}::pdb.const(0)`);
+        vectorScopes.push({
+          storedSource: stored,
+          documentIds: null,
+          excludeEditorial: false,
+        });
         continue;
       }
 
@@ -911,151 +920,285 @@ function makePgService(sql: SqlClient.SqlClient): CorpusServiceShape {
       );
       if (docRows.length === 0) continue;
 
+      const docIds = docRows.map((r) => Number(r.id));
+      const excludeEditorial = filterEntries.some(([k]) =>
+        AUTHORED_FILTERS.has(k),
+      );
       params.push(stored);
       const sourceClause = `p.source === $${params.length}::pdb.const(0)`;
-      params.push(docRows.map((r) => Number(r.id)));
+      params.push(docIds);
       const parts = [
         sourceClause,
         `p.document_id @@@ pdb.term_set($${params.length}::bigint[])::pdb.const(0)`,
       ];
-      if (filterEntries.some(([k]) => AUTHORED_FILTERS.has(k))) {
+      if (excludeEditorial) {
         parts.push("p.editorial @@@ pdb.term(false)::pdb.const(0)");
       }
       scopeBlocks.push(`(${parts.join(" AND ")})`);
+      vectorScopes.push({
+        storedSource: stored,
+        documentIds: docIds,
+        excludeEditorial,
+      });
     }
 
-    if (scopeBlocks.length === 0) {
-      return {
-        total: 0,
-        nextCursor: null,
-        retrievalUsed: "bm25" as const,
-        hits: [],
-        facets: {},
-      };
+    const runBm25Search = (
+      bm25Offset: number,
+      bm25Limit: number,
+    ): Effect.Effect<Bm25Result, CorpusDbError> =>
+      Effect.gen(function* () {
+        const fullWhere = [...whereParts, `(${scopeBlocks.join(" OR ")})`].join(
+          " AND ",
+        );
+        const countRows = yield* queryDb<{ readonly total: string | number }>(
+          `SELECT COUNT(*)::int AS total FROM corpus_passages p WHERE ${fullWhere}`,
+          params,
+        );
+        const total = Number(countRows[0]?.total ?? 0);
+
+        const hitParams = [...params, bm25Limit, bm25Offset];
+        const hitRows = yield* queryDb<Record<string, unknown>>(
+          `WITH ranked AS (
+             SELECT p.id, pdb.score(p.id) AS score,
+                    pdb.snippet(p.body, max_num_chars => 300) AS snippet
+             FROM corpus_passages p
+             WHERE ${fullWhere}
+             ORDER BY score DESC, p.id
+             LIMIT $${hitParams.length - 1} OFFSET $${hitParams.length}
+           )
+           SELECT p.uuid, d.source, p.kind, d.external_id, d.title, d.author_id,
+                  d.author_name, d.credit, d.era, d.traditions, d.collection,
+                  d.collection_name, p.section_path, p.unit_key, p.ref, p.label,
+                  p.editorial, p.body, p.fingerprint, r.score,
+                  COALESCE(r.snippet, p.body) AS snippet
+           FROM ranked r
+           JOIN corpus_passages p ON p.id = r.id
+           JOIN corpus_documents d ON d.id = p.document_id
+           ORDER BY r.score DESC, p.id`,
+          hitParams,
+        );
+
+        const facets: Record<string, Record<string, FacetValueCount[]>> = {};
+        if (request.facets !== false) {
+          const facetRows = yield* queryDb<{
+            readonly source: string;
+            readonly n: string | number;
+            readonly editorial: boolean;
+            readonly credit: string | null;
+            readonly author_id: string | null;
+            readonly author_name: string | null;
+            readonly era: string | null;
+            readonly traditions: ReadonlyArray<string>;
+            readonly collection: string;
+            readonly collection_name: string;
+          }>(
+            `WITH m AS (
+               SELECT p.document_id, p.editorial, COUNT(*)::int AS n
+               FROM corpus_passages p
+               WHERE ${whereParts.join(" AND ")}
+               GROUP BY p.document_id, p.editorial
+             )
+             SELECT d.source, m.n, m.editorial, d.credit, d.author_id, d.author_name,
+                    d.era, d.traditions, d.collection, d.collection_name
+             FROM m JOIN corpus_documents d ON d.id = m.document_id`,
+            params.slice(0, whereParts.length),
+          );
+          for (const { spec } of checkedScopes) {
+            const stored = PUBLIC_TO_STORED_SOURCE[spec.key];
+            const bucket: Record<string, FacetValueCount[]> = {};
+            const eraCounts = new Map<string, number>();
+            const authorCounts = new Map<
+              string,
+              { name: string; count: number }
+            >();
+            const colCounts = new Map<
+              string,
+              { name: string; count: number }
+            >();
+            for (const r of facetRows) {
+              if (r.source !== stored) continue;
+              const n = Number(r.n);
+              if (
+                (stored === "biblegateway" || stored === "sefaria") &&
+                r.collection
+              ) {
+                const prev = colCounts.get(r.collection);
+                colCounts.set(r.collection, {
+                  name: r.collection_name || r.collection,
+                  count: (prev?.count ?? 0) + n,
+                });
+              }
+              if (r.editorial) continue;
+              if (r.era) eraCounts.set(r.era, (eraCounts.get(r.era) ?? 0) + n);
+              if (r.credit === "single" && r.author_id) {
+                const prev = authorCounts.get(r.author_id);
+                authorCounts.set(r.author_id, {
+                  name: r.author_name || r.author_id,
+                  count: (prev?.count ?? 0) + n,
+                });
+              }
+            }
+            if (spec.filters.some((f) => f.key === "era")) {
+              bucket.era = ERAS.filter(
+                (e) => (eraCounts.get(e.key) ?? 0) > 0,
+              ).map((e) => ({
+                key: e.key,
+                name: e.label,
+                count: eraCounts.get(e.key) ?? 0,
+              }));
+            }
+            if (spec.filters.some((f) => f.key === "author")) {
+              bucket.author = Array.from(authorCounts.entries())
+                .map(([key, val]) => ({
+                  key,
+                  name: val.name,
+                  count: val.count,
+                }))
+                .toSorted(
+                  (a, b) => b.count - a.count || a.name.localeCompare(b.name),
+                )
+                .slice(0, 20);
+            }
+            if (spec.filters.some((f) => f.key === "translation")) {
+              bucket.translation = Array.from(colCounts.entries()).map(
+                ([key, val]) => ({ key, name: val.name, count: val.count }),
+              );
+            }
+            if (spec.filters.some((f) => f.key === "collection")) {
+              bucket.collection = Array.from(colCounts.entries()).map(
+                ([key, val]) => ({ key, name: val.name, count: val.count }),
+              );
+            }
+            facets[spec.key] = bucket;
+          }
+        }
+
+        return {
+          total,
+          candidates: hitRows.map(toCandidateHit),
+          facets,
+        };
+      });
+
+    const respondBm25 = (
+      reason?: "unconfigured" | "no_embeddings" | "embedder_error",
+      bm25?: Bm25Result,
+      detail?: string,
+    ): Effect.Effect<SearchPassagesResponse, CorpusDbError> =>
+      Effect.gen(function* () {
+        if (reason !== undefined) {
+          yield* Effect.logWarning(
+            "Falling back from hybrid search to BM25.",
+            detail ? { reason, detail } : { reason },
+          );
+          yield* Effect.annotateCurrentSpan({
+            "tuke.corpus.retrieval_used": "bm25",
+            "tuke.corpus.embedding_fallback_reason": reason,
+          });
+        } else {
+          yield* Effect.annotateCurrentSpan({
+            "tuke.corpus.retrieval_used": "bm25",
+          });
+        }
+        if (scopeBlocks.length === 0) {
+          return emptySearchResponse("bm25");
+        }
+        const resolved =
+          bm25 !== undefined
+            ? {
+                ...bm25,
+                candidates: bm25.candidates.slice(offset, offset + limit * 3),
+              }
+            : yield* runBm25Search(offset, limit * 3);
+        return bm25PageResponse(resolved, offset, limit);
+      });
+
+    if (requestedRetrieval === "bm25") {
+      return yield* respondBm25();
     }
 
-    const fullWhere = [...whereParts, `(${scopeBlocks.join(" OR ")})`].join(
-      " AND ",
-    );
-    const overFetch = limit * 3;
-    const countRows = yield* queryDb<{ readonly total: string | number }>(
-      `SELECT COUNT(*)::int AS total FROM corpus_passages p WHERE ${fullWhere}`,
-      params,
-    );
-    const total = Number(countRows[0]?.total ?? 0);
-
-    const hitParams = [...params, overFetch, offset];
-    const hitRows = yield* queryDb<Record<string, unknown>>(
-      `WITH ranked AS (
-         SELECT p.id, pdb.score(p.id) AS score,
-                pdb.snippet(p.body, max_num_chars => 300) AS snippet
-         FROM corpus_passages p
-         WHERE ${fullWhere}
-         ORDER BY score DESC, p.id
-         LIMIT $${hitParams.length - 1} OFFSET $${hitParams.length}
-       )
-       SELECT p.uuid, d.source, p.kind, d.external_id, d.title, d.author_id,
-              d.author_name, d.credit, d.era, d.traditions, d.collection,
-              d.collection_name, p.section_path, p.unit_key, p.ref, p.label,
-              p.editorial, p.body, p.fingerprint, r.score,
-              COALESCE(r.snippet, p.body) AS snippet
-       FROM ranked r
-       JOIN corpus_passages p ON p.id = r.id
-       JOIN corpus_documents d ON d.id = p.document_id
-       ORDER BY r.score DESC, p.id`,
-      hitParams,
-    );
-
-    const hits = deduplicateByFingerprint(hitRows.map(toCandidateHit), limit);
-    const nextOffset = offset + limit;
-    const nextCursor = nextOffset < total ? encodeCursor(nextOffset) : null;
-
-    const facets: Record<string, Record<string, FacetValueCount[]>> = {};
-    if (request.facets !== false) {
-      const facetRows = yield* queryDb<{
-        readonly source: string;
-        readonly n: string | number;
-        readonly editorial: boolean;
-        readonly credit: string | null;
-        readonly author_id: string | null;
-        readonly author_name: string | null;
-        readonly era: string | null;
-        readonly traditions: ReadonlyArray<string>;
-        readonly collection: string;
-        readonly collection_name: string;
-      }>(
-        `WITH m AS (
-           SELECT p.document_id, p.editorial, COUNT(*)::int AS n
-           FROM corpus_passages p
-           WHERE ${whereParts.join(" AND ")}
-           GROUP BY p.document_id, p.editorial
-         )
-         SELECT d.source, m.n, m.editorial, d.credit, d.author_id, d.author_name,
-                d.era, d.traditions, d.collection, d.collection_name
-         FROM m JOIN corpus_documents d ON d.id = m.document_id`,
-        params.slice(0, whereParts.length),
-      );
-      for (const { spec } of checkedScopes) {
-        const stored = PUBLIC_TO_STORED_SOURCE[spec.key];
-        const bucket: Record<string, FacetValueCount[]> = {};
-        const eraCounts = new Map<string, number>();
-        const authorCounts = new Map<string, { name: string; count: number }>();
-        const colCounts = new Map<string, { name: string; count: number }>();
-        for (const r of facetRows) {
-          if (r.source !== stored) continue;
-          const n = Number(r.n);
-          if (
-            (stored === "biblegateway" || stored === "sefaria") &&
-            r.collection
-          ) {
-            const prev = colCounts.get(r.collection);
-            colCounts.set(r.collection, {
-              name: r.collection_name || r.collection,
-              count: (prev?.count ?? 0) + n,
-            });
-          }
-          if (r.editorial) continue;
-          if (r.era) eraCounts.set(r.era, (eraCounts.get(r.era) ?? 0) + n);
-          if (r.credit === "single" && r.author_id) {
-            const prev = authorCounts.get(r.author_id);
-            authorCounts.set(r.author_id, {
-              name: r.author_name || r.author_id,
-              count: (prev?.count ?? 0) + n,
-            });
-          }
-        }
-        if (spec.filters.some((f) => f.key === "era")) {
-          bucket.era = ERAS.filter((e) => (eraCounts.get(e.key) ?? 0) > 0).map(
-            (e) => ({
-              key: e.key,
-              name: e.label,
-              count: eraCounts.get(e.key) ?? 0,
-            }),
-          );
-        }
-        if (spec.filters.some((f) => f.key === "author")) {
-          bucket.author = Array.from(authorCounts.entries())
-            .map(([key, val]) => ({ key, name: val.name, count: val.count }))
-            .toSorted(
-              (a, b) => b.count - a.count || a.name.localeCompare(b.name),
-            )
-            .slice(0, 20);
-        }
-        if (spec.filters.some((f) => f.key === "translation")) {
-          bucket.translation = Array.from(colCounts.entries()).map(
-            ([key, val]) => ({ key, name: val.name, count: val.count }),
-          );
-        }
-        if (spec.filters.some((f) => f.key === "collection")) {
-          bucket.collection = Array.from(colCounts.entries()).map(
-            ([key, val]) => ({ key, name: val.name, count: val.count }),
-          );
-        }
-        facets[spec.key] = bucket;
+    if (requestedRetrieval === "vector") {
+      if (Option.isNone(maybeEmbedder)) {
+        return yield* new CorpusEmbeddingError({
+          message: "Embeddings client is not configured.",
+        });
       }
+      const embedder = maybeEmbedder.value;
+      if (!(yield* hasProfileEmbeddings(sql, embedder.profile.key))) {
+        return yield* new CorpusEmbeddingError({
+          message: `No corpus embeddings found for profile "${embedder.profile.key}".`,
+        });
+      }
+      yield* Effect.annotateCurrentSpan({
+        "tuke.corpus.retrieval_used": "vector",
+      });
+      if (scopeBlocks.length === 0) {
+        return emptySearchResponse("vector");
+      }
+      const candidateLimit = (limit + offset) * 3;
+      const vectorRows = yield* vectorSearch(sql, embedder, {
+        query,
+        notes,
+        scopes: vectorScopes,
+        limit: candidateLimit,
+      });
+      const dedupedAll = foldDuplicateFingerprints(
+        vectorRows.map(toCandidateHit),
+        candidateLimit,
+      );
+      return sliceRankedResponse(
+        dedupedAll,
+        offset,
+        limit,
+        "vector",
+        dedupedAll.length,
+        {},
+      );
     }
 
-    return { total, nextCursor, retrievalUsed: "bm25" as const, hits, facets };
+    if (Option.isNone(maybeEmbedder)) {
+      return yield* respondBm25("unconfigured");
+    }
+    const embedder = maybeEmbedder.value;
+    if (!(yield* hasProfileEmbeddings(sql, embedder.profile.key))) {
+      return yield* respondBm25("no_embeddings");
+    }
+    if (scopeBlocks.length === 0) {
+      return yield* respondBm25();
+    }
+
+    const depth = Math.max(HYBRID_DEPTH, (limit + offset) * 3);
+    const bm25 = yield* runBm25Search(0, depth);
+    const vectorOutcome = yield* vectorSearch(sql, embedder, {
+      query,
+      notes,
+      scopes: vectorScopes,
+      limit: depth,
+    }).pipe(
+      Effect.map((rows) => ({ ok: true as const, rows })),
+      Effect.catchTag("CorpusEmbeddingError", (err) =>
+        Effect.succeed({ ok: false as const, message: err.message }),
+      ),
+    );
+    if (!vectorOutcome.ok) {
+      return yield* respondBm25("embedder_error", bm25, vectorOutcome.message);
+    }
+
+    const fusedAll = fuseRankingsRrf(
+      [bm25.candidates, vectorOutcome.rows.map(toCandidateHit)],
+      { k: RRF_K },
+    );
+    yield* Effect.annotateCurrentSpan({
+      "tuke.corpus.retrieval_used": "hybrid",
+    });
+    return sliceRankedResponse(
+      fusedAll,
+      offset,
+      limit,
+      "hybrid",
+      Math.max(bm25.total, fusedAll.length),
+      bm25.facets,
+    );
   });
 
   const getPassage = Effect.fn("CorpusService.getPassage")(function* (
@@ -1604,6 +1747,11 @@ function makeMemoryService(seed: MemoryCorpusSeed): CorpusServiceShape {
   const searchPassages: CorpusServiceShape["searchPassages"] = Effect.fn(
     "CorpusService.memory.searchPassages",
   )(function* (request) {
+    if (request.retrieval === "vector") {
+      return yield* new CorpusEmbeddingError({
+        message: "Vector search is not available in in-memory corpus mode.",
+      });
+    }
     const { query, mode, notes, limit, offset, checkedScopes } =
       yield* validateSearchInput(request);
     const terms = query.toLowerCase().split(/\s+/u).filter(Boolean);
@@ -1665,15 +1813,14 @@ function makeMemoryService(seed: MemoryCorpusSeed): CorpusServiceShape {
 
     matched.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
     const slice = matched.slice(offset, offset + limit * 3);
-    const hits = deduplicateByFingerprint(slice, limit);
-    const nextOffset = offset + limit;
-    return {
-      total: matched.length,
-      nextCursor: nextOffset < matched.length ? encodeCursor(nextOffset) : null,
-      retrievalUsed: "bm25" as const,
-      hits,
-      facets: {},
-    };
+    yield* Effect.annotateCurrentSpan({
+      "tuke.corpus.retrieval_used": "bm25",
+    });
+    return bm25PageResponse(
+      { total: matched.length, candidates: slice, facets: {} },
+      offset,
+      limit,
+    );
   });
 
   const getPassage: CorpusServiceShape["getPassage"] = Effect.fn(
@@ -1933,7 +2080,8 @@ export class CorpusService extends Context.Service<
     CorpusService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      return CorpusService.of(makePgService(sql));
+      const maybeEmbedder = yield* Effect.serviceOption(CorpusEmbedder);
+      return CorpusService.of(makePgService(sql, maybeEmbedder));
     }),
   );
 
