@@ -65,6 +65,38 @@ function makeBaseContract(): AssistantDeskContract {
   };
 }
 
+function makeNoopActions(
+  overrides: Partial<AssistantDeskActions> = {},
+): AssistantDeskActions {
+  return {
+    selectSession: () => {},
+    createSession: () => {},
+    sendMessage: () => {},
+    stopStreaming: () => {},
+    openWorkspaceNote: () => {},
+    toggleWorkspace: () => {},
+    closeWorkspace: () => {},
+    createNote: () => {},
+    updateNoteTitle: () => {},
+    updateNoteContent: () => {},
+    openJournals: () => {},
+    openAdmin: () => {},
+    ...overrides,
+  };
+}
+
+function renderMobileDesk(actions: AssistantDeskActions) {
+  return render(
+    <TukeStyleProvider>
+      <AssistantDeskContext value={makeBaseContract()}>
+        <AssistantDeskActionsContext value={actions}>
+          <AssistantDeskFeature />
+        </AssistantDeskActionsContext>
+      </AssistantDeskContext>
+    </TukeStyleProvider>,
+  );
+}
+
 describe("AssistantDeskFeature", () => {
   it("throws descriptive errors when rendered outside its context providers", async () => {
     await expect(renderHook(() => useAssistantDesk())).rejects.toThrow(
@@ -171,39 +203,22 @@ describe("AssistantDeskFeature", () => {
       .toBeVisible();
   });
 
-  it("renders mobile drawers for sessions (with System health entry) and workspace on narrow viewports and passes axe", async () => {
+  it("renders mobile sessions drawer with System health and Journals entries on narrow viewports", async () => {
     await page.viewport(390, 844);
 
     const selected: string[] = [];
     let openedAdmin = 0;
     let openedJournals = 0;
-    const actions: AssistantDeskActions = {
-      selectSession: (id) => selected.push(id),
-      createSession: () => {},
-      sendMessage: () => {},
-      stopStreaming: () => {},
-      openWorkspaceNote: () => {},
-      toggleWorkspace: () => {},
-      closeWorkspace: () => {},
-      createNote: () => {},
-      updateNoteTitle: () => {},
-      updateNoteContent: () => {},
-      openJournals: () => {
-        openedJournals++;
-      },
-      openAdmin: () => {
-        openedAdmin++;
-      },
-    };
-
-    const screen = await render(
-      <TukeStyleProvider>
-        <AssistantDeskContext value={makeBaseContract()}>
-          <AssistantDeskActionsContext value={actions}>
-            <AssistantDeskFeature />
-          </AssistantDeskActionsContext>
-        </AssistantDeskContext>
-      </TukeStyleProvider>,
+    const screen = await renderMobileDesk(
+      makeNoopActions({
+        selectSession: (id) => selected.push(id),
+        openJournals: () => {
+          openedJournals++;
+        },
+        openAdmin: () => {
+          openedAdmin++;
+        },
+      }),
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Sessions" }));
@@ -221,6 +236,12 @@ describe("AssistantDeskFeature", () => {
       screen.getByRole("button", { name: /Abiding in John 15/u }),
     );
     expect(selected).toEqual(["ses-2"]);
+  });
+
+  it("renders mobile workspace drawer on narrow viewports and passes axe", async () => {
+    await page.viewport(390, 844);
+
+    const screen = await renderMobileDesk(makeNoopActions());
 
     await userEvent.click(
       screen.getByRole("button", { name: "Open note: Matthew 5 Notes" }),

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "treeHash": "a51102463a8f84180b4d079bd9f35d08c05f2a34f8c0e5ab3e6d9d29b7ee62fe",
-  "generatedAt": "2026-12-22T19:40:00.000Z",
+  "treeHash": "35f3ef094b16de9452d32d8447189ef7384f76d7c7f06ad3b5d640041927186e",
+  "generatedAt": "2026-12-22T20:06:00.000Z",
   "authorSessionId": "4335925f-0aeb-48a6-8266-97704fdda662",
   "title": "Add standalone Journals API, subtitle RichTextEditor, sidebar switcher, and /journals screen",
   "lead": "Delivers Ticket 01 of the Journals epic end to end: defines JournalsApi in @tuke/api-contract, implements JournalRepository.layerMemory and handlers in services/api, extends RichTextEditor with optional subtitles and adds domain-agnostic SidebarLayout in @tuke/components, and wires /journals with date-fns relative times and 300ms autosave.",
@@ -89,13 +89,14 @@
       "evidenceIds": [
         "test:journal-list/JournalListWidget.test.tsx:17",
         "test:journal-list/JournalListWidget.test.tsx:82",
-        "test:journals-desk/JournalsDeskFeature.test.tsx:57",
-        "test:journals-desk/JournalsDeskFeature.test.tsx:66",
-        "test:assistant-desk/AssistantDeskFeature.test.tsx:78",
-        "test:assistant-desk/AssistantDeskFeature.test.tsx:174"
+        "test:journals-desk/JournalsDeskFeature.test.tsx:70",
+        "test:journals-desk/JournalsDeskFeature.test.tsx:79",
+        "test:journals-desk/JournalsDeskFeature.test.tsx:192",
+        "test:journals-desk/JournalsDeskFeature.test.tsx:249",
+        "test:assistant-desk/AssistantDeskFeature.test.tsx:110"
       ],
       "chapterId": "ch-widgets-features",
-      "proofNote": "Chromium component suites verify missing-provider error messages, desktop and mobile switcher callbacks, loading/empty/error states, and axe audits."
+      "proofNote": "Chromium component suites verify missing-provider error messages, desktop and focused mobile drawer callbacks well within Vitest timeouts, loading/empty/error states, and axe audits."
     },
     {
       "id": "c-web-autosave-lifecycle",
@@ -128,7 +129,7 @@
         "audit:axe-mobile-chromium-journals-editor-toggled-theme",
         "audit:layout-desktop-chromium-journals-editor-initial-theme",
         "audit:layout-mobile-chromium-journals-editor-initial-theme",
-        "trace:5dac6230e0bf22365716bccb4f6ae9e9",
+        "trace:0c6ae93ebc251f176c4fe3b69e9044ac",
         "loki:service_name=tuke-web"
       ],
       "chapterId": "ch-e2e-proof",
@@ -195,7 +196,7 @@
       "id": "ch-widgets-features",
       "order": 4,
       "title": "Build JournalListWidget, JournalsDeskFeature, and sidebar switcher",
-      "prose": "Implements JournalListWidget and JournalsDeskFeature with 6-export Context Contracts and useStableActions, refactors SessionHistoryWidget onto shared sidebar button primitives, and migrates AssistantDeskFeature onto SidebarLayout so both desks render the primary Sessions and Journals switcher.",
+      "prose": "Implements JournalListWidget and JournalsDeskFeature with 6-export Context Contracts and useStableActions, refactors SessionHistoryWidget onto shared sidebar button primitives, migrates AssistantDeskFeature onto SidebarLayout so both desks render the primary Sessions and Journals switcher, and splits mobile drawer browser tests so each test finishes well within Vitest timeouts on CI runners.",
       "editIds": [
         "chg_840fa9d877ac",
         "chg_69f65ce0c765",
@@ -205,18 +206,18 @@
         "chg_f6ec3e9fd66f",
         "chg_afbfeaebdd0b",
         "chg_ba3816a75d51",
-        "chg_bd644ff9cbbe",
+        "chg_2a9270b6e465",
+        "chg_ef096e1e5254",
+        "chg_f46f073cc026",
+        "chg_33c39f5e32c0",
+        "chg_0be618a30e60",
         "chg_85b985e88ff8",
         "chg_ae67832d3e72",
         "chg_52d71653cc8f",
         "chg_7e955560d5c2",
         "chg_86cb9649e40e",
         "chg_a98f8b043c2b",
-        "chg_9c5197c14971",
-        "chg_d9b749bfc652",
-        "chg_d42c586a3801",
-        "chg_70f6e62c1832",
-        "chg_f4d6dc88be52",
+        "chg_223a103d376c",
         "chg_8e2c3efd9f9f"
       ]
     },

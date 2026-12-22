@@ -53,6 +53,19 @@ function makeBaseJournalsContract(): JournalsDeskContract {
   };
 }
 
+function makeRecordedJournalActions(calls: string[]): JournalsDeskActions {
+  return {
+    selectJournal: (id) => calls.push(`select:${id}`),
+    createJournal: () => calls.push("create"),
+    updateJournalTitle: () => {},
+    updateJournalSubtitle: () => {},
+    updateJournalContent: () => {},
+    deleteJournal: () => {},
+    openSessions: () => calls.push("openSessions"),
+    openAdmin: () => calls.push("openAdmin"),
+  };
+}
+
 describe("JournalsDeskFeature", () => {
   it("throws descriptive errors when rendered outside JournalsDeskContext or JournalsDeskActionsContext", async () => {
     await expect(renderHook(() => useJournalsDesk())).rejects.toThrow(
@@ -176,20 +189,11 @@ describe("JournalsDeskFeature", () => {
     expect(results.violations).toEqual([]);
   });
 
-  it("renders loading, empty, error alert, and mobile drawer interactions cleanly and passes axe", async () => {
+  it("renders loading, empty, and error alert states on narrow viewports", async () => {
     await page.viewport(390, 844);
 
     const calls: string[] = [];
-    const actions: JournalsDeskActions = {
-      selectJournal: (id) => calls.push(`select:${id}`),
-      createJournal: () => calls.push("create"),
-      updateJournalTitle: () => {},
-      updateJournalSubtitle: () => {},
-      updateJournalContent: () => {},
-      deleteJournal: () => {},
-      openSessions: () => calls.push("openSessions"),
-      openAdmin: () => calls.push("openAdmin"),
-    };
+    const actions = makeRecordedJournalActions(calls);
 
     const wrap = (state: JournalsDeskContract) => (
       <TukeStyleProvider>
@@ -240,24 +244,37 @@ describe("JournalsDeskFeature", () => {
       screen.getByRole("button", { name: "Create journal" }),
     );
     expect(calls).toContain("create");
+  });
 
-    // Mobile drawer opens, creates or selects a journal, and switches to Sessions
+  it("renders mobile drawer interactions cleanly and passes axe", async () => {
+    await page.viewport(390, 844);
+
+    const calls: string[] = [];
     const base = makeBaseJournalsContract();
-    await screen.rerender(
-      wrap({
-        ...base,
-        activeJournal: base.activeJournal
-          ? { ...base.activeJournal, subtitle: null }
-          : null,
-      }),
+    const state: JournalsDeskContract = {
+      ...base,
+      activeJournal: base.activeJournal
+        ? { ...base.activeJournal, subtitle: null }
+        : null,
+    };
+
+    const screen = await render(
+      <TukeStyleProvider>
+        <JournalsDeskContext value={state}>
+          <JournalsDeskActionsContext value={makeRecordedJournalActions(calls)}>
+            <JournalsDeskFeature />
+          </JournalsDeskActionsContext>
+        </JournalsDeskContext>
+      </TukeStyleProvider>,
     );
+
     await expect
       .element(screen.getByRole("textbox", { name: "Journal subtitle" }))
       .toHaveValue("");
 
     await userEvent.click(screen.getByRole("button", { name: "Journals" }));
     await userEvent.click(screen.getByRole("button", { name: "New journal" }));
-    expect(calls.filter((c) => c === "create").length).toBe(2);
+    expect(calls.filter((c) => c === "create").length).toBe(1);
 
     await userEvent.click(screen.getByRole("button", { name: "Journals" }));
     await userEvent.click(
