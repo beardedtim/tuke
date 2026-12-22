@@ -249,6 +249,12 @@ describe("AssistantDeskFeature", () => {
     await expect
       .element(screen.getByText("Blessed are the peacemakers."))
       .toBeVisible();
+    await expect
+      .poll(() => {
+        const dialog = document.querySelector('[role="dialog"]');
+        return dialog ? Number(getComputedStyle(dialog).opacity) : 0;
+      })
+      .toBe(1);
 
     const results = await axe.run(document.body);
     expect(results.violations).toEqual([]);

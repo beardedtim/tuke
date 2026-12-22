@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "treeHash": "c578004944176367c44ef586f0295ab639e994629b61f1ea41c7786156a7d504",
-  "generatedAt": "2026-12-22T20:16:00.000Z",
+  "treeHash": "4d66d84ddcae0a0c3ef64870806f69c97b73bbee2e12fee3e3f90be4f82bd303",
+  "generatedAt": "2026-12-22T20:33:00.000Z",
   "authorSessionId": "4335925f-0aeb-48a6-8266-97704fdda662",
-  "title": "Add Journals API, subtitle editor, /journals screen, and push-to-main PR label check",
-  "lead": "Delivers Ticket 01 of the Journals epic end to end and fixes CI policy-gate on push-to-main runs so merged PRs retain their human-verified override labels when merged by an agent actor.",
+  "title": "Add Journals API, subtitle editor, /journals screen, and CI guardrail fixes",
+  "lead": "Delivers Ticket 01 of the Journals epic end to end, resolves merged PR override labels on push-to-main policy-gate runs, and namespaces shard-local Stryker test IDs when hydrating multi-shard CI Change Proof reports.",
   "attentionItems": [],
   "flow": [
     {
@@ -96,7 +96,7 @@
         "test:assistant-desk/AssistantDeskFeature.test.tsx:110"
       ],
       "chapterId": "ch-widgets-features",
-      "proofNote": "Chromium component suites verify missing-provider error messages, desktop and focused mobile drawer callbacks well within Vitest timeouts, loading/empty/error states, and axe audits."
+      "proofNote": "Chromium component suites verify missing-provider error messages, desktop and focused mobile drawer callbacks well within Vitest timeouts, loading/empty/error states, and settled-opacity axe audits."
     },
     {
       "id": "c-web-autosave-lifecycle",
@@ -129,7 +129,7 @@
         "audit:axe-mobile-chromium-journals-editor-toggled-theme",
         "audit:layout-desktop-chromium-journals-editor-initial-theme",
         "audit:layout-mobile-chromium-journals-editor-initial-theme",
-        "trace:13190fc9b096df06f49aef20f6daa88d",
+        "trace:69575858f12e987f0ff9844545ab3543",
         "loki:service_name=tuke-web"
       ],
       "chapterId": "ch-e2e-proof",
@@ -196,7 +196,7 @@
       "id": "ch-widgets-features",
       "order": 4,
       "title": "Build JournalListWidget, JournalsDeskFeature, and sidebar switcher",
-      "prose": "Implements JournalListWidget and JournalsDeskFeature with 6-export Context Contracts and useStableActions, refactors SessionHistoryWidget onto shared sidebar button primitives, migrates AssistantDeskFeature onto SidebarLayout so both desks render the primary Sessions and Journals switcher, and splits mobile drawer browser tests so each test finishes well within Vitest timeouts on CI runners.",
+      "prose": "Implements JournalListWidget and JournalsDeskFeature with 6-export Context Contracts and useStableActions, refactors SessionHistoryWidget onto shared sidebar button primitives, migrates AssistantDeskFeature onto SidebarLayout so both desks render the primary Sessions and Journals switcher, and splits mobile drawer browser tests while waiting for drawer opacity to settle before running axe.",
       "editIds": [
         "chg_840fa9d877ac",
         "chg_69f65ce0c765",
@@ -211,6 +211,7 @@
         "chg_f46f073cc026",
         "chg_33c39f5e32c0",
         "chg_0be618a30e60",
+        "chg_2bd22b1146bd",
         "chg_85b985e88ff8",
         "chg_ae67832d3e72",
         "chg_52d71653cc8f",
@@ -266,15 +267,20 @@
     {
       "id": "ch-ci-policy-push",
       "order": 7,
-      "title": "Resolve merged PR override labels on push-to-main policy-gate runs",
-      "prose": "Adds fetchMergedPullForCommit to scripts/factory-guardrails.mjs so push events triggered by an agent actor look up the merged pull request for the pushed commit via the GitHub Commit Pulls API and verify its human-applied override labels with fetchAllIssueEvents, while continuing to reject direct agent pushes without a merged PR or verified human labels.",
+      "title": "Fix push-to-main PR label resolution and multi-shard Stryker proof hydration",
+      "prose": "Adds fetchMergedPullForCommit to scripts/factory-guardrails.mjs so agent push-to-main runs verify human-applied override labels from the merged PR, and namespaces shard-local Stryker test IDs inside hydrateCiProofArtifacts so merging multiple mutation shards for the same package never clobbers killedBy test evidence lookups.",
       "editIds": [
         "chg_fc675f7d196c",
         "chg_61365dc5ee13",
         "chg_9acde927b83c",
-        "chg_38418529fa41",
-        "chg_51a17a1e15d0",
-        "chg_cd2bec35bad1"
+        "chg_159cc3a63e53",
+        "chg_513badd50c19",
+        "chg_be06175e1b3b",
+        "chg_5d77053bbb47",
+        "chg_cc48bca2627d",
+        "chg_ea617fb233b0",
+        "chg_ef1cc4465958",
+        "chg_da6a519ba3ea"
       ]
     }
   ]

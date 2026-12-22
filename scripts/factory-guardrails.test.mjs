@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
+import { evaluateMutationReport } from "./check-diff-mutations.mjs";
 import {
   classifyProtectedPath,
   collectDiffNameStatus,
@@ -1121,7 +1122,8 @@ describe("portable .proof/ envelope and clean-room CI Change Proof validation", 
       assert.equal(missingHumanCi.ok, true);
       assert.equal(existsSync(missingHumanCi.dashboardPath), true);
 
-      // Hydrate helper handles multi-shard merging for the same package
+      // Hydrate helper handles multi-shard merging for the same package without
+      // clobbering shard-local Stryker test IDs ("t1", "0", ...)
       mkdirSync(join(repo, ".cache/mutation-shards/shard-2"), {
         recursive: true,
       });
@@ -1130,8 +1132,35 @@ describe("portable .proof/ envelope and clean-room CI Change Proof validation", 
         JSON.stringify({
           pkgDir: "services/api",
           report: {
-            files: { "src/other.ts": { source: "", mutants: [] } },
-            testFiles: {},
+            files: {
+              "src/other.ts": {
+                source: "export const other = () => 2;\n",
+                mutants: [
+                  {
+                    id: "1",
+                    mutatorName: "ArithmeticOperator",
+                    replacement: "3",
+                    status: "Killed",
+                    killedBy: ["t1"],
+                    location: {
+                      start: { line: 1, column: 28 },
+                      end: { line: 1, column: 29 },
+                    },
+                  },
+                ],
+              },
+            },
+            testFiles: {
+              "test/other.test.ts": {
+                tests: [
+                  {
+                    id: "t1",
+                    name: "tests other",
+                    location: { start: { line: 4, column: 1 } },
+                  },
+                ],
+              },
+            },
           },
         }),
         "utf8",
@@ -1145,6 +1174,25 @@ describe("portable .proof/ envelope and clean-room CI Change Proof validation", 
       );
       assert.ok(mergedPkgReport.files["src/calc.ts"]);
       assert.ok(mergedPkgReport.files["src/other.ts"]);
+      const evaluatedMerged = evaluateMutationReport(
+        mergedPkgReport,
+        "services/api",
+      );
+      const killedBySet = new Set(
+        evaluatedMerged.mutants.map((m) => m.killedBy),
+      );
+      assert.ok(
+        Array.from(killedBySet).some((k) =>
+          k?.startsWith("test/calc.test.ts:"),
+        ),
+        `Expected calc.test.ts killer to survive shard merge, got: ${Array.from(killedBySet).join(", ")}`,
+      );
+      assert.ok(
+        Array.from(killedBySet).some((k) =>
+          k?.startsWith("test/other.test.ts:4"),
+        ),
+        `Expected other.test.ts killer to survive shard merge, got: ${Array.from(killedBySet).join(", ")}`,
+      );
 
       // syncTrackedProofEnvelope helper check when bundle exists
       mkdirSync(join(repo, ".verification", ciSnapshot.treeHash), {

@@ -667,19 +667,67 @@ export function hydrateCiProofArtifacts(
     resolve(rootDir, mutationShardsDir),
   );
   const byPkgReport = new Map();
-  for (const shardFile of shardFiles) {
+  for (let shardIdx = 0; shardIdx < shardFiles.length; shardIdx++) {
+    const shardFile = shardFiles[shardIdx];
     const parsed = JSON.parse(readFileSync(shardFile, "utf8"));
     if (typeof parsed?.pkgDir !== "string" || !parsed?.report) continue;
+
+    // Namespace shard-local Stryker test IDs ("0", "1", ...) before merging so
+    // two shards mutating files in the same package never clobber killedBy lookups.
+    const prefix = `s${shardIdx}:`;
+    const scopedFiles = {};
+    for (const [fileName, fileResult] of Object.entries(
+      parsed.report.files ?? {},
+    )) {
+      scopedFiles[fileName] = {
+        ...fileResult,
+        mutants: (fileResult?.mutants ?? []).map((m) => ({
+          ...m,
+          ...(Array.isArray(m?.killedBy)
+            ? { killedBy: m.killedBy.map((id) => `${prefix}${id}`) }
+            : {}),
+          ...(Array.isArray(m?.coveredBy)
+            ? { coveredBy: m.coveredBy.map((id) => `${prefix}${id}`) }
+            : {}),
+        })),
+      };
+    }
+
+    const scopedTestFiles = {};
+    for (const [testFile, def] of Object.entries(
+      parsed.report.testFiles ?? {},
+    )) {
+      scopedTestFiles[testFile] = {
+        ...def,
+        tests: (def?.tests ?? []).map((t) => ({
+          ...t,
+          id: `${prefix}${t.id}`,
+        })),
+      };
+    }
+
     const prev = byPkgReport.get(parsed.pkgDir);
     if (!prev) {
-      byPkgReport.set(parsed.pkgDir, structuredClone(parsed.report));
+      byPkgReport.set(parsed.pkgDir, {
+        ...structuredClone(parsed.report),
+        files: scopedFiles,
+        testFiles: scopedTestFiles,
+      });
       continue;
     }
-    prev.files = { ...(prev.files ?? {}), ...(parsed.report.files ?? {}) };
-    prev.testFiles = {
-      ...(prev.testFiles ?? {}),
-      ...(parsed.report.testFiles ?? {}),
-    };
+    prev.files = { ...(prev.files ?? {}), ...scopedFiles };
+    prev.testFiles = { ...(prev.testFiles ?? {}) };
+    for (const [testFile, def] of Object.entries(scopedTestFiles)) {
+      const existing = prev.testFiles[testFile];
+      if (!existing) {
+        prev.testFiles[testFile] = def;
+      } else {
+        prev.testFiles[testFile] = {
+          ...existing,
+          tests: [...(existing.tests ?? []), ...(def.tests ?? [])],
+        };
+      }
+    }
   }
 
   for (const [pkgDir, mergedReport] of byPkgReport) {
