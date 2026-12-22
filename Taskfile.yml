@@ -47,6 +47,19 @@ tasks:
     cmds:
       - pnpm dev:twin
 
+  dev:twin:ollama:
+    desc: Start the Together.ai digital twin gateway backed by local Ollama embeddings
+    env:
+      PORT: "3002"
+      AIMOCK_BASE_URL: http://localhost:4010
+      TWIN_EMBEDDINGS_BACKEND: ollama
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+    cmds:
+      - pnpm dev:twin
+
   dev:web:
     desc: Start the web UI dev server
     env:
