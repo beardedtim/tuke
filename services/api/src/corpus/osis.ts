@@ -1,5 +1,5 @@
+import { InvalidScriptureRefError } from "@tuke/api-contract";
 import { Effect, type Option } from "effect";
-import { InvalidScriptureRefError } from "./errors.ts";
 import rawBookRows from "./osis-books.json" with { type: "json" };
 
 export interface BibleBookSpec {

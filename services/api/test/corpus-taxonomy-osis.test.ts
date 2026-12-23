@@ -1,4 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
+import {
+  CorpusItemNotFoundError,
+  InvalidCorpusQueryError,
+  InvalidScriptureRefError,
+} from "@tuke/api-contract";
 import { Effect, Option } from "effect";
 import {
   chunkBlocks,
@@ -12,10 +17,7 @@ import {
 import {
   CorpusDbError,
   CorpusDirectoryMissingError,
-  CorpusItemNotFoundError,
   CorpusParseError,
-  InvalidCorpusQueryError,
-  InvalidScriptureRefError,
 } from "../src/corpus/errors.ts";
 import {
   BIBLE_BOOKS,

@@ -300,7 +300,9 @@ export function sessionDeskReducer(
         ...state,
         noteSaveState: "unsaved",
         workspaceItems: state.workspaceItems.map((item) =>
-          item.id === action.noteId ? { ...item, title: action.title } : item,
+          item.kind === "note" && item.id === action.noteId
+            ? { ...item, title: action.title }
+            : item,
         ),
       };
     case "noteContentEdited":
@@ -308,7 +310,7 @@ export function sessionDeskReducer(
         ...state,
         noteSaveState: "unsaved",
         workspaceItems: state.workspaceItems.map((item) =>
-          item.id === action.noteId
+          item.kind === "note" && item.id === action.noteId
             ? { ...item, contentHtml: action.contentHtml }
             : item,
         ),
@@ -320,7 +322,7 @@ export function sessionDeskReducer(
         ...state,
         noteSaveState: "saved",
         workspaceItems: state.workspaceItems.map((item) =>
-          item.id === action.noteId
+          item.kind === "note" && item.id === action.noteId
             ? { ...item, updatedAt: action.updatedAt }
             : item,
         ),

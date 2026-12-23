@@ -1,7 +1,9 @@
 export const PROMPT_IDS = [
   "identity",
   "workspace-notes",
+  "corpus-research",
   "active-note",
+  "active-corpus-item",
   "concise-followup",
 ] as const;
 

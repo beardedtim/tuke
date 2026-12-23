@@ -1,0 +1,153 @@
+{
+  "upsert_study_note": {
+    "type": "function",
+    "function": {
+      "name": "upsert_study_note",
+      "description": "Open or update the editable HTML study note in the user's workspace pane.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string" },
+          "contentHtml": { "type": "string" }
+        },
+        "required": ["title", "contentHtml"]
+      }
+    }
+  },
+  "search_passages": {
+    "type": "function",
+    "function": {
+      "name": "search_passages",
+      "description": "Search Scripture, patristic/classic Christian texts, Sefaria, and pseudepigrapha passages.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string" },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "enum": ["ccel", "bible", "sefaria", "pseudepigrapha"]
+                },
+                "filters": {
+                  "type": "object",
+                  "additionalProperties": { "type": "string" }
+                }
+              },
+              "required": ["source"]
+            }
+          },
+          "mode": { "type": "string", "enum": ["any", "all", "phrase"] },
+          "notes": { "type": "string", "enum": ["include", "exclude", "only"] },
+          "retrieval": {
+            "type": "string",
+            "enum": ["bm25", "vector", "hybrid"]
+          },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50 },
+          "cursor": { "type": "string" },
+          "facets": { "type": "boolean" }
+        },
+        "required": ["query"]
+      }
+    }
+  },
+  "read_scripture": {
+    "type": "function",
+    "function": {
+      "name": "read_scripture",
+      "description": "Look up a Bible passage by OSIS or human reference across available translations.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ref": { "type": "string" },
+          "translations": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["ref"]
+      }
+    }
+  },
+  "read_work_section": {
+    "type": "function",
+    "function": {
+      "name": "read_work_section",
+      "description": "Read a full section of a historical theological work by source, workId, and unitKey.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": ["ccel", "sefaria", "pseudepigrapha"]
+          },
+          "workId": { "type": "string" },
+          "unitKey": { "type": "string" }
+        },
+        "required": ["source", "workId", "unitKey"]
+      }
+    }
+  },
+  "find_authors": {
+    "type": "function",
+    "function": {
+      "name": "find_authors",
+      "description": "Resolve author keys, eras, and traditions for filtering corpus searches.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "source": {
+            "type": "string",
+            "enum": ["ccel", "bible", "sefaria", "pseudepigrapha"]
+          },
+          "era": { "type": "string" },
+          "tradition": { "type": "string" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+        }
+      }
+    }
+  },
+  "open_corpus_item": {
+    "type": "function",
+    "function": {
+      "name": "open_corpus_item",
+      "description": "Open a Scripture chapter or historical work section in the user's workspace reading pane.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "target": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": { "type": "string", "const": "scripture" },
+                  "ref": { "type": "string" },
+                  "translation": { "type": "string" }
+                },
+                "required": ["kind", "ref"]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": { "type": "string", "const": "work-unit" },
+                  "source": {
+                    "type": "string",
+                    "enum": ["ccel", "sefaria", "pseudepigrapha"]
+                  },
+                  "workId": { "type": "string" },
+                  "unitKey": { "type": "string" },
+                  "highlightPassageId": { "type": "string" }
+                },
+                "required": ["kind", "source", "workId", "unitKey"]
+              }
+            ]
+          }
+        },
+        "required": ["title", "target"]
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=./prompt.schema.json
+id: active-corpus-item
+title: Active Workspace Reading
+vars:
+  itemTitle:
+    required: true
+  itemSubtitle:
+    required: true
+body: >-
+  The user currently has "{{itemTitle}}" ({{itemSubtitle}}) open in their
+  workspace reading pane. Connect your answers to this reading where helpful.

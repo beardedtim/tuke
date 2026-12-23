@@ -1,7 +1,14 @@
 import { JsonSchema, Schema } from "effect";
 import { PROMPT_IDS } from "./ids.ts";
 
-const ToolNameSchema = Schema.Literals(["upsert_study_note"]);
+const ToolNameSchema = Schema.Literals([
+  "upsert_study_note",
+  "search_passages",
+  "read_scripture",
+  "read_work_section",
+  "find_authors",
+  "open_corpus_item",
+]);
 
 export type ToolName = typeof ToolNameSchema.Type;
 

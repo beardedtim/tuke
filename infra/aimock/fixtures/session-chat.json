@@ -37,6 +37,41 @@
     },
     {
       "match": {
+        "userMessage": "Augustine restless heart",
+        "toolName": "search_passages",
+        "hasToolResult": false
+      },
+      "response": {
+        "finishReason": "tool_calls",
+        "reasoning": "Search Augustine's Confessions for the restless heart passage and open Book I, Chapter 1 for reading alongside the answer.",
+        "toolCalls": [
+          {
+            "id": "call_augustine_search_passages",
+            "name": "search_passages",
+            "arguments": "{\"query\":\"restless heart\",\"scopes\":[{\"source\":\"ccel\",\"filters\":{\"author\":\"augustine\"}}]}"
+          },
+          {
+            "id": "call_augustine_open_corpus_item",
+            "name": "open_corpus_item",
+            "arguments": "{\"title\":\"Augustine — Confessions I.1\",\"subtitle\":\"Book I, Chapter 1\",\"target\":{\"kind\":\"work-unit\",\"source\":\"ccel\",\"workId\":\"augustine/confessions\",\"unitKey\":\"i.1\"}}"
+          }
+        ],
+        "model": "zai-org/GLM-5.3-Flash"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Augustine restless heart",
+        "hasToolResult": true
+      },
+      "response": {
+        "finishReason": "stop",
+        "content": "In *Confessions* I.1, Augustine prays: \"Thou hast made us for Thyself, and our heart is restless, until it repose in Thee.\" That restlessness points to a heart oriented toward God rather than lesser anchors.\n\nI opened **Augustine — Confessions I.1** (Book I, Chapter 1) in your workspace reading pane so you can read the full opening prayer directly. As one concrete step today, notice one recurring worry or craving you expect to bring peace, and turn it back into Augustine's short prayer.",
+        "model": "zai-org/GLM-5.3-Flash"
+      }
+    },
+    {
+      "match": {
         "toolName": "upsert_study_note",
         "hasToolResult": false
       },

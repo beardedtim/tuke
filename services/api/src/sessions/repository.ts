@@ -1,13 +1,18 @@
 import {
   type CreateNotePayload,
   type CreateSessionPayload,
+  type DeleteWorkspaceItemResponse,
+  type OpenCorpusWorkspacePayload,
   type SessionDetail,
   SessionMessage,
   SessionNotFoundError,
   type SessionSummary,
   type UpdateNotePayload,
+  type WorkspaceCorpusItem,
+  type WorkspaceCorpusTarget,
+  WorkspaceItem,
   WorkspaceItemNotFoundError,
-  WorkspaceNoteItem,
+  type WorkspaceNoteItem,
 } from "@tuke/api-contract";
 import { Context, DateTime, Effect, Layer, Ref, Schema } from "effect";
 import rawSeedSessions from "./seed-sessions.json" with { type: "json" };
@@ -18,9 +23,22 @@ const StoredSessionSchema = Schema.Struct({
   isDefaultTitle: Schema.Boolean,
   lastUsedAt: Schema.String,
   messages: Schema.Array(SessionMessage),
-  workspaceItems: Schema.Array(WorkspaceNoteItem),
+  workspaceItems: Schema.Array(WorkspaceItem),
   activeWorkspaceItemId: Schema.NullOr(Schema.String),
 });
+
+function corpusTargetKey(target: WorkspaceCorpusTarget): string {
+  return target.kind === "scripture"
+    ? `scripture:${target.ref}:${target.translation ?? ""}`
+    : `work-unit:${target.source}:${target.workId}:${target.unitKey}`;
+}
+
+export function sameCorpusTarget(
+  a: WorkspaceCorpusTarget,
+  b: WorkspaceCorpusTarget,
+): boolean {
+  return corpusTargetKey(a) === corpusTargetKey(b);
+}
 
 type StoredSession = typeof StoredSessionSchema.Type;
 
@@ -128,6 +146,29 @@ export interface SessionRepositoryService {
     patch: UpdateNotePayload,
   ) => Effect.Effect<
     WorkspaceNoteItem,
+    SessionNotFoundError | WorkspaceItemNotFoundError
+  >;
+  readonly openCorpusItem: (
+    sessionId: string,
+    payload: OpenCorpusWorkspacePayload,
+  ) => Effect.Effect<WorkspaceCorpusItem, SessionNotFoundError>;
+  readonly upsertAssistantCorpusItem: (
+    sessionId: string,
+    input: {
+      readonly id: string;
+      readonly title: string;
+      readonly subtitle: string;
+      readonly target: WorkspaceCorpusTarget;
+    },
+  ) => Effect.Effect<
+    { readonly item: WorkspaceCorpusItem; readonly created: boolean },
+    SessionNotFoundError
+  >;
+  readonly deleteWorkspaceItem: (
+    sessionId: string,
+    itemId: string,
+  ) => Effect.Effect<
+    DeleteWorkspaceItemResponse,
     SessionNotFoundError | WorkspaceItemNotFoundError
   >;
 }
@@ -367,7 +408,8 @@ export class SessionRepository extends Context.Service<
       ) {
         const existing = yield* getStored(sessionId);
         const target = existing.workspaceItems.find(
-          (item) => item.id === noteId,
+          (item): item is WorkspaceNoteItem =>
+            item.id === noteId && item.kind === "note",
         );
         if (!target) {
           return yield* new WorkspaceItemNotFoundError({
@@ -397,6 +439,111 @@ export class SessionRepository extends Context.Service<
         return updatedNote;
       });
 
+      const upsertCorpus = (
+        sessionId: string,
+        input: {
+          readonly id: string | undefined;
+          readonly title: string;
+          readonly subtitle: string | undefined;
+          readonly target: WorkspaceCorpusTarget;
+        },
+      ) =>
+        Effect.gen(function* () {
+          const existing = yield* getStored(sessionId);
+          const matched = existing.workspaceItems.find(
+            (item): item is WorkspaceCorpusItem =>
+              item.kind === "corpus" &&
+              (item.id === input.id ||
+                sameCorpusTarget(item.target, input.target)),
+          );
+          const id = matched
+            ? matched.id
+            : input.id !== undefined
+              ? input.id
+              : yield* nextIdentifier("corpus");
+          const nowIso = yield* nextTimestampIso;
+          const item: WorkspaceCorpusItem = {
+            kind: "corpus",
+            id,
+            title: input.title,
+            subtitle: input.subtitle ?? matched?.subtitle ?? "",
+            target: input.target,
+            updatedAt: nowIso,
+          };
+          const workspaceItems = matched
+            ? existing.workspaceItems.map((entry) =>
+                entry.id === matched.id ? item : entry,
+              )
+            : [...existing.workspaceItems, item];
+          yield* saveSession({
+            ...existing,
+            lastUsedAt: nowIso,
+            workspaceItems,
+            activeWorkspaceItemId: item.id,
+          });
+          return { item, created: matched === undefined };
+        });
+
+      const openCorpusItem = Effect.fn("SessionRepository.openCorpusItem")(
+        function* (sessionId: string, payload: OpenCorpusWorkspacePayload) {
+          const { item } = yield* upsertCorpus(sessionId, {
+            id: undefined,
+            title: payload.title,
+            subtitle: payload.subtitle,
+            target: payload.target,
+          });
+          return item;
+        },
+      );
+
+      const upsertAssistantCorpusItem = Effect.fn(
+        "SessionRepository.upsertAssistantCorpusItem",
+      )(function* (
+        sessionId: string,
+        input: {
+          readonly id: string;
+          readonly title: string;
+          readonly subtitle: string;
+          readonly target: WorkspaceCorpusTarget;
+        },
+      ) {
+        return yield* upsertCorpus(sessionId, {
+          id: input.id,
+          title: input.title,
+          subtitle: input.subtitle,
+          target: input.target,
+        });
+      });
+
+      const deleteWorkspaceItem = Effect.fn(
+        "SessionRepository.deleteWorkspaceItem",
+      )(function* (sessionId: string, itemId: string) {
+        const existing = yield* getStored(sessionId);
+        const exists = existing.workspaceItems.some(
+          (item) => item.id === itemId,
+        );
+        if (!exists) {
+          return yield* new WorkspaceItemNotFoundError({
+            sessionId,
+            itemId,
+            message: `Workspace item "${itemId}" was not found in session "${sessionId}".`,
+          });
+        }
+        const remaining = existing.workspaceItems.filter(
+          (item) => item.id !== itemId,
+        );
+        const activeWorkspaceItemId =
+          existing.activeWorkspaceItemId === itemId
+            ? (remaining[remaining.length - 1]?.id ?? null)
+            : existing.activeWorkspaceItemId;
+        yield* saveSession({
+          ...existing,
+          workspaceItems: remaining,
+          activeWorkspaceItemId,
+        });
+        return { deletedId: itemId, activeWorkspaceItemId };
+      });
+
       return SessionRepository.of({
         list,
         get,
@@ -407,6 +554,9 @@ export class SessionRepository extends Context.Service<
         createNote,
         upsertAssistantNote,
         updateNote,
+        openCorpusItem,
+        upsertAssistantCorpusItem,
+        deleteWorkspaceItem,
       });
     }),
   );

@@ -142,7 +142,7 @@ function attachPrevNextUnits(units: ReadonlyArray<ParsedUnit>): ReadonlyArray<
   }));
 }
 
-function upsertAuthors(
+export function upsertAuthors(
   authors: ReadonlyMap<string, AuthorRecord>,
 ): Effect.Effect<void, CorpusDbError, SqlClient.SqlClient> {
   return Effect.gen(function* () {
@@ -187,7 +187,7 @@ function upsertAuthors(
   });
 }
 
-function writeDocumentBatch(
+export function writeDocumentBatch(
   docs: ReadonlyArray<ParsedDocument>,
 ): Effect.Effect<void, CorpusDbError, SqlClient.SqlClient> {
   if (docs.length === 0) return Effect.void;

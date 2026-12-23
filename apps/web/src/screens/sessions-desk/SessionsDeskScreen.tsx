@@ -396,11 +396,13 @@ export function SessionsDeskScreen({ runtime }: SessionsDeskScreenProps) {
         state.streamingMessageId,
       ),
     ),
-    notes: state.workspaceItems.map((item) => ({
-      id: item.id,
-      title: item.title,
-      contentHtml: item.contentHtml,
-    })),
+    notes: state.workspaceItems
+      .filter((item) => item.kind === "note")
+      .map((item) => ({
+        id: item.id,
+        title: item.title,
+        contentHtml: item.contentHtml,
+      })),
   };
 
   return (

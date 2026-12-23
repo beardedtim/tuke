@@ -233,7 +233,10 @@ test.describe("tuke full-stack verification", () => {
         async () => {
           const detailRes = await request.get(`/api/sessions/${sessionId}`);
           const detail = (await detailRes.json()) as SessionDetail;
-          return detail.workspaceItems[0]?.contentHtml ?? "";
+          const firstNote = detail.workspaceItems.find(
+            (item) => item.kind === "note",
+          );
+          return firstNote?.contentHtml ?? "";
         },
         { timeout: 5_000 },
       )

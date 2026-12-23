@@ -3,6 +3,10 @@ import { Config, Effect, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import { SqlClient } from "effect/sql";
+import { CorpusEmbedder } from "./corpus/embedding.ts";
+import { CorpusApiHandlers } from "./corpus/handlers.ts";
+import { seedPublicDomainCorpusIfEmpty } from "./corpus/seed-public-domain.ts";
+import { CorpusService } from "./corpus/service.ts";
 import { JournalsApiHandlers } from "./journals/handlers.ts";
 import { JournalRepository } from "./journals/repository.ts";
 import { PromptRegistry } from "./prompts/registry.ts";
@@ -54,8 +58,8 @@ export const SystemApiHandlers = HttpApiBuilder.group(
   }),
 );
 
-export const AssistantEngineFromClient = Layer.unwrap(
-  Effect.gen(function* () {
+const resolveAssistantProvider = Effect.fn("resolveAssistantProvider")(
+  function* () {
     const explicitProvider = (yield* Config.String("ASSISTANT_PROVIDER").pipe(
       Config.withDefault(""),
     ))
@@ -66,8 +70,13 @@ export const AssistantEngineFromClient = Layer.unwrap(
     ).pipe(Config.withDefault("")))
       .trim()
       .toLowerCase();
-    const provider =
-      explicitProvider.length > 0 ? explicitProvider : defaultProvider;
+    return explicitProvider.length > 0 ? explicitProvider : defaultProvider;
+  },
+);
+
+export const AssistantEngineFromClient = Layer.unwrap(
+  Effect.gen(function* () {
+    const provider = yield* resolveAssistantProvider();
 
     const baseUrl = (yield* Config.String("TOGETHER_BASE_URL").pipe(
       Config.withDefault(""),
@@ -150,6 +159,31 @@ export const AssistantEngineLive = AssistantEngineFromClient.pipe(
   ),
 );
 
+const CorpusEmbedderLive = CorpusEmbedder.layerFromConfig.pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+export const seedTwinCorpusIfConfigured = Effect.gen(function* () {
+  const provider = yield* resolveAssistantProvider();
+  if (provider !== "twin") return;
+  yield* seedPublicDomainCorpusIfEmpty.pipe(
+    Effect.tap((seeded) =>
+      seeded
+        ? Effect.logInfo(
+            "Seeded public-domain twin corpus fixture into empty database.",
+          )
+        : Effect.void,
+    ),
+    Effect.catch((err) => Effect.logWarning("Twin corpus seed skipped", err)),
+  );
+});
+
+const CorpusServiceLive = Layer.unwrap(
+  seedTwinCorpusIfConfigured.pipe(
+    Effect.as(CorpusService.layerPg.pipe(Layer.provide(CorpusEmbedderLive))),
+  ),
+);
+
 const SessionsLive = SessionsApiHandlers.pipe(
   Layer.provide(
     Layer.mergeAll(SessionRepository.layerMemory, AssistantEngineLive),
@@ -158,7 +192,14 @@ const SessionsLive = SessionsApiHandlers.pipe(
 
 export const ApiRoutes = HttpApiBuilder.layer(Api).pipe(
   Layer.provide(
-    Layer.mergeAll(SystemApiHandlers, SessionsLive, JournalsApiHandlers),
+    Layer.mergeAll(
+      SystemApiHandlers,
+      SessionsLive,
+      CorpusApiHandlers,
+      JournalsApiHandlers,
+    ),
   ),
-  Layer.provide(JournalRepository.layerMemory),
+  Layer.provide(
+    Layer.mergeAll(JournalRepository.layerMemory, CorpusServiceLive),
+  ),
 );
