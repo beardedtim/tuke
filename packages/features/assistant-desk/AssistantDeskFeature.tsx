@@ -1,4 +1,5 @@
 import {
+  type ReadingArticleQuote,
   SidebarLayout,
   type SidebarNavItem,
   useIsDesktopViewport,
@@ -15,12 +16,13 @@ import {
   type SessionHistoryContract,
   type SessionHistoryItem,
   SessionHistoryWidget,
-  type WorkspaceNoteView,
+  type WorkspaceDocumentActions,
   WorkspacePaneActionsContext,
   WorkspacePaneContext,
   type WorkspacePaneContract,
   WorkspacePaneWidget,
   type WorkspaceSaveState,
+  type WorkspaceTabItem,
 } from "@tuke/widgets";
 import { createContext, use, useState } from "react";
 
@@ -34,24 +36,30 @@ export interface AssistantDeskContract {
   readonly isStreaming: boolean;
   readonly streamStatusLabel: string | null;
   readonly errorMessage: string | null;
-  readonly notes: readonly WorkspaceNoteView[];
-  readonly activeNoteId: string | null;
+  readonly workspaceItems: readonly WorkspaceTabItem[];
+  readonly activeWorkspaceItemId: string | null;
   readonly isWorkspaceOpen: boolean;
   readonly noteSaveState: WorkspaceSaveState;
 }
 
-export interface AssistantDeskActions {
+export interface AssistantDeskActions extends WorkspaceDocumentActions {
   readonly selectSession: (sessionId: string) => void;
   readonly createSession: () => void;
   readonly sendMessage: (content: string) => void;
   readonly stopStreaming: () => void;
-  readonly openWorkspaceNote: (noteId: string) => void;
+  readonly openWorkspaceItem: (itemId: string) => void;
+  readonly closeWorkspaceItem?: (itemId: string) => void;
   readonly toggleWorkspace: () => void;
   readonly closeWorkspace: () => void;
   readonly createNote: () => void;
   readonly updateNoteTitle: (noteId: string, title: string) => void;
   readonly updateNoteContent: (noteId: string, contentHtml: string) => void;
+  readonly quoteIntoActiveNote?: (
+    itemId: string,
+    quote: ReadingArticleQuote,
+  ) => void;
   readonly openJournals: () => void;
+  readonly openLibrary: () => void;
   readonly openAdmin: () => void;
 }
 
@@ -116,15 +124,15 @@ export function AssistantDeskFeature() {
     isStreaming: state.isStreaming,
     statusLabel: state.streamStatusLabel,
     errorMessage: state.errorMessage,
-    totalNoteCount: state.notes.length,
+    totalNoteCount: state.workspaceItems.length,
     isWorkspaceOpen: effectiveWorkspaceOpen,
   };
 
   const conversationActions = useStableActions({
     sendMessage: (content: string) => actions.sendMessage(content),
     stopStreaming: () => actions.stopStreaming(),
-    openWorkspaceNote: (noteId: string) => {
-      actions.openWorkspaceNote(noteId);
+    openWorkspaceNote: (itemId: string) => {
+      actions.openWorkspaceItem(itemId);
       if (!isDesktop) {
         setMobileWorkspaceOpen(true);
       }
@@ -139,18 +147,29 @@ export function AssistantDeskFeature() {
   });
 
   const workspaceState: WorkspacePaneContract = {
-    notes: state.notes,
-    activeNoteId: state.activeNoteId,
+    items: state.workspaceItems,
+    activeItemId: state.activeWorkspaceItemId,
     saveState: state.noteSaveState,
   };
 
   const workspaceActions = useStableActions({
-    selectNote: (noteId: string) => actions.openWorkspaceNote(noteId),
+    selectItem: (itemId: string) => actions.openWorkspaceItem(itemId),
+    closeItem: (itemId: string) => actions.closeWorkspaceItem?.(itemId),
     createNote: () => actions.createNote(),
     updateNoteTitle: (noteId: string, title: string) =>
       actions.updateNoteTitle(noteId, title),
     updateNoteContent: (noteId: string, contentHtml: string) =>
       actions.updateNoteContent(noteId, contentHtml),
+    quoteIntoNote: (itemId: string, quote: ReadingArticleQuote) =>
+      actions.quoteIntoActiveNote?.(itemId, quote),
+    selectDocumentTranslation: (itemId: string, translation: string) =>
+      actions.selectDocumentTranslation?.(itemId, translation),
+    navigateDocumentPrev: (itemId: string) =>
+      actions.navigateDocumentPrev?.(itemId),
+    navigateDocumentNext: (itemId: string) =>
+      actions.navigateDocumentNext?.(itemId),
+    selectDocumentReference: (itemId: string, refKey: string) =>
+      actions.selectDocumentReference?.(itemId, refKey),
     closeWorkspace: () => {
       if (isDesktop) {
         actions.closeWorkspace();
@@ -172,6 +191,12 @@ export function AssistantDeskFeature() {
       label: "Journals",
       isActive: false,
       onSelect: actions.openJournals,
+    },
+    {
+      id: "library",
+      label: "Library",
+      isActive: false,
+      onSelect: actions.openLibrary,
     },
   ];
 

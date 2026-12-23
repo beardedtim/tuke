@@ -107,3 +107,54 @@ export function TrashGlyph(props: GlyphProps) {
     </SvgBase>
   );
 }
+
+export function BookOpenGlyph(props: GlyphProps) {
+  return (
+    <SvgBase {...props}>
+      <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H10a3 3 0 0 1 2 1 3 3 0 0 1 2-1h5.5A2.5 2.5 0 0 1 22 5.5v13a2.5 2.5 0 0 1-2.5 2.5H14a2 2 0 0 0-2 2 2 2 0 0 0-2-2H4.5A2.5 2.5 0 0 1 2 18.5z" />
+      <path d="M12 4v17" />
+    </SvgBase>
+  );
+}
+
+export function SearchGlyph(props: GlyphProps) {
+  return (
+    <SvgBase {...props}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </SvgBase>
+  );
+}
+
+export function QuoteGlyph(props: GlyphProps) {
+  return (
+    <SvgBase {...props}>
+      <path d="M10 7H6a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h2v2a3 3 0 0 1-3 3" />
+      <path d="M20 7h-4a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h2v2a3 3 0 0 1-3 3" />
+    </SvgBase>
+  );
+}
+
+export function ChevronLeftGlyph(props: GlyphProps) {
+  return (
+    <SvgBase {...props}>
+      <path d="m15 18-6-6 6-6" />
+    </SvgBase>
+  );
+}
+
+export function ChevronRightGlyph(props: GlyphProps) {
+  return (
+    <SvgBase {...props}>
+      <path d="m9 18 6-6-6-6" />
+    </SvgBase>
+  );
+}
+
+export function ListTreeGlyph(props: GlyphProps) {
+  return (
+    <SvgBase {...props}>
+      <path d="M4 6h16M4 12h10M10 18h10M4 12v6h4" />
+    </SvgBase>
+  );
+}

@@ -396,6 +396,82 @@ test.describe("tuke full-stack verification", () => {
     await expect(page).toHaveURL(/\/sessions\/ses-/u);
   });
 
+  test("navigates to /library, searches seeded corpus, reads with light/dark WCAG audits, opens in session workspace, and quotes into a persistent study note", async ({
+    page,
+    uiAudit,
+  }, testInfo) => {
+    const projectName = testInfo.project.name;
+    const isMobile = projectName.includes("mobile");
+
+    await openHomeSidebar(page, isMobile);
+    await page.getByRole("button", { name: "Library" }).click();
+    await expect(page).toHaveURL(/\/library$/u);
+
+    const searchBox = page.getByRole("textbox", { name: "Search library" });
+    await expect(searchBox).toBeVisible();
+    await searchBox.fill("restless");
+    await page.getByRole("button", { name: "Search" }).click();
+
+    const firstReadBtn = page.getByRole("button", { name: "Read" }).first();
+    await expect(firstReadBtn).toBeVisible({ timeout: 10_000 });
+    await firstReadBtn.click();
+
+    await expect(page.locator("article")).toBeVisible({ timeout: 10_000 });
+
+    await uiAudit.checkAll("corpus library reader initial theme");
+    await captureProofScreenshot(page, {
+      projectName,
+      slug: "corpus-library",
+      label: "Corpus library reader (initial theme)",
+      route: "/library",
+    });
+
+    const themeToggle = page.getByRole("button", {
+      name: /Dark mode|Light mode/u,
+    });
+    await themeToggle.click();
+    await uiAudit.checkAll("corpus library reader toggled theme");
+    await captureProofScreenshot(page, {
+      projectName,
+      slug: "corpus-library",
+      label: "Corpus library reader (toggled theme)",
+      route: "/library",
+    });
+
+    // Open the primary passage into the session workspace
+    await page
+      .getByRole("button", { name: "Open in session workspace" })
+      .click();
+    await expect(page).toHaveURL(/\/sessions\/ses-/u, { timeout: 10_000 });
+
+    if (isMobile) {
+      const openWs = page.getByRole("button", { name: /Open workspace/u });
+      if (await openWs.isVisible()) {
+        await openWs.click();
+      }
+    }
+
+    const quoteButton = page
+      .getByRole("button", { name: /^Quote into note/u })
+      .first();
+    await expect(quoteButton).toBeVisible({ timeout: 10_000 });
+    await quoteButton.click();
+
+    const noteBody = page.getByRole("textbox", { name: "Note body" });
+    await expect(noteBody).toBeVisible({ timeout: 10_000 });
+    await expect(noteBody).toContainText("Source:", { timeout: 10_000 });
+    await expect(page.getByText("Saved")).toBeVisible({ timeout: 10_000 });
+
+    // Confirm quoted note persists across page reload
+    await page.reload();
+    if (isMobile) {
+      await page.getByRole("button", { name: /Open workspace/u }).click();
+    }
+    await expect(
+      page.getByRole("textbox", { name: "Note body" }),
+    ).toContainText("Source:", { timeout: 10_000 });
+  });
+
   test("registers the production PWA manifest, icon assets, and Workbox service worker", async ({
     page,
     request,

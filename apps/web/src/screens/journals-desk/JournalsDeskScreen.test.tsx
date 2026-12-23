@@ -312,7 +312,7 @@ describe("journalsDeskReducer & helpers", () => {
 });
 
 describe("JournalsDeskScreen integration", () => {
-  it("loads /journals, creates, edits title/subtitle/body with debounced PATCH, deletes down to empty state, and switches screens", async () => {
+  async function createCrudJournalsFixture() {
     const store = new Map<string, JournalDetail>([
       [OLDER_JOURNAL.id, OLDER_JOURNAL],
       [NEWER_JOURNAL.id, NEWER_JOURNAL],
@@ -408,18 +408,30 @@ describe("JournalsDeskScreen integration", () => {
         <App runtime={runtime} />
       </TukeStyleProvider>,
     );
-
     await expect
       .element(screen.getByText("Begin before screens."))
       .toBeVisible();
+
+    return {
+      screen,
+      store,
+      patchPayloads,
+      getReadCount: () => getCount,
+    };
+  }
+
+  it("loads /journals, switches journals, and edits title/subtitle/body with debounced PATCH and flush", async () => {
+    const { screen, store, patchPayloads, getReadCount } =
+      await createCrudJournalsFixture();
+
     expect(window.location.pathname).toBe("/journals/jrn-newer");
 
     // Clicking the already-active journal does not refetch
-    const getsBeforeSameClick = getCount;
+    const getsBeforeSameClick = getReadCount();
     await userEvent.click(
       screen.getByRole("button", { name: /Rule of Life & Daily Examen/u }),
     );
-    expect(getCount).toBe(getsBeforeSameClick);
+    expect(getReadCount()).toBe(getsBeforeSameClick);
 
     // Switch to older journal with null subtitle
     await userEvent.click(
@@ -470,24 +482,25 @@ describe("JournalsDeskScreen integration", () => {
     await expect
       .element(screen.getByRole("textbox", { name: "Journal body" }))
       .toHaveTextContent("Waiting quietly in hope.");
+  });
+
+  it("cancels pending PATCH on delete, deletes down to empty state, and switches screens", async () => {
+    const { screen, patchPayloads } = await createCrudJournalsFixture();
 
     // Editing then immediately deleting cancels the queued PATCH for the deleted journal
     const patchesBeforeDelete = patchPayloads.length;
+    const titleBox = screen.getByRole("textbox", { name: "Journal title" });
     await userEvent.type(titleBox, " Pending");
-    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-    await expect
-      .element(screen.getByText("Begin before screens."))
-      .toBeVisible();
-    expect(
-      patchPayloads
-        .slice(patchesBeforeDelete)
-        .some((p) => p.id === "jrn-new-1"),
-    ).toBe(false);
-
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     await expect
       .element(screen.getByText("Hidden faithfulness."))
       .toBeVisible();
+    expect(window.location.pathname).toBe("/journals/jrn-older");
+    expect(
+      patchPayloads
+        .slice(patchesBeforeDelete)
+        .some((p) => p.id === "jrn-newer"),
+    ).toBe(false);
 
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     await expect

@@ -269,6 +269,11 @@ export function JournalsDeskScreen({ runtime }: JournalsDeskScreenProps) {
       setLocation("/sessions");
     },
 
+    openLibrary: () => {
+      flushPendingPatches();
+      setLocation("/library");
+    },
+
     openAdmin: () => {
       flushPendingPatches();
       setLocation("/admin");

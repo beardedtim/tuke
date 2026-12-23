@@ -30,7 +30,7 @@ function makeBaseContract(): AssistantDeskContract {
     errorMessage: null,
     isWorkspaceOpen: true,
     noteSaveState: "saved",
-    activeNoteId: "note-1",
+    activeWorkspaceItemId: "note-1",
     sessions: [
       {
         id: "ses-1",
@@ -55,8 +55,9 @@ function makeBaseContract(): AssistantDeskContract {
         openedNotes: [{ id: "note-1", title: "Matthew 5 Notes" }],
       },
     ],
-    notes: [
+    workspaceItems: [
       {
+        kind: "note",
         id: "note-1",
         title: "Matthew 5 Notes",
         contentHtml: "<p>Blessed are the peacemakers.</p>",
@@ -73,13 +74,14 @@ function makeNoopActions(
     createSession: () => {},
     sendMessage: () => {},
     stopStreaming: () => {},
-    openWorkspaceNote: () => {},
+    openWorkspaceItem: () => {},
     toggleWorkspace: () => {},
     closeWorkspace: () => {},
     createNote: () => {},
     updateNoteTitle: () => {},
     updateNoteContent: () => {},
     openJournals: () => {},
+    openLibrary: () => {},
     openAdmin: () => {},
     ...overrides,
   };
@@ -122,7 +124,7 @@ describe("AssistantDeskFeature", () => {
         createSession: () => calls.push("createSession"),
         sendMessage: (text) => calls.push(`send:${text}`),
         stopStreaming: () => calls.push("stop"),
-        openWorkspaceNote: (id) => {
+        openWorkspaceItem: (id) => {
           calls.push(`openNote:${id}`);
           setWorkspaceOpen(true);
         },
@@ -132,6 +134,7 @@ describe("AssistantDeskFeature", () => {
         updateNoteTitle: (id, title) => calls.push(`title:${id}:${title}`),
         updateNoteContent: (id) => calls.push(`content:${id}`),
         openJournals: () => calls.push("openJournals"),
+        openLibrary: () => calls.push("openLibrary"),
         openAdmin: () => calls.push("openAdmin"),
       };
 
@@ -163,6 +166,9 @@ describe("AssistantDeskFeature", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Journals" }));
     expect(calls).toContain("openJournals");
+
+    await userEvent.click(screen.getByRole("button", { name: "Library" }));
+    expect(calls).toContain("openLibrary");
 
     await userEvent.click(
       screen.getByRole("button", { name: /Abiding in John 15/u }),
@@ -268,5 +274,78 @@ describe("AssistantDeskFeature", () => {
     await expect
       .element(screen.getByText("Blessed are the peacemakers."))
       .toBeVisible();
+  });
+
+  it("forwards workspace document actions (quote, translation, navigation, reference, close)", async () => {
+    await page.viewport(1280, 800);
+
+    const calls: string[] = [];
+    const state: AssistantDeskContract = {
+      ...makeBaseContract(),
+      activeWorkspaceItemId: "doc-1",
+      workspaceItems: [
+        {
+          kind: "document",
+          id: "doc-1",
+          title: "Romans 8",
+          subtitle: "BSB",
+          blocks: [
+            {
+              kind: "paragraph",
+              label: "1",
+              text: "There is now no condemnation.",
+            },
+          ],
+          translations: [
+            { key: "BSB", label: "BSB" },
+            { key: "ASV", label: "ASV" },
+          ],
+          activeTranslation: "BSB",
+          crossReferences: [{ key: "Gal.4.6", label: "Galatians 4:6" }],
+          prevLabel: "Romans 7",
+          nextLabel: "Romans 9",
+        },
+      ],
+    };
+
+    const actions = makeNoopActions({
+      closeWorkspaceItem: (id) => calls.push(`close:${id}`),
+      quoteIntoActiveNote: (id, q) => calls.push(`quote:${id}:${q.label}`),
+      selectDocumentTranslation: (id, tr) => calls.push(`tr:${id}:${tr}`),
+      navigateDocumentPrev: (id) => calls.push(`prev:${id}`),
+      navigateDocumentNext: (id) => calls.push(`next:${id}`),
+      selectDocumentReference: (id, ref) => calls.push(`ref:${id}:${ref}`),
+    });
+
+    const screen = await render(
+      <TukeStyleProvider>
+        <AssistantDeskContext value={state}>
+          <AssistantDeskActionsContext value={actions}>
+            <AssistantDeskFeature />
+          </AssistantDeskActionsContext>
+        </AssistantDeskContext>
+      </TukeStyleProvider>,
+    );
+
+    for (const label of [
+      "ASV",
+      "Romans 7",
+      "Romans 9",
+      "Cross-references (1)",
+      "Galatians 4:6",
+      "Quote into note Romans 8, 1",
+      "Remove Romans 8",
+    ]) {
+      await userEvent.click(screen.getByRole("button", { name: label }));
+    }
+
+    expect(calls).toEqual([
+      "tr:doc-1:ASV",
+      "prev:doc-1",
+      "next:doc-1",
+      "ref:doc-1:Gal.4.6",
+      "quote:doc-1:Romans 8, 1",
+      "close:doc-1",
+    ]);
   });
 });

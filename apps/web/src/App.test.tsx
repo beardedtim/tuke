@@ -3,8 +3,7 @@ import type {
   SessionSummary,
   WorkspaceNoteItem,
 } from "@tuke/api-contract";
-import { TukeStyleProvider } from "@tuke/components";
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, Layer } from "effect";
 import {
   HttpClient,
   type HttpClientRequest,
@@ -12,8 +11,6 @@ import {
 } from "effect/http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { render } from "vitest-browser-react";
-import { App } from "./App";
 import { ApiClient, type ApiRuntime, makeLiveApiRuntime } from "./api";
 import { formatRelativeTime } from "./lib/relative-time";
 import {
@@ -29,6 +26,8 @@ import {
 import {
   mapMessageToConversationItem,
   mapWorkspaceNotes,
+  mapWorkspaceTabItems,
+  resolveWorkspaceAdjacentTarget,
   sortSessionsMostRecentFirst,
   upsertAndSortSessions,
 } from "./screens/sessions-desk/formatters";
@@ -36,6 +35,7 @@ import {
   INITIAL_SESSION_DESK_STATE,
   sessionDeskReducer,
 } from "./screens/sessions-desk/reducer";
+import { createMockApiRuntime, renderMockApp } from "./test-helpers";
 
 const runtimes: ApiRuntime[] = [];
 
@@ -46,22 +46,7 @@ function makeTestRuntime(
   ) => Response | Promise<Response>,
   retryTimes = 0,
 ): ApiRuntime {
-  const httpLayer = Layer.succeed(
-    HttpClient.HttpClient,
-    HttpClient.make((request, url) =>
-      Effect.promise(async () =>
-        HttpClientResponse.fromWeb(request, await respond(url, request)),
-      ),
-    ),
-  );
-  const runtime = ManagedRuntime.make(
-    ApiClient.layer({
-      apiUrl: "http://api.tuke.test",
-      ...(retryTimes > 0 ? {} : { retryTimes: 0 }),
-    }).pipe(Layer.provide(httpLayer)),
-  );
-  runtimes.push(runtime);
-  return runtime;
+  return createMockApiRuntime(respond, runtimes, retryTimes);
 }
 
 beforeEach(async () => {
@@ -141,11 +126,7 @@ function defaultReadResponse(
 }
 
 function renderApp(runtime: ApiRuntime) {
-  return render(
-    <TukeStyleProvider>
-      <App runtime={runtime} />
-    </TukeStyleProvider>,
-  );
+  return renderMockApp(runtime);
 }
 
 async function renderReadySessionsApp(runtime: ApiRuntime) {
@@ -1277,27 +1258,127 @@ describe("App & ApiClient", () => {
     expect(seenUrls).toEqual(["http://api.live.test/.well-known/healthy"]);
   });
 
-  it("filters corpus workspace items out of the notes list on SessionsDeskScreen", async () => {
+  it("renders corpus workspace items alongside study notes, quotes into notes, and removes tabs on SessionsDeskScreen", async () => {
+    let deletedItemId: string | null = null;
+    let patchedNoteHtml: string | null = null;
+    const scriptureSearches: string[] = [];
     const mixedDetail: SessionDetail = {
       ...NEWEST_DETAIL,
       workspaceItems: [
         ...NEWEST_DETAIL.workspaceItems,
         {
           kind: "corpus",
-          id: "corpus-hidden",
-          title: "Corpus Only Tab",
-          subtitle: "Book I",
+          id: "corpus-ps23",
+          title: "Psalm 23",
+          subtitle: "WEB",
           target: {
             kind: "scripture",
             ref: "Ps.23",
+            translation: "WEB",
           },
           updatedAt: "2026-12-20T14:00:00.000Z",
         },
       ],
     };
-    const runtime = makeTestRuntime((url) => {
+    const runtime = makeTestRuntime(async (url, req) => {
       if (url.pathname === "/api/sessions/ses-newest") {
         return Response.json(mixedDetail, { status: 200 });
+      }
+      if (url.pathname === "/api/corpus/sources") {
+        return Response.json(
+          {
+            indexed: true,
+            totalPassages: 10,
+            sources: [
+              {
+                key: "bible",
+                name: "Bible",
+                description: "Scripture",
+                passages: 10,
+                filters: [
+                  {
+                    key: "translation",
+                    name: "Translation",
+                    options: "fixed",
+                    values: [
+                      { key: "WEB", name: "World English Bible", count: 5 },
+                      { key: "KJV", name: "King James Version", count: 5 },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          { status: 200 },
+        );
+      }
+      if (url.pathname === "/api/corpus/scripture") {
+        scriptureSearches.push(url.search);
+        return Response.json(
+          {
+            osisRef: "Ps.23",
+            displayLabel: "Psalm 23",
+            book: "Ps",
+            bookName: "Psalms",
+            startChapter: 23,
+            endChapter: 23,
+            isWholeChapter: true,
+            prevChapterRef: "Ps.22",
+            nextChapterRef: "Ps.24",
+            verses: [
+              {
+                translation: "WEB",
+                translationName: "World English Bible",
+                ref: "Ps.23.1",
+                label: "1",
+                heading: "",
+                text: "The LORD is my shepherd: I shall lack nothing.",
+                blocks: [
+                  {
+                    kind: "paragraph",
+                    label: "1",
+                    ref: "Ps.23.1",
+                    text: "The LORD is my shepherd: I shall lack nothing.",
+                  },
+                ],
+                footnotes: [],
+              },
+            ],
+            crossReferences: [
+              { fromRef: "Ps.23.1", toRef: "John.10.11", votes: 12 },
+            ],
+            citingClassics: [],
+          },
+          { status: 200 },
+        );
+      }
+      if (
+        url.pathname === "/api/sessions/ses-newest/notes/note-1" &&
+        req.method === "PATCH"
+      ) {
+        const body =
+          req.body._tag === "Uint8Array"
+            ? JSON.parse(new TextDecoder().decode(req.body.body))
+            : {};
+        patchedNoteHtml = body.contentHtml ?? null;
+        return Response.json(
+          {
+            ...NEWEST_DETAIL.workspaceItems[0],
+            contentHtml: body.contentHtml ?? "",
+          },
+          { status: 200 },
+        );
+      }
+      if (
+        url.pathname ===
+          "/api/sessions/ses-newest/workspace-items/corpus-ps23" &&
+        req.method === "DELETE"
+      ) {
+        deletedItemId = "corpus-ps23";
+        return Response.json(
+          { deletedId: "corpus-ps23", activeWorkspaceItemId: "note-1" },
+          { status: 200 },
+        );
       }
       return (
         defaultReadResponse(url.pathname) ?? Response.json({}, { status: 404 })
@@ -1308,6 +1389,402 @@ describe("App & ApiClient", () => {
     await expect
       .element(screen.getByRole("textbox", { name: "Note title" }))
       .toHaveValue("Matthew 5 Study Sheet");
-    expect(screen.getByText("Corpus Only Tab").query()).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Psalm 23" }));
+    await expect
+      .element(
+        screen.getByText(/The LORD is my shepherd: I shall lack nothing\./u),
+      )
+      .toBeVisible();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /Previous \(Ps\.22\)/u }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /Next \(Ps\.24\)/u }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "KJV" }));
+    await expect
+      .poll(() => scriptureSearches.some((s) => s.includes("translations=KJV")))
+      .toBe(true);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Cross-references (1)" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "John.10.11 (12)" }),
+    );
+    await expect
+      .poll(() => scriptureSearches.some((s) => s.includes("ref=John.10.11")))
+      .toBe(true);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Quote into note Psalm 23, 1" }),
+    );
+    await expect
+      .poll(() => patchedNoteHtml)
+      .toContain("The LORD is my shepherd: I shall lack nothing.");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove Psalm 23" }),
+    );
+    await expect.poll(() => deletedItemId).toBe("corpus-ps23");
+    await expect
+      .poll(() => screen.getByRole("button", { name: "Psalm 23" }).query())
+      .toBeNull();
+  });
+
+  it("opens work-unit corpus items, creates a new study note on quote when none exists, navigates prev/next, and opens /library", async () => {
+    let createdQuoteTitle: string | null = null;
+    const workOnlyDetail: SessionDetail = {
+      ...NEWEST_DETAIL,
+      activeWorkspaceItemId: "corp-work",
+      workspaceItems: [
+        {
+          kind: "corpus",
+          id: "corp-work",
+          title: "Confessions",
+          subtitle: "Augustine",
+          target: {
+            kind: "work-unit",
+            source: "ccel",
+            workId: "confessions",
+            unitKey: "ch-1",
+          },
+          updatedAt: "2026-12-20T14:00:00.000Z",
+        },
+      ],
+    };
+
+    const runtime = makeTestRuntime(async (url, req) => {
+      if (url.pathname === "/api/sessions/ses-newest") {
+        return Response.json(workOnlyDetail, { status: 200 });
+      }
+      if (url.pathname === "/api/corpus/sources") {
+        return Response.json(
+          { indexed: true, totalPassages: 1, sources: [] },
+          { status: 200 },
+        );
+      }
+      if (
+        url.pathname === "/api/corpus/works/ccel/confessions/units/ch-1" ||
+        url.pathname === "/api/corpus/works/ccel/confessions/units/ch-2"
+      ) {
+        const isSecond = url.pathname.endsWith("ch-2");
+        return Response.json(
+          {
+            work: {
+              source: "ccel",
+              workId: "confessions",
+              title: "Confessions",
+              collection: "npnf",
+              collectionName: "Nicene",
+              authorId: "aug",
+              authorName: "Augustine",
+              credit: null,
+              era: "patristic",
+              eraLabel: "Patristic",
+              traditions: [],
+              passageCount: 2,
+            },
+            unitKey: isSecond ? "ch-2" : "ch-1",
+            title: isSecond ? "Chapter 2" : "Chapter 1",
+            sectionPath: [],
+            editorial: false,
+            blocks: [
+              {
+                kind: "paragraph",
+                label: "1",
+                text: isSecond ? "Second chapter text." : "First chapter text.",
+              },
+            ],
+            notes: [],
+            scripRefs: [],
+            prevUnitKey: isSecond ? "ch-1" : null,
+            nextUnitKey: isSecond ? null : "ch-2",
+          },
+          { status: 200 },
+        );
+      }
+      if (
+        url.pathname === "/api/sessions/ses-newest/notes" &&
+        req.method === "POST"
+      ) {
+        const body =
+          req.body._tag === "Uint8Array"
+            ? JSON.parse(new TextDecoder().decode(req.body.body))
+            : {};
+        createdQuoteTitle = body.title ?? null;
+        return Response.json(
+          {
+            kind: "note",
+            id: "note-new",
+            title: body.title ?? "Study Note",
+            contentHtml: body.contentHtml ?? "",
+            updatedAt: "2026-12-20T14:01:00.000Z",
+          },
+          { status: 201 },
+        );
+      }
+      return (
+        defaultReadResponse(url.pathname) ?? Response.json({}, { status: 404 })
+      );
+    });
+
+    const screen = await renderApp(runtime);
+    await expect
+      .element(screen.getByText(/First chapter text\./u))
+      .toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Next section" }));
+    await expect
+      .element(screen.getByText(/Second chapter text\./u))
+      .toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Previous section" }),
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Quote into note Confessions, 1" }),
+    );
+    await expect.poll(() => createdQuoteTitle).toBe("Study Note: Confessions");
+
+    await userEvent.click(screen.getByRole("button", { name: "Library" }));
+    await expect.poll(() => window.location.pathname).toBe("/library");
+  });
+
+  it("handles workspaceItemDeleted reducer transitions accurately", () => {
+    const seeded = sessionDeskReducer(INITIAL_SESSION_DESK_STATE, {
+      type: "sessionsBootstrapped",
+      sessions: SAMPLE_SESSIONS,
+      activeDetail: {
+        ...NEWEST_DETAIL,
+        workspaceItems: [
+          ...NEWEST_DETAIL.workspaceItems,
+          {
+            kind: "corpus",
+            id: "corp-del",
+            title: "Psalm 23",
+            subtitle: "WEB",
+            target: { kind: "scripture", ref: "Ps.23" },
+            updatedAt: "2026-12-20T14:00:00.000Z",
+          },
+        ],
+      },
+    });
+
+    const afterDelete = sessionDeskReducer(seeded, {
+      type: "workspaceItemDeleted",
+      deletedId: "corp-del",
+      activeWorkspaceItemId: null,
+    });
+    expect(afterDelete.workspaceItems.map((i) => i.id)).toEqual(["note-1"]);
+    expect(afterDelete.activeNoteId).toBe("note-1");
+    expect(
+      afterDelete.sessions.find((s) => s.id === "ses-newest")
+        ?.workspaceItemCount,
+    ).toBe(1);
+
+    const afterDeleteAll = sessionDeskReducer(afterDelete, {
+      type: "workspaceItemDeleted",
+      deletedId: "note-1",
+      activeWorkspaceItemId: null,
+    });
+    expect(afterDeleteAll.workspaceItems).toEqual([]);
+    expect(afterDeleteAll.activeNoteId).toBeNull();
+
+    expect(resolveWorkspaceAdjacentTarget(undefined, "next")).toBeNull();
+    expect(
+      resolveWorkspaceAdjacentTarget({ status: "loading" }, "prev"),
+    ).toBeNull();
+    expect(
+      resolveWorkspaceAdjacentTarget(
+        {
+          status: "scripture",
+          translation: "WEB",
+          response: {
+            osisRef: "Ps.23",
+            displayLabel: "Psalm 23",
+            book: "Ps",
+            bookName: "Psalms",
+            startChapter: 23,
+            endChapter: 23,
+            isWholeChapter: true,
+            prevChapterRef: "Ps.22",
+            nextChapterRef: null,
+            verses: [],
+            crossReferences: [],
+            citingClassics: [],
+          },
+        },
+        "prev",
+      ),
+    ).toEqual({ kind: "scripture", ref: "Ps.22", translation: "WEB" });
+    expect(
+      resolveWorkspaceAdjacentTarget(
+        {
+          status: "scripture",
+          translation: null,
+          response: {
+            osisRef: "Ps.23",
+            displayLabel: "Psalm 23",
+            book: "Ps",
+            bookName: "Psalms",
+            startChapter: 23,
+            endChapter: 23,
+            isWholeChapter: true,
+            prevChapterRef: null,
+            nextChapterRef: "Ps.24",
+            verses: [],
+            crossReferences: [],
+            citingClassics: [],
+          },
+        },
+        "next",
+      ),
+    ).toEqual({ kind: "scripture", ref: "Ps.24" });
+  });
+
+  it("surfaces corpus load and workspace delete errors on SessionsDeskScreen", async () => {
+    const failingDetail: SessionDetail = {
+      ...NEWEST_DETAIL,
+      activeWorkspaceItemId: "corp-err",
+      workspaceItems: [
+        {
+          kind: "corpus",
+          id: "corp-err",
+          title: "Psalm 23",
+          subtitle: "WEB",
+          target: { kind: "scripture", ref: "Ps.23" },
+          updatedAt: "2026-12-20T14:00:00.000Z",
+        },
+        {
+          kind: "corpus",
+          id: "work-err",
+          title: "Confessions",
+          subtitle: "Augustine",
+          target: {
+            kind: "work-unit",
+            source: "ccel",
+            workId: "confessions",
+            unitKey: "ch-1",
+          },
+          updatedAt: "2026-12-20T14:00:00.000Z",
+        },
+      ],
+    };
+
+    const runtime = makeTestRuntime((url, req) => {
+      if (url.pathname === "/api/sessions/ses-newest") {
+        return Response.json(failingDetail, { status: 200 });
+      }
+      if (
+        url.pathname === "/api/corpus/scripture" ||
+        url.pathname.startsWith("/api/corpus/works/") ||
+        req.method === "DELETE"
+      ) {
+        return Response.json({}, { status: 500 });
+      }
+      return (
+        defaultReadResponse(url.pathname) ?? Response.json({}, { status: 404 })
+      );
+    });
+
+    const screen = await renderApp(runtime);
+    await expect
+      .element(screen.getByText('Could not load Scripture passage "Ps.23".'))
+      .toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Confessions" }));
+    await expect
+      .element(screen.getByText("Could not load this corpus passage."))
+      .toBeVisible();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove Confessions" }),
+    );
+    await expect
+      .element(screen.getByText("Could not remove workspace item."))
+      .toBeVisible();
+  });
+
+  it("maps workspace document tabs and resolves adjacent targets across edge cases", () => {
+    expect(resolveWorkspaceAdjacentTarget(undefined, "prev")).toBeNull();
+
+    const baseWorkUnit = {
+      status: "work-unit" as const,
+      response: {
+        work: {
+          source: "bible" as const,
+          workId: "w-1",
+          title: "Work One",
+          collection: "col",
+          collectionName: "Collection",
+          authorId: "auth",
+          authorName: "Author",
+          credit: "Public domain",
+          era: "early",
+          eraLabel: "Early",
+          traditions: [],
+          passageCount: 1,
+        },
+        unitKey: "u-2",
+        title: "Unit Two",
+        sectionPath: ["Unit Two"],
+        editorial: false,
+        blocks: [],
+        notes: [],
+        scripRefs: [],
+        prevUnitKey: null,
+        nextUnitKey: "u-3",
+      },
+    };
+    expect(resolveWorkspaceAdjacentTarget(baseWorkUnit, "prev")).toBeNull();
+    expect(resolveWorkspaceAdjacentTarget(baseWorkUnit, "next")).toEqual({
+      kind: "work-unit",
+      source: "ccel",
+      workId: "w-1",
+      unitKey: "u-3",
+    });
+
+    const tabs = mapWorkspaceTabItems(
+      [
+        {
+          kind: "corpus",
+          id: "doc-loading",
+          title: "Loading Doc",
+          subtitle: "Fallback Sub",
+          target: { kind: "scripture", ref: "Ps.23" },
+          updatedAt: "2026-12-20T14:00:00.000Z",
+        },
+        {
+          kind: "corpus",
+          id: "doc-loaded",
+          title: "Loaded Doc",
+          subtitle: "Item Sub",
+          target: {
+            kind: "work-unit",
+            source: "ccel",
+            workId: "w-1",
+            unitKey: "u-2",
+          },
+          updatedAt: "2026-12-20T14:00:00.000Z",
+        },
+      ],
+      new Map([["doc-loaded", baseWorkUnit]]),
+      [],
+    );
+    expect(tabs[0]).toEqual({
+      kind: "document",
+      id: "doc-loading",
+      title: "Loading Doc",
+      subtitle: "Fallback Sub",
+      isLoading: true,
+      blocks: [],
+    });
+    expect(tabs[1]).toMatchObject({
+      kind: "document",
+      id: "doc-loaded",
+      subtitle: "Work One, Early",
+    });
   });
 });

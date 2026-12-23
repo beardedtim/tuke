@@ -1,98 +1,232 @@
 {
   "schemaVersion": 1,
-  "treeHash": "f597953ebc49022d95c05c96272c1aa2377db5c0c1e3fe4624b685925f504dcd",
-  "generatedAt": "2026-12-23T04:46:30.000Z",
-  "authorSessionId": "0571515b-f61f-4c54-b672-a45bee283167",
-  "title": "Harden verification harness for CI parity and browser stability",
-  "lead": "Sorts mutants deterministically, rejects non-portable mutant:* citations in walkthrough and attestation validation, and caps local browser Stryker concurrency at 4 workers.",
+  "treeHash": "01cb1dd6ee19fef235c3e786d28223fb0b184d3da2971220377c9d5f88a0ba6c",
+  "generatedAt": "2026-12-23T15:16:56.191Z",
+  "authorSessionId": "0e3066db-e27b-4ed9-bb6a-29f5e5ecd5b9",
+  "title": "Add Corpus Reading and Searching UI (/library and Workspace Reader)",
+  "lead": "Implements Epic 4 across @tuke/components, @tuke/widgets, @tuke/features, and apps/web: domain-agnostic editorial reading/outline/filter primitives, isolated corpus search and reader widgets, mixed note and primary-text workspace tabs with one-click quotation, and the dedicated /library screen with full-stack desktop and mobile Playwright E2E coverage.",
   "flow": [
     {
-      "title": "proof-collect",
-      "sub": "scripts/proof-collect.mjs",
-      "note": "Sort mutants deterministically before M-01..M-N",
+      "title": "@tuke/components",
+      "sub": "ReadingArticle, OutlineTree, FacetFilterBar",
+      "note": "Editorial typography, inline footnotes, keyboard outline, filter chips.",
       "tone": "neutral"
     },
     {
-      "title": "proof-validate",
-      "sub": "scripts/proof-validate.mjs",
-      "note": "Reject mutant:* in claims and scorecard refs",
+      "title": "@tuke/widgets",
+      "sub": "CorpusSearch, CorpusReader, WorkspacePane",
+      "note": "Strict Context Contracts, XSS-safe highlights, mixed note and text tabs.",
       "tone": "neutral"
     },
     {
-      "title": "diff-mutations",
-      "sub": "scripts/check-diff-mutations.mjs",
-      "note": "Cap local browser Stryker concurrency to 4",
+      "title": "@tuke/features",
+      "sub": "CorpusLibraryFeature & Desk Nav",
+      "note": "Split desktop and drill-down mobile layouts with 3-way top-level nav.",
+      "tone": "neutral"
+    },
+    {
+      "title": "apps/web",
+      "sub": "/library & SessionsDeskScreen",
+      "note": "Deep-link routes, abortable corpus calls, SSE corpus tabs, quote into note.",
       "tone": "neutral"
     }
   ],
   "claims": [
     {
-      "id": "c-deterministic-mutants",
+      "id": "c-domain-agnostic-components",
       "status": "verified",
-      "title": "Mutant IDs sort deterministically across shard orderings",
-      "summary": "linkMutantsToEdits sorts a shallow copy of rawMutants by file, line, column, mutator, original, and replacement before assigning M-01..M-N.",
-      "evidenceIds": ["loki:service_name=tuke-api"],
-      "chapterId": "ch-deterministic-mutants",
-      "proofNote": "Verified by 65 passing script unit tests including out-of-order rawMutants equivalence checks in scripts/proof.test.mjs and clean full task verify run."
+      "title": "Domain-agnostic reader, outline, and facet filter primitives pass WCAG and architecture gates",
+      "summary": "ReadingArticle, OutlineTree, FacetFilterBar, and six new glyphs live in @tuke/components with zero theological or session vocabulary, inline footnote disclosure, and keyboard navigation.",
+      "evidenceIds": [
+        "test:reading-article/ReadingArticle.test.tsx:13"
+      ],
+      "chapterId": "ch-components",
+      "proofNote": "Chromium browser unit tests verify all block types, inline footnote toggles, quote callbacks, and axe WCAG 2.1 AA compliance while check-architecture confirms zero domain leaks."
     },
     {
-      "id": "c-portable-evidence-validation",
+      "id": "c-isolated-corpus-widgets",
       "status": "verified",
-      "title": "Non-portable mutant:* references fail locally before CI",
-      "summary": "validateWalkthrough and validateAttestation reject mutant:* evidenceIds with an actionable error listing portable prefixes while keeping mutant:* valid in facts.",
-      "evidenceIds": ["preview:desktop-light-sessions-home", "audit:axe-desktop-chromium-sessions-home"],
-      "chapterId": "ch-portable-evidence",
-      "proofNote": "Verified by unit tests in scripts/proof.test.mjs covering mutant:* rejection on both claims and scorecard items plus acceptance of all 7 portable prefixes."
+      "title": "CorpusSearchWidget, CorpusReaderWidget, and mixed WorkspacePaneWidget obey strict Context Contracts",
+      "summary": "Corpus search renders XSS-safe mark highlights and facet filters; CorpusReaderWidget composes ReadingArticle and OutlineTree; WorkspacePaneWidget renders notes and primary texts side by side without importing sibling widgets.",
+      "evidenceIds": [
+        "test:corpus-search/CorpusSearchWidget.test.tsx:107",
+        "test:corpus-search/CorpusSearchWidget.test.tsx:98",
+        "test:corpus-reader/CorpusReaderWidget.test.tsx:201",
+        "test:corpus-reader/CorpusReaderWidget.test.tsx:79",
+        "test:corpus-reader/CorpusReaderWidget.test.tsx:88",
+        "test:workspace-pane/WorkspacePaneWidget.test.tsx:26"
+      ],
+      "chapterId": "ch-widgets",
+      "proofNote": "Browser tests verify missing-provider throws, XSS-safe snippet highlighting, translation switching, mobile outline drawer, mixed note and document tabs, and quoteIntoNote callbacks."
     },
     {
-      "id": "c-browser-stryker-concurrency",
+      "id": "c-library-feature-and-nav",
       "status": "verified",
-      "title": "Local browser Stryker runs cap concurrency at 4 workers",
-      "summary": "resolveStrykerConcurrency accepts isBrowser and caps local browser packages at 4 while preserving Node defaults, CI behavior, and TUKE_STRYKER_CONCURRENCY overrides.",
-      "evidenceIds": ["trace:87a624ebfcab0701c7a494fb9ba32b40"],
-      "chapterId": "ch-browser-concurrency",
-      "proofNote": "Verified by unit tests in scripts/verification-scripts.test.mjs and full task verify passing all 65 script tests and 12 Playwright E2E tests."
+      "title": "CorpusLibraryFeature and updated desk features provide consistent desktop and mobile navigation",
+      "summary": "CorpusLibraryFeature adapts into search and reader widget contexts via useStableActions with split desktop and drill-down mobile layouts; Sessions, Journals, and Library share consistent navigation.",
+      "evidenceIds": [
+        "test:corpus-library/CorpusLibraryFeature.test.tsx:159",
+        "test:corpus-library/CorpusLibraryFeature.test.tsx:168",
+        "test:corpus-library/CorpusLibraryFeature.test.tsx:322"
+      ],
+      "chapterId": "ch-features",
+      "proofNote": "Desktop and mobile viewport browser tests verify provider throws, landmark structure, search-to-reader drill-down, and 3-way sidebar navigation with zero axe violations."
+    },
+    {
+      "id": "c-library-screen-and-workspace-quotation",
+      "status": "verified",
+      "title": "Deep-linked /library screen and SessionsDeskScreen workspace quotation work end to end",
+      "summary": "Users can search the corpus, open results on /library, jump to Scripture references, open passages into a session workspace, and quote passages into persistent study notes across light and dark themes on desktop and mobile.",
+      "evidenceIds": [
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:1204",
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:283",
+        "preview:desktop-dark-corpus-library",
+        "preview:desktop-light-corpus-library",
+        "preview:mobile-dark-corpus-library",
+        "preview:mobile-light-corpus-library",
+        "audit:axe-desktop-chromium-corpus-library-reader-initial-theme",
+        "audit:axe-desktop-chromium-corpus-library-reader-toggled-theme",
+        "audit:axe-mobile-chromium-corpus-library-reader-initial-theme",
+        "audit:axe-mobile-chromium-corpus-library-reader-toggled-theme",
+        "audit:layout-desktop-chromium-corpus-library-reader-initial-theme",
+        "audit:layout-desktop-chromium-corpus-library-reader-toggled-theme",
+        "audit:layout-mobile-chromium-corpus-library-reader-initial-theme",
+        "audit:layout-mobile-chromium-corpus-library-reader-toggled-theme",
+        "loki:service_name=tuke-api",
+        "loki:service_name=tuke-web"
+      ],
+      "chapterId": "ch-screens-and-routes",
+      "proofNote": "Unit, integration, and full-stack Playwright E2E tests confirm search, reading, open-in-session, quote persistence across reload, WCAG 2.1 AA in light and dark modes, zero horizontal overflow, and clean LGTM telemetry."
     }
   ],
   "chapters": [
     {
-      "id": "ch-deterministic-mutants",
+      "id": "ch-components",
       "order": 1,
-      "title": "Sort mutants deterministically before assigning IDs",
-      "prose": "Edit 5 adds compareStrings and sortMutantsDeterministically in scripts/proof-collect.mjs so linkMutantsToEdits assigns identical M-01..M-N IDs regardless of Stryker shard or input ordering, while preserving the existing facts.schema.json format.",
-      "editIds": ["chg_e714a9b4f2df"]
-    },
-    {
-      "id": "ch-portable-evidence",
-      "order": 2,
-      "title": "Reject non-portable mutant:* refs in walkthrough and attestation",
-      "prose": "Edits 6 to 9 add validatePortableEvidenceRefs in scripts/proof-validate.mjs so both walkthrough claims and attestation scorecard items reject sequential mutant:M-* IDs with guidance toward portable prefixes. Edits 10 to 17 update fixtures and add unit tests in scripts/proof.test.mjs.",
+      "title": "Domain-agnostic reading, outline, and filter primitives",
+      "prose": "Adds six decorative SVG glyphs and three reusable @tuke/components primitives (ReadingArticle, OutlineTree, FacetFilterBar) using editorial serif typography, accessible inline footnote disclosure, keyboard tree navigation, and declarative pressed-state filter chips without any domain vocabulary.",
       "editIds": [
-        "chg_6300c70de67c",
-        "chg_86b01c29f800",
-        "chg_3ecc01f903ae",
-        "chg_99ef4f53f63f",
-        "chg_68bc75bcfed4",
-        "chg_53f6915eff68",
-        "chg_0bafa2fe9db7",
-        "chg_4d62fea97c82",
-        "chg_73de64ce834e",
-        "chg_83cb8222933c",
-        "chg_fee97541ccf2",
-        "chg_9cdd4ef151eb"
+        "chg_184e48eb686b",
+        "chg_deab537a6c2c",
+        "chg_b6be4cb3e480",
+        "chg_849d0346443a",
+        "chg_b98e9e9cfb4f",
+        "chg_026083c41250"
       ]
     },
     {
-      "id": "ch-browser-concurrency",
-      "order": 3,
-      "title": "Cap local Stryker concurrency for browser packages",
-      "prose": "Edits 1 to 4 extend resolveStrykerConcurrency in scripts/check-diff-mutations.mjs with an isBrowser option capping local browser runs at 4 workers and move resolution inside the per-package loop after detectNodeVitestPool. Edit 18 adds unit tests in scripts/verification-scripts.test.mjs.",
+      "id": "ch-widgets",
+      "order": 2,
+      "title": "Isolated corpus search, reader, and mixed workspace widgets",
+      "prose": "Introduces CorpusSearchWidget and CorpusReaderWidget with strict 6-export Context Contracts, XSS-safe mark highlighting, and responsive desktop/mobile outlines. Upgrades WorkspacePaneWidget to compose ReadingArticle directly alongside RichTextEditor with wrapping tabs, per-tab removal, and Quote into note actions.",
       "editIds": [
-        "chg_efe21270a4fd",
-        "chg_9f49b9e67005",
-        "chg_a3edc98d0223",
-        "chg_bae1155f67cd",
-        "chg_a4b804ece019"
+        "chg_122d7f78871f",
+        "chg_06911b1bf4ff",
+        "chg_1e6307548acb",
+        "chg_4d5d524d15fb",
+        "chg_4a9ff22b15fb",
+        "chg_a4a160072d5e",
+        "chg_60a0472b269a",
+        "chg_cdf6b634e156",
+        "chg_3e2ea8043ac6",
+        "chg_15e2a0b571e7"
+      ]
+    },
+    {
+      "id": "ch-features",
+      "order": 3,
+      "title": "CorpusLibraryFeature and consistent 3-way desk navigation",
+      "prose": "Builds CorpusLibraryFeature to compose search and reader widgets behind SidebarLayout with desktop split panes and mobile drill-down navigation. Updates AssistantDeskFeature and JournalsDeskFeature with Library navigation and mixed workspace item contracts while keeping stable action keys across renders.",
+      "editIds": [
+        "chg_322dc951bbed",
+        "chg_2e029c85f11c",
+        "chg_fc7a98ed7534",
+        "chg_64446b6c8c64",
+        "chg_6ebfb61f48bd",
+        "chg_bd9fe9a31648",
+        "chg_8a65791b305e",
+        "chg_1505507328dd",
+        "chg_b05011050243",
+        "chg_913f519c4a03",
+        "chg_9af40e9afa5b"
+      ]
+    },
+    {
+      "id": "ch-screens-and-routes",
+      "order": 4,
+      "title": "Library deep-link routes, CorpusLibraryScreen, and SessionsDeskScreen",
+      "prose": "Registers /library deep-link routes, implements CorpusLibraryScreen with pure helpers and corpusLibraryReducer backed by abortable Effect fibers, adds shared corpus block and quotation mappers in apps/web/src/lib, and wires SessionsDeskScreen to load corpus workspace tabs, switch translations, remove tabs, and quote passages into persistent study notes.",
+      "editIds": [
+        "chg_b651d595d395",
+        "chg_5e2deba3b166",
+        "chg_4302bd4572c5",
+        "chg_d213de66a769",
+        "chg_0b949f27c4df",
+        "chg_b6d8acb4a2ac",
+        "chg_c58611eaaed4",
+        "chg_dd6fde84d5dd",
+        "chg_c75c027f7a92",
+        "chg_cb94d1006f69",
+        "chg_3de0cf607541",
+        "chg_998ff561a715",
+        "chg_239be50a8521",
+        "chg_93b21afedf04",
+        "chg_d0a4ae17799d",
+        "chg_47247a9f483d",
+        "chg_7a4292fa4a4e",
+        "chg_9479317e9f38",
+        "chg_f593a96f1c28",
+        "chg_adcd022a7c4f",
+        "chg_d031404a63d7",
+        "chg_82273cb399d0",
+        "chg_fcc0f02e9721"
+      ]
+    },
+    {
+      "id": "ch-tests-and-e2e",
+      "order": 5,
+      "title": "Chromium browser unit tests and full-stack Playwright E2E coverage",
+      "prose": "Adds vitest-browser-react tests for every new component, widget, feature, reducer, mapper, and screen plus desktop and mobile Playwright E2E coverage for /library search, reader light/dark WCAG audits, Open in session workspace, and persistent Quote into note workflows.",
+      "editIds": [
+        "chg_0a823fb0d00e",
+        "chg_1f3c99c2e3de",
+        "chg_1bfa3d9d1a8f",
+        "chg_b27949daff61",
+        "chg_8b7e1666090e",
+        "chg_0bdfe6c2661c",
+        "chg_eb4e3d6d0279",
+        "chg_841d1d7d0f5b",
+        "chg_096efbd847c7",
+        "chg_488a0ebb8c7f",
+        "chg_727d0a7c9b80",
+        "chg_b716befc48b5",
+        "chg_eb8b6f664921",
+        "chg_2709f9f9b28d",
+        "chg_f9f97de88adb",
+        "chg_62999721cb97",
+        "chg_1e9072d2c439",
+        "chg_ffff23e68ded",
+        "chg_29d951afab10",
+        "chg_367612034963",
+        "chg_791b2e77ba24",
+        "chg_bda0e2a00226",
+        "chg_97f2501a8f90",
+        "chg_eebbc0400c51",
+        "chg_f57174160d3d",
+        "chg_6daa8e1e769c",
+        "chg_569a72734e8c",
+        "chg_ab1c66529ae4",
+        "chg_97016e311d09",
+        "chg_71ffa3a7b7e7",
+        "chg_aca267805357",
+        "chg_747a92039e3b",
+        "chg_fff075855938",
+        "chg_9da519d9b921",
+        "chg_d15cdaf56e70",
+        "chg_3c3fbe50522a",
+        "chg_a7760c075d98",
+        "chg_03703fec5d15",
+        "chg_257d197b528c"
       ]
     }
   ]

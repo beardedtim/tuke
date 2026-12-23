@@ -2,6 +2,7 @@ import { flushSync } from "react-dom";
 import { type AroundNavHandler, Redirect, Route, Router, Switch } from "wouter";
 import type { ApiRuntime } from "./api";
 import { AdminHealthScreen } from "./screens/admin-health/AdminHealthScreen";
+import { CorpusLibraryScreen } from "./screens/corpus-library/CorpusLibraryScreen";
 import { JournalsDeskScreen } from "./screens/journals-desk/JournalsDeskScreen";
 import { SessionsDeskScreen } from "./screens/sessions-desk/SessionsDeskScreen";
 import { AppShell } from "./shell/AppShell";
@@ -20,6 +21,30 @@ export function buildSessionPath(sessionId: string): string {
 
 export function buildJournalPath(journalId: string): string {
   return `/journals/${encodeURIComponent(journalId)}`;
+}
+
+export function buildLibraryPath(): string {
+  return "/library";
+}
+
+export function buildLibraryScripturePath(
+  translation: string,
+  book: string,
+  chapter: number | string,
+): string {
+  return `/library/bible/${encodeURIComponent(translation)}/${encodeURIComponent(book)}/${encodeURIComponent(String(chapter))}`;
+}
+
+export function buildLibraryWorkPath(source: string, workId: string): string {
+  return `/library/${encodeURIComponent(source)}/${encodeURIComponent(workId)}`;
+}
+
+export function buildLibraryWorkUnitPath(
+  source: string,
+  workId: string,
+  unitKey: string,
+): string {
+  return `/library/${encodeURIComponent(source)}/${encodeURIComponent(workId)}/${encodeURIComponent(unitKey)}`;
 }
 
 function prefersReducedMotion(): boolean {
@@ -68,6 +93,18 @@ export function AppRoutes({ runtime }: AppRoutesProps) {
         <Switch>
           <Route path="/admin">
             <AdminHealthScreen runtime={runtime} />
+          </Route>
+          <Route path="/library/bible/:translation/:book/:chapter">
+            <CorpusLibraryScreen runtime={runtime} />
+          </Route>
+          <Route path="/library/:source/:workId/:unitKey">
+            <CorpusLibraryScreen runtime={runtime} />
+          </Route>
+          <Route path="/library/:source/:workId">
+            <CorpusLibraryScreen runtime={runtime} />
+          </Route>
+          <Route path="/library">
+            <CorpusLibraryScreen runtime={runtime} />
           </Route>
           <Route path="/journals/:journalId">
             <JournalsDeskScreen runtime={runtime} />
