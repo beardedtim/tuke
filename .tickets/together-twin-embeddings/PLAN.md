@@ -1,5 +1,7 @@
 # Epic 2: Together Embeddings Digital Twin (`aimock` | `ollama`) & Hybrid RRF Search
 
+> **Status: Completed.** All tickets (`01`–`02`) are implemented and merged on `main` (PR #8, `6a7d8bc`).
+
 - **Recommended Branch:** `feat/together-twin-embeddings`
 - **Depends on:** [`../corpus-foundation/PLAN.md`](../corpus-foundation/PLAN.md)
 - **Unlocks:** Semantic/hybrid retrieval in [`../corpus-api-and-assistant/PLAN.md`](../corpus-api-and-assistant/PLAN.md) and [`../corpus-ui/PLAN.md`](../corpus-ui/PLAN.md)
