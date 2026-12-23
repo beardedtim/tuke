@@ -738,11 +738,24 @@ describe("check-diff-mutations scoping, concurrency, sharding, and merging", () 
 
   it("computes hardware-aware Stryker concurrency and honors override env", () => {
     assert.equal(resolveStrykerConcurrency({}, 16), 12);
+    assert.equal(resolveStrykerConcurrency({}, 16, { isBrowser: false }), 12);
     assert.equal(resolveStrykerConcurrency({}, 4), 2);
+    assert.equal(resolveStrykerConcurrency({}, 16, { isBrowser: true }), 4);
+    assert.equal(resolveStrykerConcurrency({}, 4, { isBrowser: true }), 2);
     assert.equal(resolveStrykerConcurrency({ CI: "true" }, 4), 4);
+    assert.equal(
+      resolveStrykerConcurrency({ CI: "true" }, 4, { isBrowser: true }),
+      4,
+    );
     assert.equal(resolveStrykerConcurrency({ CI: "true" }, 1), 2);
     assert.equal(
       resolveStrykerConcurrency({ TUKE_STRYKER_CONCURRENCY: "6" }, 16),
+      6,
+    );
+    assert.equal(
+      resolveStrykerConcurrency({ TUKE_STRYKER_CONCURRENCY: "6" }, 16, {
+        isBrowser: true,
+      }),
       6,
     );
     assert.equal(

@@ -29,7 +29,7 @@ After `task verify` passes and writes `.verification/<treeHash>/facts.json`, run
 
 - Set `treeHash` to the exact `facts.treeHash` and `authorSessionId` to your active agent session ID (`OPENCODE_SESSION_ID` or `ANTIGRAVITY_CONVERSATION_ID`).
 - **100% edit accounting:** Assign every `facts.edits[].id` (`chg_*`) to exactly one execution-ordered chapter in `chapters[].editIds` (no unexplained edits, no duplicates, no invented IDs). Use plain language (`Edit 1`, `edits` - never `hunk`/`hunks`, and avoid em dashes `—`).
-- **Verifiable acceptance claims:** Populate `claims[]` citing only real IDs from `facts.evidenceIndex` (`test:*`, `e2e:*`, `mutant:*`, `trace:*`, `loki:*`, `preview:*`, `audit:*`, `workflow:*`) and linking each claim to a valid `chapterId`.
+- **Verifiable acceptance claims:** Populate `claims[]` citing only real, portable IDs from `facts.evidenceIndex` (`test:*`, `e2e:*`, `trace:*`, `loki:*`, `preview:*`, `audit:*`, `workflow:*`) and linking each claim to a valid `chapterId`.
 - Run `pnpm proof:render` (`task proof:render`) to validate `walkthrough.json` against `facts.json`, render the explained code tour into `.verification/<treeHash>/index.html`, and sync `.proof/walkthrough.json` before spawning `verifier`. The CLI exits non-zero with itemized errors if `walkthrough.json` is missing or invalid (pass `--allow-missing-walkthrough` for Stage 1 previews).
 
 ### 3. Run an independent adversarial review (`verifier` subagent)
@@ -109,7 +109,7 @@ Structure your completion summary with:
    ```
 
    Rules enforced by `pnpm verify:attest`:
-   - `evidenceIds` must only cite IDs present in `.verification/<treeHash>/facts.json.evidenceIndex` (use `[]` if none apply).
+   - `evidenceIds` must only cite portable IDs (`test:*`, `e2e:*`, `trace:*`, `loki:*`, `preview:*`, `audit:*`, `workflow:*`, never `mutant:*`) present in `.verification/<treeHash>/facts.json.evidenceIndex` (use `[]` if none apply).
    - `status: "PASS"` requires `blockingFindings: []` and zero scorecard rows marked `"FAIL"` or `"WAIT"`.
    - `sessionId` must match the active agent session ID (`OPENCODE_SESSION_ID` or `ANTIGRAVITY_CONVERSATION_ID`, available via `pnpm exec node -p "process.env.OPENCODE_SESSION_ID ?? process.env.ANTIGRAVITY_CONVERSATION_ID ?? ''"`) and differ from `runnerSessionId`.
    - Record `"FAIL"` with populated `blockingFindings` (`location`, `category`, `summary`, `requiredEvidence`) whenever any blocking issue remains.

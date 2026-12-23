@@ -346,7 +346,9 @@ export function parseMutationCliArgs(argv, env = process.env) {
 export function resolveStrykerConcurrency(
   env = process.env,
   cpus = availableParallelism(),
+  options = {},
 ) {
+  const { isBrowser = false } = options;
   const overrideRaw = env.TUKE_STRYKER_CONCURRENCY;
   if (typeof overrideRaw === "string" && /^[1-9][0-9]*$/u.test(overrideRaw)) {
     return Number(overrideRaw);
@@ -354,7 +356,8 @@ export function resolveStrykerConcurrency(
   if (env.CI === "true") {
     return Math.max(2, cpus);
   }
-  return Math.min(12, Math.max(2, cpus - 2));
+  const maxLocal = isBrowser ? 4 : 12;
+  return Math.min(maxLocal, Math.max(2, cpus - 2));
 }
 
 export function detectNodeVitestPool(rootDir, pkgDir) {
@@ -814,7 +817,6 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
     () => computeWorkingTreeHash(rootDir).treeHash,
     "tuke-stryker-",
   );
-  const concurrency = resolveStrykerConcurrency();
   const totals = createMutationTotals();
   const reportPaths = [];
 
@@ -832,6 +834,11 @@ export function runDiffMutationCheck(rootDir = process.cwd(), options = {}) {
       const reportFile = join(tempRoot, `${slug}-mutation.json`);
       const configFile = join(tempRoot, `${slug}-stryker.config.json`);
       const vitestPool = detectNodeVitestPool(rootDir, pkgDir);
+      const concurrency = resolveStrykerConcurrency(
+        process.env,
+        availableParallelism(),
+        { isBrowser: vitestPool === undefined },
+      );
       const strykerConfig = {
         testRunner: "vitest",
         plugins: ["@stryker-mutator/vitest-runner"],

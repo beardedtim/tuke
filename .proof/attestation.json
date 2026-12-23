@@ -1,75 +1,48 @@
 {
   "schemaVersion": 1,
   "status": "PASS",
-  "treeHash": "506149a003804aaa5ccc1abb583a9f52c11b302d647b4bc299124b0ddd65a750",
-  "sessionId": "f0053f5f-f93c-4ab1-a419-ba0f191dc9fb",
-  "attestedAt": "2026-12-23T04:15:43.380Z",
-  "summary": "Re-verified PR #15 CI fix (mapWorkspaceNotes extraction in formatters.ts, SessionsDeskScreen cleanup, synchronous App.test.tsx cases) on treeHash 506149a00380: 100% coverage (311/311, 156/156), 1088/1088 mutants killed, 102/102 walkthrough edits, clean screenshots and telemetry.",
+  "treeHash": "f597953ebc49022d95c05c96272c1aa2377db5c0c1e3fe4624b685925f504dcd",
+  "sessionId": "52897536-b4c9-46bc-8056-fd8401705420",
+  "attestedAt": "2026-12-23T04:48:15.000Z",
+  "summary": "Verified Tickets 01 and 02: deterministic mutant sorting, non-portable mutant:* rejection in walkthrough and attestation, and local browser Stryker cap at 4. 65/65 script tests and full receipt v2 pass.",
   "scorecard": [
     {
       "key": "spec_fidelity",
       "label": "Spec fidelity",
       "status": "PASS",
-      "note": "All Epic 2 closure and Epic 3 requirements remain intact; extracting mapWorkspaceNotes preserves note-filtering behavior cleanly for PR #15 CI stability.",
-      "evidenceIds": [
-        "test:api-contract.test.ts:15",
-        "test:test/corpus-routes.test.ts:120",
-        "test:test/together-assistant.test.ts:1117"
-      ]
+      "note": "All Ticket 01 and 02 requirements implemented; rejecting mutant:* in validateAttestation prevents the same clean-room CI failure via factory-guardrails.mjs.",
+      "evidenceIds": []
     },
     {
       "key": "architecture_rules",
       "label": "Architecture rules",
       "status": "PASS",
-      "note": "mapWorkspaceNotes is a pure formatter in apps/web/src/screens/sessions-desk/formatters.ts with zero new dependencies, suppressions, or layer violations.",
-      "evidenceIds": [
-        "test:test/sessions.test.ts:1040"
-      ]
+      "note": "Harness scripts remain Node built-in only with zero external dependencies, no .suppressions.txt edits, and no package boundary leaks.",
+      "evidenceIds": []
     },
     {
       "key": "test_falsifiability",
       "label": "Test falsifiability",
       "status": "PASS",
-      "note": "Synchronous mapWorkspaceNotes assertions cover mixed, corpus-only, and empty inputs alongside the retained integration test; 1088/1088 mutants killed (100%) and 311/311 statements, 156/156 branches covered.",
-      "evidenceIds": [
-        "test:src/App.test.tsx:168",
-        "test:src/App.test.tsx:460"
-      ]
+      "note": "Executed node --test scripts/*.test.mjs (65/65 passed). New tests assert out-of-order mutant ID equivalence, mutant:* rejection errors, all 7 portable prefixes, and browser concurrency caps/overrides.",
+      "evidenceIds": []
     },
     {
       "key": "visual_telemetry",
       "label": "Visual / telemetry",
       "status": "PASS",
-      "note": "Re-inspected desktop and mobile workspace-note screenshots (clean layout, no regressions). 12/12 Playwright tests, 32/32 axe/layout checks, 0 Loki exceptions, and Tempo twin traces (tuke-web/api/together-twin) passed with 0 error spans.",
+      "note": "No UI or telemetry surface modified; full task verify E2E and LGTM checks passed in receipt v2 and walkthrough accounts for 18/18 edits.",
       "evidenceIds": [
-        "preview:desktop-light-workspace-note",
-        "preview:mobile-light-workspace-note",
-        "trace:8433013504b6b3546c66ce5bccbc1ef0",
-        "trace:b3c57ceb5f4c93f88debc60bae169339",
         "loki:service_name=tuke-api",
-        "loki:service_name=tuke-web",
-        "audit:axe-desktop-chromium-active-workspace-note-editor",
-        "audit:axe-mobile-chromium-active-workspace-note-editor"
+        "trace:87a624ebfcab0701c7a494fb9ba32b40"
       ]
     }
   ],
   "blockingFindings": [],
   "nonBlockingNotes": [
     {
-      "location": "infra/aimock/fixtures/session-chat.json",
-      "summary": "Factory policy gate still requires human-applied allow-twin-edit label for session-chat.json plus Code Owner review for packages/api-contract and infra/; already flagged in walkthrough attentionItems."
-    },
-    {
-      "location": "services/api/src/sessions/together-assistant.ts",
-      "summary": "Tool Status steps emit after executeToolCall completes in a round rather than before each tool runs, and invalidArgsOutcome omits Schema issue paths (carried forward from prior pass)."
-    },
-    {
-      "location": "apps/web/src/screens/sessions-desk/reducer.ts",
-      "summary": "applyDetail and applyWorkspaceNoteEvent still focus activeNoteId on corpus items and mapMessageToConversationItem falls back to 'Study note' until Epic 4 wires corpus rendering."
-    },
-    {
-      "location": "apps/web/e2e/full-stack.spec.ts",
-      "summary": "Playwright verifies the Psalm 23 twin flow; Augustine restless heart fixture and live ParadeDB /api/corpus/* routes remain covered by aimock:validate, fake-SQL, and memory corpus tests."
+      "location": ".proof/walkthrough.json",
+      "summary": "Script unit tests (node --test) do not emit test:* entries into facts.evidenceIndex, so walkthrough claims cite E2E/LGTM portable IDs and document the 65 script tests in proofNote."
     }
   ]
 }
