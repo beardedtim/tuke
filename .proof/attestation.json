@@ -1,43 +1,44 @@
 {
   "schemaVersion": 1,
   "status": "PASS",
-  "treeHash": "33931fe0ec37bf931f04c316a6c77844bac308c588366917080ac0d80c87a258",
-  "sessionId": "2ecd2cfa-ab38-4b6f-85a8-c3ba154ce86f",
-  "attestedAt": "2026-12-23T16:29:00.000Z",
-  "summary": "Verified docs+media change: README.md replaces stripped video tags with three valid WebP previews linked to existing HD MP4s, matching walkthrough.json and passing mechanical receipt v2.",
+  "treeHash": "bae57c921bbfe72dd70e934ca30ae89c85af48a30714f8856a057878b6d601d1",
+  "sessionId": "cdbb5d1b-34c8-4a9e-a1d6-6989c914fb63",
+  "attestedAt": "2026-12-23T16:48:30.000Z",
+  "summary": "Re-verified simplified formatEmbedProgress ETA calculation, Console DI, pure JSON stdout, walkthrough (10/10 edits), 100% coverage, and 100% mutation score (622/622).",
   "scorecard": [
     {
       "key": "spec_fidelity",
       "label": "Spec fidelity",
       "status": "PASS",
-      "note": "README.md uses animated WebP previews linked to the three existing 1280x720 HD MP4 recordings as requested.",
-      "evidenceIds": []
+      "note": "embed command logs prune count, run flags, per-batch progress with rate and ETA, and HNSW index status to stderr while keeping stdout JSON.",
+      "evidenceIds": [
+        "test:test/corpus-cli.test.ts:488"
+      ]
     },
     {
       "key": "architecture_rules",
       "label": "Architecture rules",
       "status": "PASS",
-      "note": "Docs and media only (README.md, .proof/walkthrough.json, 3 WebP assets); no source, config, or .suppressions.txt changes.",
+      "note": "Uses Effect Console.Console service with cons.error for stderr and preserves pure JSON stdout via Console.log. No leaks or top-level IO.",
       "evidenceIds": []
     },
     {
       "key": "test_falsifiability",
       "label": "Test falsifiability",
       "status": "PASS",
-      "note": "No test files modified; coverage and mutation gates skipped appropriately for non-code change while mechanical receipt v2 passes.",
-      "evidenceIds": []
+      "note": "Captures Console.error and asserts exact lines for default/full flags, HNSW created vs existing, and formatter edge cases; 100% coverage, 622/622 mutants killed.",
+      "evidenceIds": [
+        "test:test/corpus-cli.test.ts:488"
+      ]
     },
     {
       "key": "visual_telemetry",
       "label": "Visual / telemetry",
       "status": "PASS",
-      "note": "All 3 WebP previews are valid RIFF Web/P images inspected without initial white frames; E2E previews and LGTM telemetry are clean.",
+      "note": "CLI-only change with no UI or HTTP surface modified. Existing E2E traces and Loki service entries remain clean.",
       "evidenceIds": [
-        "preview:desktop-light-workspace-note",
-        "preview:desktop-light-journals-desk",
-        "preview:desktop-light-corpus-library",
-        "loki:service_name=tuke-api",
-        "loki:service_name=tuke-web"
+        "trace:455fd6149d62fbc3ec20358801a00c1f",
+        "loki:service_name=tuke-api"
       ]
     }
   ],

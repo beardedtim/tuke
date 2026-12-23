@@ -6,7 +6,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Console, Effect, Layer } from "effect";
 import { Command } from "effect/cli";
 import type { SqlClient } from "effect/sql";
-import { corpusCommand } from "../src/corpus/cli.ts";
+import { corpusCommand, formatEmbedProgress } from "../src/corpus/cli.ts";
 import { CorpusConfig } from "../src/corpus/config.ts";
 import {
   CorpusEmbedder,
@@ -35,12 +35,16 @@ const FakeEmbedderLayer = Layer.succeed(
 
 function makeCaptureConsole() {
   const lines: string[] = [];
+  const errors: string[] = [];
   const impl: Console.Console = Object.assign(Object.create(console), {
     log: (...args: ReadonlyArray<unknown>) => {
       lines.push(args.map(String).join(" "));
     },
+    error: (...args: ReadonlyArray<unknown>) => {
+      errors.push(args.map(String).join(" "));
+    },
   });
-  return { lines, impl };
+  return { lines, errors, impl };
 }
 
 function makeCliRunner(
@@ -59,7 +63,7 @@ function makeCliRunner(
       Effect.provide(layer),
       Effect.provideService(Console.Console, capture.impl),
     );
-  return { lines: capture.lines, exec };
+  return { lines: capture.lines, errors: capture.errors, exec };
 }
 
 describe("corpusCommand CLI", () => {
@@ -525,7 +529,7 @@ describe("corpusCommand CLI", () => {
           CorpusService.layerMemory({ documents: [] }),
           NodeServices.layer,
         );
-        const { lines, exec } = makeCliRunner(layer);
+        const { lines, errors, exec } = makeCliRunner(layer);
 
         // Full flags: --source, --limit, --batch-size, --prune, --build-index
         yield* exec([
@@ -549,6 +553,87 @@ describe("corpusCommand CLI", () => {
         assert.strictEqual(fullOut.report.embedded, 1);
         assert.strictEqual(fullOut.report.remaining, 0);
         assert.strictEqual(fullOut.indexBuilt, true);
+        assert.isTrue(
+          errors.some((e) => e === "[embed] pruned 2 orphan embedding(s)"),
+        );
+        assert.isTrue(
+          errors.some(
+            (e) =>
+              e ===
+              "[embed] starting profile=qwen3-4b batchSize=5 source=ccel limit=1",
+          ),
+        );
+        assert.isTrue(
+          errors.some((e) =>
+            e.startsWith("[embed] qwen3-4b: 1/1 (100.0%) | remaining=0"),
+          ),
+        );
+        assert.isTrue(
+          errors.some((e) => e === "[embed] ensuring HNSW index for qwen3-4b"),
+        );
+        assert.isTrue(errors.some((e) => e === "[embed] HNSW index created"));
+
+        // Existing HNSW index logs "already exists"
+        let hasIndexQueries = 0;
+        const existingIdxFake = makeFakeSqlLayer((sql) => {
+          hasIndexQueries += 1;
+          if (sql.includes("FROM pg_indexes")) {
+            return Effect.succeed([
+              { indexname: "corpus_embeddings_hnsw_idx" },
+            ]);
+          }
+          if (sql.includes("FROM pg_extension")) {
+            return Effect.succeed([{ nspname: "public" }]);
+          }
+          if (sql.includes("COUNT(e.passage_uuid)")) {
+            return Effect.succeed([{ embedded: 0, total: 0 }]);
+          }
+          return Effect.succeed([]);
+        });
+        const existingIdxRunner = makeCliRunner(
+          Layer.mergeAll(
+            existingIdxFake.layer,
+            FakeEmbedderLayer,
+            CorpusConfig.layerStatic("/tmp/nonexistent-cli-corpus"),
+            CorpusService.layerMemory({ documents: [] }),
+            NodeServices.layer,
+          ),
+        );
+        yield* existingIdxRunner.exec(["embed", "--build-index"]);
+        assert.isTrue(hasIndexQueries > 0);
+        assert.isTrue(
+          existingIdxRunner.errors.some(
+            (e) => e === "[embed] HNSW index already exists",
+          ),
+        );
+
+        assert.strictEqual(
+          formatEmbedProgress({
+            profile: "qwen3-4b",
+            embedded: 0,
+            remaining: 0,
+            seconds: 0,
+          }),
+          "[embed] qwen3-4b: 0/0 (100.0%) | remaining=0 | elapsed=0.0s | rate=0.0/s | eta=0s",
+        );
+        assert.strictEqual(
+          formatEmbedProgress({
+            profile: "qwen3-4b",
+            embedded: 50,
+            remaining: 150,
+            seconds: 10,
+          }),
+          "[embed] qwen3-4b: 50/200 (25.0%) | remaining=150 | elapsed=10.0s | rate=5.0/s | eta=30s",
+        );
+        assert.strictEqual(
+          formatEmbedProgress({
+            profile: "qwen3-4b",
+            embedded: 20,
+            remaining: 80,
+            seconds: 0,
+          }),
+          "[embed] qwen3-4b: 20/100 (20.0%) | remaining=80 | elapsed=0.0s | rate=0.0/s | eta=0s",
+        );
 
         const fullCountQ = fake.queries.find((q) =>
           q.sql.includes("COUNT(e.passage_uuid)"),
@@ -562,6 +647,7 @@ describe("corpusCommand CLI", () => {
 
         // Default flags omit pruned and indexBuilt and use default batchSize 32
         fake.queries.length = 0;
+        errors.length = 0;
         yield* exec(["embed"]);
         const defaultOut = JSON.parse(lines.pop() ?? "{}") as Record<
           string,
@@ -573,6 +659,9 @@ describe("corpusCommand CLI", () => {
           (defaultOut.report as { embedded: number }).embedded,
           0,
         );
+        assert.deepStrictEqual(errors, [
+          "[embed] starting profile=qwen3-4b batchSize=32",
+        ]);
         const defaultBatchQ = fake.queries.find((q) =>
           q.sql.includes("SELECT 1 FROM corpus_embeddings e"),
         );
