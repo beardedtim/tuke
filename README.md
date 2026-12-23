@@ -16,6 +16,34 @@
 
 `tuke` is a personal agent built around a single goal: growing as a disciple of Jesus. It pairs a React PWA with an Effect-powered API service to build generative UI on the fly and support theological research.
 
+## Feature demos
+
+These recordings were captured locally against ParadeDB (38,954 indexed passages across `ccel`, `bible`, `sefaria`, and `pseudepigrapha`) using the live Together.ai model (`zai-org/GLM-5.3-Flash`).
+
+### Sessions & study notes
+
+Starts a new session, prompts `tuke` to draft a study note on Luke 10:38–42 (Mary and Martha) with two practical takeaways, and streams the SSE reply alongside a side-by-side TipTap study note created automatically in the workspace pane. Notice the model also surfaces its own honest caveat when a verse lookup fails before falling back to opening the chapter directly.
+
+<video src=".docs/assets/videos/notes-demo.mp4" controls muted playsinline width="100%"></video>
+
+[Watch notes-demo.mp4](.docs/assets/videos/notes-demo.mp4) (19s, 1280×720)
+
+### Journals
+
+Switches to the `/journals` desk, creates a new journal entry with a title, optional subtitle, and body in the rich-text editor, waits for automatic persistence (`Saved`), and toggles dark and light themes.
+
+<video src=".docs/assets/videos/journals-demo.mp4" controls muted playsinline width="100%"></video>
+
+[Watch journals-demo.mp4](.docs/assets/videos/journals-demo.mp4) (22s, 1280×720)
+
+### Corpus search & library reader
+
+Opens `/library`, runs a BM25 keyword search for `"grace"` across 474 matching passages (CCEL, Bereshit Rabbah, and Babylonian Talmud), opens a result in the full reader with its table of contents, sends it to the active session workspace, and quotes it straight into the persistent study note.
+
+<video src=".docs/assets/videos/corpus-search-demo.mp4" controls muted playsinline width="100%"></video>
+
+[Watch corpus-search-demo.mp4](.docs/assets/videos/corpus-search-demo.mp4) (18s, 1280×720)
+
 ## Getting started
 
 ### Prerequisites
