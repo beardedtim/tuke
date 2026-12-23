@@ -53,6 +53,7 @@ export interface JournalsDeskActions {
   ) => void;
   readonly deleteJournal: (journalId: string) => void;
   readonly openSessions: () => void;
+  readonly openLibrary: () => void;
   readonly openAdmin: () => void;
 }
 
@@ -130,6 +131,12 @@ export function JournalsDeskFeature() {
       label: "Journals",
       isActive: true,
       onSelect: () => {},
+    },
+    {
+      id: "library",
+      label: "Library",
+      isActive: false,
+      onSelect: actions.openLibrary,
     },
   ];
 

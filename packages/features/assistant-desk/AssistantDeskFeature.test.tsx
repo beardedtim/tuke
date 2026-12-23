@@ -30,7 +30,7 @@ function makeBaseContract(): AssistantDeskContract {
     errorMessage: null,
     isWorkspaceOpen: true,
     noteSaveState: "saved",
-    activeNoteId: "note-1",
+    activeWorkspaceItemId: "note-1",
     sessions: [
       {
         id: "ses-1",
@@ -55,8 +55,9 @@ function makeBaseContract(): AssistantDeskContract {
         openedNotes: [{ id: "note-1", title: "Matthew 5 Notes" }],
       },
     ],
-    notes: [
+    workspaceItems: [
       {
+        kind: "note",
         id: "note-1",
         title: "Matthew 5 Notes",
         contentHtml: "<p>Blessed are the peacemakers.</p>",
@@ -73,13 +74,14 @@ function makeNoopActions(
     createSession: () => {},
     sendMessage: () => {},
     stopStreaming: () => {},
-    openWorkspaceNote: () => {},
+    openWorkspaceItem: () => {},
     toggleWorkspace: () => {},
     closeWorkspace: () => {},
     createNote: () => {},
     updateNoteTitle: () => {},
     updateNoteContent: () => {},
     openJournals: () => {},
+    openLibrary: () => {},
     openAdmin: () => {},
     ...overrides,
   };
@@ -122,7 +124,7 @@ describe("AssistantDeskFeature", () => {
         createSession: () => calls.push("createSession"),
         sendMessage: (text) => calls.push(`send:${text}`),
         stopStreaming: () => calls.push("stop"),
-        openWorkspaceNote: (id) => {
+        openWorkspaceItem: (id) => {
           calls.push(`openNote:${id}`);
           setWorkspaceOpen(true);
         },
@@ -132,6 +134,7 @@ describe("AssistantDeskFeature", () => {
         updateNoteTitle: (id, title) => calls.push(`title:${id}:${title}`),
         updateNoteContent: (id) => calls.push(`content:${id}`),
         openJournals: () => calls.push("openJournals"),
+        openLibrary: () => calls.push("openLibrary"),
         openAdmin: () => calls.push("openAdmin"),
       };
 
@@ -163,6 +166,9 @@ describe("AssistantDeskFeature", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Journals" }));
     expect(calls).toContain("openJournals");
+
+    await userEvent.click(screen.getByRole("button", { name: "Library" }));
+    expect(calls).toContain("openLibrary");
 
     await userEvent.click(
       screen.getByRole("button", { name: /Abiding in John 15/u }),

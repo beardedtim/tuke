@@ -1,48 +1,60 @@
 {
   "schemaVersion": 1,
   "status": "PASS",
-  "treeHash": "f597953ebc49022d95c05c96272c1aa2377db5c0c1e3fe4624b685925f504dcd",
-  "sessionId": "52897536-b4c9-46bc-8056-fd8401705420",
-  "attestedAt": "2026-12-23T04:48:15.000Z",
-  "summary": "Verified Tickets 01 and 02: deterministic mutant sorting, non-portable mutant:* rejection in walkthrough and attestation, and local browser Stryker cap at 4. 65/65 script tests and full receipt v2 pass.",
+  "treeHash": "f9cd7ae2a79f303abc59b680168e0c7e58d278d95ad287c321c10e351fc5574d",
+  "sessionId": "2711ccca-7f62-440b-b21f-34f348a03a75",
+  "attestedAt": "2026-12-23T07:30:00.000Z",
+  "summary": "All Epic 4 requirements, Context Contract stability (CorpusLibraryScreen useStableActions + useMemo), domain-agnostic @tuke/components boundaries, browser unit/E2E falsifiability, and desktop/mobile light/dark visual layouts pass.",
   "scorecard": [
     {
       "key": "spec_fidelity",
       "label": "Spec fidelity",
       "status": "PASS",
-      "note": "All Ticket 01 and 02 requirements implemented; rejecting mutant:* in validateAttestation prevents the same clean-room CI failure via factory-guardrails.mjs.",
-      "evidenceIds": []
+      "note": "All Epic 4 tickets implemented: ReadingArticle, OutlineTree, FacetFilterBar, CorpusSearchWidget, CorpusReaderWidget, mixed WorkspacePaneWidget with Quote into note, CorpusLibraryFeature, 3-way nav, /library routes, and full-stack E2E.",
+      "evidenceIds": [
+        "test:reading-article/ReadingArticle.test.tsx:13",
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:296"
+      ]
     },
     {
       "key": "architecture_rules",
       "label": "Architecture rules",
       "status": "PASS",
-      "note": "Harness scripts remain Node built-in only with zero external dependencies, no .suppressions.txt edits, and no package boundary leaks.",
-      "evidenceIds": []
+      "note": "Zero domain leaks in @tuke/components, zero sibling widget/feature imports, zero .suppressions.txt additions, exact 6-export Context Contracts, and stable action identity via useStableActions + useMemo in CorpusLibraryScreen.",
+      "evidenceIds": [
+        "test:corpus-search/CorpusSearchWidget.test.tsx:98",
+        "test:corpus-reader/CorpusReaderWidget.test.tsx:79",
+        "test:corpus-library/CorpusLibraryFeature.test.tsx:159"
+      ]
     },
     {
       "key": "test_falsifiability",
       "label": "Test falsifiability",
       "status": "PASS",
-      "note": "Executed node --test scripts/*.test.mjs (65/65 passed). New tests assert out-of-order mutant ID equivalence, mutant:* rejection errors, all 7 portable prefixes, and browser concurrency caps/overrides.",
-      "evidenceIds": []
+      "note": "Chromium browser unit tests verify missing-provider throws, XSS-safe snippet highlighting, collapsible filter disclosure, keyboard outline nav, error paths, axe WCAG checks, and full-stack Playwright E2E persistence across reload.",
+      "evidenceIds": [
+        "test:corpus-search/CorpusSearchWidget.test.tsx:107",
+        "test:corpus-reader/CorpusReaderWidget.test.tsx:88",
+        "test:workspace-pane/WorkspacePaneWidget.test.tsx:26"
+      ]
     },
     {
       "key": "visual_telemetry",
       "label": "Visual / telemetry",
       "status": "PASS",
-      "note": "No UI or telemetry surface modified; full task verify E2E and LGTM checks passed in receipt v2 and walkthrough accounts for 18/18 edits.",
+      "note": "Updated desktop light/dark /library screenshots show search results cleanly above the fold beside Contents and editorial reader; mobile light/dark screenshots, WCAG 2.1 AA audits, and LGTM telemetry are all clean.",
       "evidenceIds": [
+        "preview:desktop-light-corpus-library",
+        "preview:desktop-dark-corpus-library",
+        "preview:mobile-light-corpus-library",
+        "preview:mobile-dark-corpus-library",
+        "audit:axe-desktop-chromium-corpus-library-reader-initial-theme",
+        "audit:axe-desktop-chromium-corpus-library-reader-toggled-theme",
         "loki:service_name=tuke-api",
-        "trace:87a624ebfcab0701c7a494fb9ba32b40"
+        "loki:service_name=tuke-web"
       ]
     }
   ],
   "blockingFindings": [],
-  "nonBlockingNotes": [
-    {
-      "location": ".proof/walkthrough.json",
-      "summary": "Script unit tests (node --test) do not emit test:* entries into facts.evidenceIndex, so walkthrough claims cite E2E/LGTM portable IDs and document the 65 script tests in proofNote."
-    }
-  ]
+  "nonBlockingNotes": []
 }

@@ -64,6 +64,11 @@ export type SessionDeskAction =
   | { readonly type: "noteFocused"; readonly noteId: string }
   | { readonly type: "workspaceToggled" }
   | { readonly type: "workspaceClosed" }
+  | {
+      readonly type: "workspaceItemDeleted";
+      readonly deletedId: string;
+      readonly activeWorkspaceItemId: string | null;
+    }
   | { readonly type: "noteCreated"; readonly note: WorkspaceItem }
   | {
       readonly type: "noteTitleEdited";
@@ -283,6 +288,21 @@ export function sessionDeskReducer(
       return { ...state, isWorkspaceOpen: !state.isWorkspaceOpen };
     case "workspaceClosed":
       return { ...state, isWorkspaceOpen: false };
+    case "workspaceItemDeleted": {
+      const nextItems = state.workspaceItems.filter(
+        (item) => item.id !== action.deletedId,
+      );
+      return {
+        ...state,
+        workspaceItems: nextItems,
+        activeNoteId: action.activeWorkspaceItemId ?? nextItems[0]?.id ?? null,
+        sessions: state.sessions.map((s) =>
+          s.id === state.activeSessionId
+            ? { ...s, workspaceItemCount: nextItems.length }
+            : s,
+        ),
+      };
+    }
     case "noteCreated":
       return {
         ...state,
@@ -327,5 +347,7 @@ export function sessionDeskReducer(
             : item,
         ),
       };
+    default:
+      return state;
   }
 }

@@ -62,6 +62,7 @@ function makeRecordedJournalActions(calls: string[]): JournalsDeskActions {
     updateJournalContent: () => {},
     deleteJournal: () => {},
     openSessions: () => calls.push("openSessions"),
+    openLibrary: () => calls.push("openLibrary"),
     openAdmin: () => calls.push("openAdmin"),
   };
 }
@@ -120,6 +121,7 @@ describe("JournalsDeskFeature", () => {
         },
         deleteJournal: (id) => calls.push(`delete:${id}`),
         openSessions: () => calls.push("openSessions"),
+        openLibrary: () => calls.push("openLibrary"),
         openAdmin: () => calls.push("openAdmin"),
       };
 
@@ -152,6 +154,9 @@ describe("JournalsDeskFeature", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Sessions" }));
     expect(calls).toContain("openSessions");
+
+    await userEvent.click(screen.getByRole("button", { name: "Library" }));
+    expect(calls).toContain("openLibrary");
 
     await userEvent.click(
       screen.getByRole("button", { name: "System health" }),
@@ -285,6 +290,10 @@ describe("JournalsDeskFeature", () => {
     await userEvent.click(screen.getByRole("button", { name: "Journals" }));
     await userEvent.click(screen.getByRole("button", { name: "Sessions" }));
     expect(calls).toContain("openSessions");
+
+    await userEvent.click(screen.getByRole("button", { name: "Journals" }));
+    await userEvent.click(screen.getByRole("button", { name: "Library" }));
+    expect(calls).toContain("openLibrary");
 
     const results = await axe.run(document.body);
     expect(results.violations).toEqual([]);
