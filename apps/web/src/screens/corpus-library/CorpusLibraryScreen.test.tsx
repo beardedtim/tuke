@@ -1202,6 +1202,10 @@ describe("CorpusLibraryScreen", () => {
   });
 
   it("transitions corpusLibraryReducer deterministically across all actions", () => {
+    expect(INITIAL_CORPUS_LIBRARY_STATE.selectedSources).toEqual([]);
+    expect(INITIAL_CORPUS_LIBRARY_STATE.isLoadingReader).toBe(false);
+    expect(INITIAL_CORPUS_LIBRARY_STATE.outlineNodes).toEqual([]);
+
     let s = corpusLibraryReducer(INITIAL_CORPUS_LIBRARY_STATE, {
       type: "bootstrapped",
       overview: SAMPLE_OVERVIEW,
@@ -1256,18 +1260,32 @@ describe("CorpusLibraryScreen", () => {
     expect(s.isSearching).toBe(false);
     expect(s.hits).toHaveLength(1);
 
-    // Appending duplicate ID deduplicates cleanly
+    // Appending duplicate + new hit keeps existing and adds only the unseen hit
+    const firstHit = SAMPLE_SEARCH.hits[0];
+    if (!firstHit) {
+      throw new Error("Expected SAMPLE_SEARCH to have a first hit");
+    }
     s = corpusLibraryReducer(s, { type: "searchStarted", append: true });
     expect(s.isLoadingMore).toBe(true);
     s = corpusLibraryReducer(s, {
       type: "searchSucceeded",
-      response: SAMPLE_SEARCH,
+      response: {
+        ...SAMPLE_SEARCH,
+        hits: [
+          firstHit,
+          { ...firstHit, id: "hit-2", title: "Book I, Chapter 2" },
+        ],
+      },
       append: true,
     });
     expect(s.isLoadingMore).toBe(false);
-    expect(s.hits).toHaveLength(1);
+    expect(s.hits.map((h) => h.id)).toEqual([firstHit.id, "hit-2"]);
 
+    // searchFailed clears both isSearching and isLoadingMore
+    s = corpusLibraryReducer(s, { type: "searchStarted", append: true });
     s = corpusLibraryReducer(s, { type: "searchFailed", message: "boom" });
+    expect(s.isSearching).toBe(false);
+    expect(s.isLoadingMore).toBe(false);
     expect(s.searchError).toBe("boom");
 
     s = corpusLibraryReducer(s, { type: "searchCleared" });
@@ -1301,6 +1319,10 @@ describe("CorpusLibraryScreen", () => {
     expect(s.isLoadingReader).toBe(false);
     expect(s.outlineNodes).toHaveLength(2);
 
+    // readerLoading with clearOutline: false preserves the current outline
+    s = corpusLibraryReducer(s, { type: "readerLoading", clearOutline: false });
+    expect(s.outlineNodes).toHaveLength(2);
+
     s = corpusLibraryReducer(s, {
       type: "readerFailed",
       message: "not found",
@@ -1309,5 +1331,170 @@ describe("CorpusLibraryScreen", () => {
     expect(s.isLoadingReader).toBe(false);
     expect(s.readerError).toBe("not found");
     expect(s.outlineNodes).toEqual([]);
+  });
+
+  it("handles corpus-mappers edge cases for quick-jump refs, footnotes, and translations", () => {
+    // Quick-jump length & regex boundaries
+    expect(detectQuickJumpScriptureRef("Jn")).toBeNull();
+    expect(detectQuickJumpScriptureRef("A 1")).toBeNull();
+    expect(detectQuickJumpScriptureRef("Ab 1")).toBe("Ab 1");
+    expect(detectQuickJumpScriptureRef("John 1:1 extra")).toBeNull();
+    expect(detectQuickJumpScriptureRef("1  John 1")).toBe("1  John 1");
+    expect(detectQuickJumpScriptureRef("Song   of 1:1-12")).toBe(
+      "Song   of 1:1-12",
+    );
+    expect(detectQuickJumpScriptureRef("John  1")).toBe("John  1");
+    expect(detectQuickJumpScriptureRef("John! 1")).toBeNull();
+    expect(detectQuickJumpScriptureRef("123 1")).toBeNull();
+    expect(detectQuickJumpScriptureRef(`${"A".repeat(38)} 1`)).toBe(
+      `${"A".repeat(38)} 1`,
+    );
+    expect(detectQuickJumpScriptureRef(`${"A".repeat(39)} 1`)).toBeNull();
+
+    // extractBibleTranslations filters strictly to source === "bible" and filter === "translation"
+    expect(
+      extractBibleTranslations({
+        indexed: true,
+        totalPassages: 10,
+        sources: [
+          {
+            key: "ccel",
+            name: "Classics",
+            description: "Christian classics",
+            passages: 5,
+            filters: [
+              {
+                key: "translation",
+                name: "Ignored",
+                options: "fixed",
+                values: [{ key: "LATIN", name: "Latin", count: 5 }],
+              },
+            ],
+          },
+          {
+            key: "bible",
+            name: "Bible",
+            description: "Scripture",
+            passages: 5,
+            filters: [
+              {
+                key: "era",
+                name: "Era",
+                options: "fixed",
+                values: [{ key: "NT", name: "New Testament", count: 5 }],
+              },
+              {
+                key: "translation",
+                name: "Translation",
+                options: "fixed",
+                values: [
+                  { key: "BSB", name: "Berean Standard Bible", count: 5 },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    ).toEqual([{ key: "BSB", label: "BSB" }]);
+
+    // Multi-verse footnote offset shifting for both structured blocks and fallback paragraphs
+    const multiVerseScripture: ScriptureReadingResponse = {
+      ...SAMPLE_SCRIPTURE,
+      verses: [
+        {
+          translation: "BSB",
+          translationName: "Berean Standard Bible",
+          label: "1",
+          ref: "John.1.1",
+          heading: "The Word",
+          text: "First verse.",
+          footnotes: ["First note."],
+          blocks: [
+            {
+              kind: "poetry",
+              lines: ["Line one"],
+              wordsOfJesus: false,
+              noteRefs: [1],
+            },
+          ],
+        },
+        {
+          translation: "BSB",
+          translationName: "Berean Standard Bible",
+          label: "2",
+          ref: "John.1.2",
+          heading: "The Word",
+          text: "Second verse.",
+          footnotes: ["Second note."],
+          blocks: [
+            {
+              kind: "paragraph",
+              text: "Second verse.",
+              noteRefs: [1],
+            },
+          ],
+        },
+        {
+          translation: "BSB",
+          translationName: "Berean Standard Bible",
+          label: "3",
+          ref: "John.1.3",
+          heading: "",
+          text: "Third verse.",
+          footnotes: ["Third note A.", "Third note B."],
+          blocks: [],
+        },
+      ],
+    };
+    const mappedScripture = mapScriptureToDocumentView(
+      multiVerseScripture,
+      [{ key: "BSB", label: "BSB" }],
+      null,
+    );
+    expect(mappedScripture.activeTranslation).toBe("BSB");
+    expect(mappedScripture.footnotes).toEqual([
+      "First note.",
+      "Second note.",
+      "Third note A.",
+      "Third note B.",
+    ]);
+    // Verse 1 poetry keeps accent: false and noteRefs: [1]
+    expect(mappedScripture.blocks[1]).toMatchObject({
+      kind: "line-group",
+      accent: false,
+      noteRefs: [1],
+    });
+    // Verse 2 block noteRefs shifted by footnoteOffset (1 -> 2)
+    expect(mappedScripture.blocks[2]).toMatchObject({
+      kind: "paragraph",
+      noteRefs: [2],
+    });
+    // Verse 3 fallback paragraph noteRefs shifted by footnoteOffset (2 -> [3, 4])
+    expect(mappedScripture.blocks[3]).toMatchObject({
+      kind: "paragraph",
+      noteRefs: [3, 4],
+    });
+
+    // mapWorkUnitToDocumentView falls back to collectionName when authorName is empty
+    const unitView = mapWorkUnitToDocumentView({
+      ...SAMPLE_UNIT_1,
+      work: { ...SAMPLE_UNIT_1.work, authorName: "" },
+      prevUnitKey: null,
+      nextUnitKey: null,
+    });
+    expect(unitView.eyebrow).toBe("Nicene Fathers");
+    expect(unitView.prevLabel).toBeNull();
+    expect(unitView.nextLabel).toBeNull();
+
+    // parseCitingClassicKey edge cases
+    expect(parseCitingClassicKey("bible:gen:1")).toBeNull();
+    expect(parseCitingClassicKey("ccel:only")).toBeNull();
+    expect(parseCitingClassicKey("ccel::unit")).toBeNull();
+    expect(parseCitingClassicKey("ccel:work:")).toBeNull();
+    expect(parseCitingClassicKey("ccel:work:ch:1")).toEqual({
+      source: "ccel",
+      workId: "work",
+      unitKey: "ch:1",
+    });
   });
 });

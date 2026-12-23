@@ -263,4 +263,50 @@ describe("WorkspacePaneWidget", () => {
     const results = await axe.run(screen.container);
     expect(results.violations).toEqual([]);
   });
+
+  it("omits prev/next navigation without callbacks and renders blocks alongside non-empty error state", async () => {
+    const state: WorkspacePaneContract = {
+      activeItemId: "d-err",
+      saveState: "saved",
+      items: [
+        {
+          kind: "document",
+          id: "d-err",
+          title: "Partial Doc",
+          errorMessage: "Stale warning",
+          blocks: [{ kind: "paragraph", text: "Rendered fallback block." }],
+          prevLabel: "Prev label",
+          nextLabel: "Next label",
+        },
+      ],
+    };
+
+    const screen = await render(
+      <TukeStyleProvider>
+        <WorkspacePaneContext value={state}>
+          <WorkspacePaneActionsContext
+            value={{
+              selectItem: () => {},
+              createNote: () => {},
+              updateNoteTitle: () => {},
+              updateNoteContent: () => {},
+              closeWorkspace: () => {},
+            }}
+          >
+            <WorkspacePaneWidget />
+          </WorkspacePaneActionsContext>
+        </WorkspacePaneContext>
+      </TukeStyleProvider>,
+    );
+
+    await expect
+      .element(screen.getByText("Rendered fallback block."))
+      .toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Prev label" }).query(),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Next label" }).query(),
+    ).toBeNull();
+  });
 });

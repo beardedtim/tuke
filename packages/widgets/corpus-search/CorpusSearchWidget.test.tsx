@@ -300,5 +300,47 @@ describe("CorpusSearchWidget", () => {
       await expect.element(screen.getByText("Semantic search")).toBeVisible();
       expect(screen.container.textContent).not.toContain("other edition");
     }
+
+    // Active filter badge reflects all 5 filter categories and omits (0) when none are active
+    await screen.rerender(
+      wrap(
+        makeBaseState({
+          selectedSources: ["ccel"],
+          authorQuery: "Augustine",
+          mode: "phrase",
+          notesFilter: "only",
+          facetGroups: [
+            {
+              key: "era",
+              label: "Era",
+              selectedValue: "patristic",
+              options: [{ value: "patristic", label: "Patristic", count: 42 }],
+            },
+          ],
+        }),
+      ),
+    );
+    await expect
+      .element(screen.getByRole("button", { name: "Filters (5)" }))
+      .toBeVisible();
+
+    await screen.rerender(
+      wrap(
+        makeBaseState({
+          sources: [],
+          selectedSources: [],
+          authorQuery: "   ",
+          mode: "any",
+          notesFilter: "include",
+          facetGroups: [],
+        }),
+      ),
+    );
+    await expect
+      .element(screen.getByRole("button", { name: "Filters" }))
+      .toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Filters \(/u }).query(),
+    ).toBeNull();
   });
 });

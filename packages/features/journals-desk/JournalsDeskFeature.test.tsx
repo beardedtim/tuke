@@ -251,9 +251,23 @@ describe("JournalsDeskFeature", () => {
     expect(calls).toContain("create");
   });
 
-  it("renders mobile drawer interactions cleanly and passes axe", async () => {
+  async function renderMobileJournalsDesk(
+    state: JournalsDeskContract,
+    calls: string[],
+  ) {
     await page.viewport(390, 844);
+    return render(
+      <TukeStyleProvider>
+        <JournalsDeskContext value={state}>
+          <JournalsDeskActionsContext value={makeRecordedJournalActions(calls)}>
+            <JournalsDeskFeature />
+          </JournalsDeskActionsContext>
+        </JournalsDeskContext>
+      </TukeStyleProvider>,
+    );
+  }
 
+  it("renders mobile drawer interactions cleanly and passes axe", async () => {
     const calls: string[] = [];
     const base = makeBaseJournalsContract();
     const state: JournalsDeskContract = {
@@ -263,15 +277,7 @@ describe("JournalsDeskFeature", () => {
         : null,
     };
 
-    const screen = await render(
-      <TukeStyleProvider>
-        <JournalsDeskContext value={state}>
-          <JournalsDeskActionsContext value={makeRecordedJournalActions(calls)}>
-            <JournalsDeskFeature />
-          </JournalsDeskActionsContext>
-        </JournalsDeskContext>
-      </TukeStyleProvider>,
-    );
+    const screen = await renderMobileJournalsDesk(state, calls);
 
     await expect
       .element(screen.getByRole("textbox", { name: "Journal subtitle" }))
@@ -287,6 +293,17 @@ describe("JournalsDeskFeature", () => {
     );
     expect(calls).toContain("select:jrn-2");
 
+    const results = await axe.run(document.body);
+    expect(results.violations).toEqual([]);
+  });
+
+  it("switches to Sessions and Library from the mobile navigation drawer", async () => {
+    const calls: string[] = [];
+    const screen = await renderMobileJournalsDesk(
+      makeBaseJournalsContract(),
+      calls,
+    );
+
     await userEvent.click(screen.getByRole("button", { name: "Journals" }));
     await userEvent.click(screen.getByRole("button", { name: "Sessions" }));
     expect(calls).toContain("openSessions");
@@ -294,8 +311,5 @@ describe("JournalsDeskFeature", () => {
     await userEvent.click(screen.getByRole("button", { name: "Journals" }));
     await userEvent.click(screen.getByRole("button", { name: "Library" }));
     expect(calls).toContain("openLibrary");
-
-    const results = await axe.run(document.body);
-    expect(results.violations).toEqual([]);
-  }, 15_000);
+  });
 });

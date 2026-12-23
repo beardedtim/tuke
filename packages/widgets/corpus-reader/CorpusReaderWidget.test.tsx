@@ -220,5 +220,17 @@ describe("CorpusReaderWidget", () => {
     await userEvent.click(screen.getByRole("button", { name: "Book I" }));
     expect(selected).toEqual(["book-1"]);
     await expect.poll(() => screen.getByRole("dialog").query()).toBeNull();
+
+    // Without outline items on mobile, Contents button is omitted
+    await screen.rerender(
+      <TukeStyleProvider>
+        <CorpusReaderContext value={makeBaseState({ outline: [] })}>
+          <CorpusReaderActionsContext value={makeNoopActions()}>
+            <CorpusReaderWidget />
+          </CorpusReaderActionsContext>
+        </CorpusReaderContext>
+      </TukeStyleProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Contents" }).query()).toBeNull();
   });
 });

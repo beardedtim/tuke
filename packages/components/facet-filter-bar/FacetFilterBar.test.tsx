@@ -49,6 +49,8 @@ describe("FacetFilterBar", () => {
 
     await emptyScreen.rerender(wrapBar(groups));
 
+    // Empty option groups are omitted completely
+    expect(emptyScreen.getByText("Ignored").query()).toBeNull();
     await expect
       .element(emptyScreen.getByRole("button", { name: "Early (14)" }))
       .toHaveAttribute("aria-pressed", "true");

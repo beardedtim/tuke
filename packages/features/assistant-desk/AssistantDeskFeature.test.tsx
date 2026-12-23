@@ -275,4 +275,77 @@ describe("AssistantDeskFeature", () => {
       .element(screen.getByText("Blessed are the peacemakers."))
       .toBeVisible();
   });
+
+  it("forwards workspace document actions (quote, translation, navigation, reference, close)", async () => {
+    await page.viewport(1280, 800);
+
+    const calls: string[] = [];
+    const state: AssistantDeskContract = {
+      ...makeBaseContract(),
+      activeWorkspaceItemId: "doc-1",
+      workspaceItems: [
+        {
+          kind: "document",
+          id: "doc-1",
+          title: "Romans 8",
+          subtitle: "BSB",
+          blocks: [
+            {
+              kind: "paragraph",
+              label: "1",
+              text: "There is now no condemnation.",
+            },
+          ],
+          translations: [
+            { key: "BSB", label: "BSB" },
+            { key: "ASV", label: "ASV" },
+          ],
+          activeTranslation: "BSB",
+          crossReferences: [{ key: "Gal.4.6", label: "Galatians 4:6" }],
+          prevLabel: "Romans 7",
+          nextLabel: "Romans 9",
+        },
+      ],
+    };
+
+    const actions = makeNoopActions({
+      closeWorkspaceItem: (id) => calls.push(`close:${id}`),
+      quoteIntoActiveNote: (id, q) => calls.push(`quote:${id}:${q.label}`),
+      selectDocumentTranslation: (id, tr) => calls.push(`tr:${id}:${tr}`),
+      navigateDocumentPrev: (id) => calls.push(`prev:${id}`),
+      navigateDocumentNext: (id) => calls.push(`next:${id}`),
+      selectDocumentReference: (id, ref) => calls.push(`ref:${id}:${ref}`),
+    });
+
+    const screen = await render(
+      <TukeStyleProvider>
+        <AssistantDeskContext value={state}>
+          <AssistantDeskActionsContext value={actions}>
+            <AssistantDeskFeature />
+          </AssistantDeskActionsContext>
+        </AssistantDeskContext>
+      </TukeStyleProvider>,
+    );
+
+    for (const label of [
+      "ASV",
+      "Romans 7",
+      "Romans 9",
+      "Cross-references (1)",
+      "Galatians 4:6",
+      "Quote into note Romans 8, 1",
+      "Remove Romans 8",
+    ]) {
+      await userEvent.click(screen.getByRole("button", { name: label }));
+    }
+
+    expect(calls).toEqual([
+      "tr:doc-1:ASV",
+      "prev:doc-1",
+      "next:doc-1",
+      "ref:doc-1:Gal.4.6",
+      "quote:doc-1:Romans 8, 1",
+      "close:doc-1",
+    ]);
+  });
 });

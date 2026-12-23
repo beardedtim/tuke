@@ -35,6 +35,12 @@ describe("OutlineTree", () => {
         depth: 1,
         badge: "Notes",
       },
+      {
+        id: "sec-1",
+        parentId: "ch-1",
+        label: "Section One",
+        depth: 5,
+      },
       { id: "part-2", parentId: null, label: "Part Two", depth: 0 },
     ];
 
@@ -51,15 +57,16 @@ describe("OutlineTree", () => {
 
     await expect.element(screen.getByText("Chapter One")).toBeVisible();
     await expect
-      .element(screen.getByRole("button", { name: /Chapter One/u }))
+      .element(screen.getByRole("button", { name: /^Chapter One/u }))
       .toHaveAttribute("aria-current", "true");
 
-    // Collapse Part One
+    // Collapse Part One (hides both child and grandchild)
     const toggleBtn = screen.getByRole("button", { name: "Toggle Part One" });
     await expect.element(toggleBtn).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(toggleBtn);
     await expect.element(toggleBtn).toHaveAttribute("aria-expanded", "false");
     expect(screen.container.textContent).not.toContain("Chapter One");
+    expect(screen.container.textContent).not.toContain("Section One");
 
     // Re-expand Part One
     await userEvent.click(toggleBtn);

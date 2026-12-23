@@ -26,6 +26,7 @@ import {
 import {
   mapMessageToConversationItem,
   mapWorkspaceNotes,
+  mapWorkspaceTabItems,
   resolveWorkspaceAdjacentTarget,
   sortSessionsMostRecentFirst,
   upsertAndSortSessions,
@@ -1704,5 +1705,86 @@ describe("App & ApiClient", () => {
     await expect
       .element(screen.getByText("Could not remove workspace item."))
       .toBeVisible();
+  });
+
+  it("maps workspace document tabs and resolves adjacent targets across edge cases", () => {
+    expect(resolveWorkspaceAdjacentTarget(undefined, "prev")).toBeNull();
+
+    const baseWorkUnit = {
+      status: "work-unit" as const,
+      response: {
+        work: {
+          source: "bible" as const,
+          workId: "w-1",
+          title: "Work One",
+          collection: "col",
+          collectionName: "Collection",
+          authorId: "auth",
+          authorName: "Author",
+          credit: "Public domain",
+          era: "early",
+          eraLabel: "Early",
+          traditions: [],
+          passageCount: 1,
+        },
+        unitKey: "u-2",
+        title: "Unit Two",
+        sectionPath: ["Unit Two"],
+        editorial: false,
+        blocks: [],
+        notes: [],
+        scripRefs: [],
+        prevUnitKey: null,
+        nextUnitKey: "u-3",
+      },
+    };
+    expect(resolveWorkspaceAdjacentTarget(baseWorkUnit, "prev")).toBeNull();
+    expect(resolveWorkspaceAdjacentTarget(baseWorkUnit, "next")).toEqual({
+      kind: "work-unit",
+      source: "ccel",
+      workId: "w-1",
+      unitKey: "u-3",
+    });
+
+    const tabs = mapWorkspaceTabItems(
+      [
+        {
+          kind: "corpus",
+          id: "doc-loading",
+          title: "Loading Doc",
+          subtitle: "Fallback Sub",
+          target: { kind: "scripture", ref: "Ps.23" },
+          updatedAt: "2026-12-20T14:00:00.000Z",
+        },
+        {
+          kind: "corpus",
+          id: "doc-loaded",
+          title: "Loaded Doc",
+          subtitle: "Item Sub",
+          target: {
+            kind: "work-unit",
+            source: "ccel",
+            workId: "w-1",
+            unitKey: "u-2",
+          },
+          updatedAt: "2026-12-20T14:00:00.000Z",
+        },
+      ],
+      new Map([["doc-loaded", baseWorkUnit]]),
+      [],
+    );
+    expect(tabs[0]).toEqual({
+      kind: "document",
+      id: "doc-loading",
+      title: "Loading Doc",
+      subtitle: "Fallback Sub",
+      isLoading: true,
+      blocks: [],
+    });
+    expect(tabs[1]).toMatchObject({
+      kind: "document",
+      id: "doc-loaded",
+      subtitle: "Work One, Early",
+    });
   });
 });

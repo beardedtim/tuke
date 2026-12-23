@@ -222,4 +222,70 @@ describe("ReadingArticle", () => {
       screen.getByRole("navigation", { name: "Section navigation" }).query(),
     ).toBeNull();
   });
+
+  it("omits empty reference disclosures, empty noteRefs, and nav buttons without callbacks", async () => {
+    const screen = await render(
+      <TukeStyleProvider>
+        <ReadingArticle
+          title="Bare Document"
+          blocks={[
+            { kind: "paragraph", text: "No notes here.", noteRefs: [] },
+            { kind: "blockquote", text: "Bare quote.", noteRefs: [] },
+          ]}
+          footnotes={[]}
+          references={[]}
+          relatedItems={[]}
+          prevLabel="Prev without callback"
+          nextLabel="Next without callback"
+        />
+      </TukeStyleProvider>,
+    );
+
+    await expect.element(screen.getByText("No notes here.")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Related references/u }).query(),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Prev without callback" }).query(),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Next without callback" }).query(),
+    ).toBeNull();
+    expect(screen.container.querySelectorAll("button").length).toBe(0);
+
+    // References only (no relatedItems) omits related items heading
+    await screen.rerender(
+      <TukeStyleProvider>
+        <ReadingArticle
+          title="Refs Only"
+          blocks={[{ kind: "paragraph", text: "Body." }]}
+          references={[{ key: "r1", label: "Ref One" }]}
+          relatedItems={[]}
+        />
+      </TukeStyleProvider>,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Related references (1)" }),
+    );
+    await expect
+      .element(screen.getByRole("button", { name: "Ref One" }))
+      .toBeVisible();
+    expect(screen.getByText("Related items").query()).toBeNull();
+
+    // Related items only (no references) omits references heading
+    await screen.rerender(
+      <TukeStyleProvider>
+        <ReadingArticle
+          title="Related Only"
+          blocks={[{ kind: "paragraph", text: "Body." }]}
+          references={[]}
+          relatedItems={[{ key: "c1", label: "Classic One" }]}
+        />
+      </TukeStyleProvider>,
+    );
+    await expect
+      .element(screen.getByRole("button", { name: "Classic One" }))
+      .toBeVisible();
+    expect(screen.getByText("References").query()).toBeNull();
+  });
 });

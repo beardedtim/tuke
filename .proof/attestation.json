@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
   "status": "PASS",
-  "treeHash": "691f3e929aa7b259360d50f7281a97ce9fda202a8d0d9e39c630b830710973a3",
+  "treeHash": "01cb1dd6ee19fef235c3e786d28223fb0b184d3da2971220377c9d5f88a0ba6c",
   "sessionId": "2711ccca-7f62-440b-b21f-34f348a03a75",
-  "attestedAt": "2026-12-23T14:30:00.000Z",
-  "summary": "Verified follow-up timeout adjustment (15_000 ms) on JournalsDeskFeature mobile drawer test alongside full Epic 4 implementation; mechanical receipt, coverage (96.67%/91.04%), mutations (80.29%), E2E, and walkthrough all pass.",
+  "attestedAt": "2026-12-23T15:18:00.000Z",
+  "summary": "Verified vitest.config.ts reverts, pnpm check:factory PASS, JournalsDeskScreen.test.tsx and JournalsDeskFeature.test.tsx splits, added unit tests lifting diff mutations to 80.88% (1603/1982), diff coverage 97.60%/93.39%, and E2E pass.",
   "scorecard": [
     {
       "key": "spec_fidelity",
       "label": "Spec fidelity",
       "status": "PASS",
-      "note": "All Epic 4 requirements remain intact; only change since 15a8dbc is raising the mobile drawer browser test timeout in JournalsDeskFeature.test.tsx to 15_000 ms for CI stability.",
+      "note": "All Epic 4 requirements remain intact with zero production code changes since 12b9066.",
       "evidenceIds": [
         "test:reading-article/ReadingArticle.test.tsx:13",
         "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:296"
@@ -20,7 +20,7 @@
       "key": "architecture_rules",
       "label": "Architecture rules",
       "status": "PASS",
-      "note": "No architecture, layer boundary, Context Contract, or suppression regressions; zero production code changes since previously verified 15a8dbc.",
+      "note": "Protected vitest.config.ts files reverted and pnpm check:factory passed (agent=true, changed=39); zero architecture or suppression regressions.",
       "evidenceIds": [
         "test:corpus-search/CorpusSearchWidget.test.tsx:98",
         "test:corpus-reader/CorpusReaderWidget.test.tsx:79",
@@ -31,7 +31,7 @@
       "key": "test_falsifiability",
       "label": "Test falsifiability",
       "status": "PASS",
-      "note": "All assertions in JournalsDeskFeature.test.tsx (including axe.run and all 4 mobile drawer interactions) remain unchanged; only the test timeout was increased from 5000 ms to 15_000 ms.",
+      "note": "JournalsDeskFeature.test.tsx and JournalsDeskScreen.test.tsx split cleanly without weakening assertions, and targeted test additions lift diff mutation score to 80.88% (1603/1982) and coverage to 97.60%/93.39%.",
       "evidenceIds": [
         "test:corpus-search/CorpusSearchWidget.test.tsx:107",
         "test:corpus-reader/CorpusReaderWidget.test.tsx:88",
@@ -42,14 +42,12 @@
       "key": "visual_telemetry",
       "label": "Visual / telemetry",
       "status": "PASS",
-      "note": "No UI or telemetry surface changed since 15a8dbc; full-stack Playwright E2E, WCAG 2.1 AA audits, and LGTM telemetry all passed on treeHash 691f3e929aa7.",
+      "note": "No UI or telemetry surface changed since 12b9066; full-stack Playwright E2E, WCAG 2.1 AA audits, and LGTM telemetry re-passed cleanly.",
       "evidenceIds": [
         "preview:desktop-light-corpus-library",
         "preview:desktop-dark-corpus-library",
         "preview:mobile-light-corpus-library",
         "preview:mobile-dark-corpus-library",
-        "audit:axe-desktop-chromium-corpus-library-reader-initial-theme",
-        "audit:axe-desktop-chromium-corpus-library-reader-toggled-theme",
         "loki:service_name=tuke-api",
         "loki:service_name=tuke-web"
       ]
