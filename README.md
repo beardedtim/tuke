@@ -24,25 +24,25 @@ These recordings were captured locally against ParadeDB (38,954 indexed passages
 
 Starts a new session, prompts `tuke` to draft a study note on Luke 10:38–42 (Mary and Martha) with two practical takeaways, and streams the SSE reply alongside a side-by-side TipTap study note created automatically in the workspace pane. Notice the model also surfaces its own honest caveat when a verse lookup fails before falling back to opening the chapter directly.
 
-<video src=".docs/assets/videos/notes-demo.mp4" controls muted playsinline width="100%"></video>
+[![Sessions and study notes demo preview](.docs/assets/videos/notes-demo-preview.webp)](.docs/assets/videos/notes-demo.mp4)
 
-[Watch notes-demo.mp4](.docs/assets/videos/notes-demo.mp4) (19s, 1280×720)
+[Watch HD MP4: notes-demo.mp4](.docs/assets/videos/notes-demo.mp4) (19s, 1280×720)
 
 ### Journals
 
 Switches to the `/journals` desk, creates a new journal entry with a title, optional subtitle, and body in the rich-text editor, waits for automatic persistence (`Saved`), and toggles dark and light themes.
 
-<video src=".docs/assets/videos/journals-demo.mp4" controls muted playsinline width="100%"></video>
+[![Journals demo preview](.docs/assets/videos/journals-demo-preview.webp)](.docs/assets/videos/journals-demo.mp4)
 
-[Watch journals-demo.mp4](.docs/assets/videos/journals-demo.mp4) (22s, 1280×720)
+[Watch HD MP4: journals-demo.mp4](.docs/assets/videos/journals-demo.mp4) (22s, 1280×720)
 
 ### Corpus search & library reader
 
 Opens `/library`, runs a BM25 keyword search for `"grace"` across 474 matching passages (CCEL, Bereshit Rabbah, and Babylonian Talmud), opens a result in the full reader with its table of contents, sends it to the active session workspace, and quotes it straight into the persistent study note.
 
-<video src=".docs/assets/videos/corpus-search-demo.mp4" controls muted playsinline width="100%"></video>
+[![Corpus search and library reader demo preview](.docs/assets/videos/corpus-search-demo-preview.webp)](.docs/assets/videos/corpus-search-demo.mp4)
 
-[Watch corpus-search-demo.mp4](.docs/assets/videos/corpus-search-demo.mp4) (18s, 1280×720)
+[Watch HD MP4: corpus-search-demo.mp4](.docs/assets/videos/corpus-search-demo.mp4) (18s, 1280×720)
 
 ## Getting started
 

@@ -1,47 +1,47 @@
 {
   "schemaVersion": 1,
-  "treeHash": "a3810194b6f6cb8fce7dbcd85d818791d716f0202251fd49e6f12d951d0545c5",
-  "generatedAt": "2026-12-23T16:12:00.000Z",
+  "treeHash": "33931fe0ec37bf931f04c316a6c77844bac308c588366917080ac0d80c87a258",
+  "generatedAt": "2026-12-23T16:28:15.000Z",
   "authorSessionId": "40652bed-a62b-4d1d-b3d8-d2907d4a2fc8",
-  "title": "Add feature demo videos to README",
-  "lead": "Adds three 1280x720 H.264 MP4 recordings covering sessions and study notes, journals, and corpus search in .docs/assets/videos/ and embeds them in README.md with descriptions and fallback links.",
+  "title": "Use animated WebP previews linked to HD MP4s in README",
+  "lead": "Replaces relative HTML video tags in README.md (which GitHub strips on README pages) with animated WebP previews under .docs/assets/videos/*-preview.webp that link directly to the 1280x720 HD MP4 files.",
   "attentionItems": [],
   "flow": [
     {
-      "title": "Recordings",
-      "sub": ".docs/assets/videos/*.mp4",
-      "note": "Three 1280x720 H.264 demos (1.8 MB total)",
+      "title": "WebP previews",
+      "sub": ".docs/assets/videos/*-preview.webp",
+      "note": "800px wide, 4 fps animated WebP (initial white frame trimmed)",
       "tone": "neutral"
     },
     {
-      "title": "README embeds",
+      "title": "README links",
       "sub": "README.md",
-      "note": "Video tags, captions, and MP4 fallback links",
+      "note": "Inline animated WebP preview linked to each HD MP4",
       "tone": "neutral"
     }
   ],
   "claims": [
     {
-      "id": "c-readme-demos",
+      "id": "c-readme-webp",
       "status": "verified",
-      "title": "README embeds three recorded feature demos with descriptions",
-      "summary": "Edit 1 adds a Feature demos section to README.md referencing notes-demo.mp4, journals-demo.mp4, and corpus-search-demo.mp4 with descriptions of the live Together.ai model and indexed ParadeDB corpus.",
+      "title": "README renders animated WebP previews linked to HD MP4s",
+      "summary": "Edit 1 replaces the three HTML video tags in README.md with Markdown image links displaying animated WebP previews and linking directly to the 1280x720 MP4 recordings.",
       "evidenceIds": [
         "preview:desktop-light-workspace-note",
         "preview:desktop-light-journals-desk",
         "preview:desktop-light-corpus-library"
       ],
-      "chapterId": "ch-readme-demos",
-      "proofNote": "Full task verify passed lint, architecture, typecheck, tests, and Playwright E2E checks across the sessions note, journals desk, and corpus library screens showcased in the videos."
+      "chapterId": "ch-readme-webp",
+      "proofNote": "Full task verify passed lint, architecture, typecheck, tests, and Playwright E2E checks (14/14). Preview images were visually inspected to confirm sharp rendering without initial white frames."
     }
   ],
   "chapters": [
     {
-      "id": "ch-readme-demos",
+      "id": "ch-readme-webp",
       "order": 1,
-      "title": "Add Feature demos section to README",
-      "prose": "Edit 1 introduces a Feature demos section in README.md right after What tuke does. Each feature (Sessions & study notes, Journals, Corpus search & library reader) includes a concise summary, an inline video tag pointing to its MP4 file in .docs/assets/videos/, and a direct markdown fallback link.",
-      "editIds": ["chg_debe3e03563a"]
+      "title": "Replace stripped video tags with WebP preview links",
+      "prose": "Edit 1 updates the Feature demos section of README.md so each demo uses standard Markdown image-link syntax pointing to its animated WebP preview and linking to the corresponding 1280x720 HD MP4 file, ensuring inline previews render on GitHub while keeping full-resolution MP4 downloads one click away.",
+      "editIds": ["chg_233dd7aee212"]
     }
   ]
 }

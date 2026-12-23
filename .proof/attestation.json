@@ -1,58 +1,46 @@
 {
   "schemaVersion": 1,
   "status": "PASS",
-  "treeHash": "a3810194b6f6cb8fce7dbcd85d818791d716f0202251fd49e6f12d951d0545c5",
-  "sessionId": "31d7029c-624e-4097-b14b-7d577c0eb630",
-  "attestedAt": "2026-12-23T16:12:25.000Z",
-  "summary": "Verified docs+media change: mechanical receipt v2 matches working tree, README embeds match all three H.264 1280x720 MP4 files in .docs/assets/videos/, walkthrough.json covers 1/1 edits, and no secrets or code issues were introduced.",
+  "treeHash": "33931fe0ec37bf931f04c316a6c77844bac308c588366917080ac0d80c87a258",
+  "sessionId": "2ecd2cfa-ab38-4b6f-85a8-c3ba154ce86f",
+  "attestedAt": "2026-12-23T16:29:00.000Z",
+  "summary": "Verified docs+media change: README.md replaces stripped video tags with three valid WebP previews linked to existing HD MP4s, matching walkthrough.json and passing mechanical receipt v2.",
   "scorecard": [
     {
       "key": "spec_fidelity",
       "label": "Spec fidelity",
       "status": "PASS",
-      "note": "README adds Feature demos section with clear descriptions and exact paths for notes, journals, and corpus search MP4s.",
-      "evidenceIds": [
-        "preview:desktop-light-workspace-note",
-        "preview:desktop-light-journals-desk",
-        "preview:desktop-light-corpus-library"
-      ]
+      "note": "README.md uses animated WebP previews linked to the three existing 1280x720 HD MP4 recordings as requested.",
+      "evidenceIds": []
     },
     {
       "key": "architecture_rules",
       "label": "Architecture rules",
       "status": "PASS",
-      "note": "Docs and media only change (README.md and .docs/assets/videos/*.mp4); no source, config, suppression, or secret edits.",
+      "note": "Docs and media only (README.md, .proof/walkthrough.json, 3 WebP assets); no source, config, or .suppressions.txt changes.",
       "evidenceIds": []
     },
     {
       "key": "test_falsifiability",
       "label": "Test falsifiability",
       "status": "PASS",
-      "note": "No test files touched; mechanical receipt v2 passed full task verify including lint, architecture, tests, and E2E.",
+      "note": "No test files modified; coverage and mutation gates skipped appropriately for non-code change while mechanical receipt v2 passes.",
       "evidenceIds": []
     },
     {
       "key": "visual_telemetry",
       "label": "Visual / telemetry",
       "status": "PASS",
-      "note": "Verified all three MP4 streams via ffprobe (1280x720 H.264, 19s/22s/18s, 1.8MB total) and E2E trace/log evidence.",
+      "note": "All 3 WebP previews are valid RIFF Web/P images inspected without initial white frames; E2E previews and LGTM telemetry are clean.",
       "evidenceIds": [
+        "preview:desktop-light-workspace-note",
+        "preview:desktop-light-journals-desk",
+        "preview:desktop-light-corpus-library",
         "loki:service_name=tuke-api",
-        "loki:service_name=tuke-web",
-        "trace:e72f2be7b3916d16fc6875aea264efd8",
-        "trace:ef139220bfa9928fad773420b39b9f7a"
+        "loki:service_name=tuke-web"
       ]
     }
   ],
   "blockingFindings": [],
-  "nonBlockingNotes": [
-    {
-      "location": ".proof/walkthrough.json",
-      "summary": "Stage .proof/walkthrough.json and .proof/attestation.json alongside README.md and .docs/assets/videos/*.mp4 before committing."
-    },
-    {
-      "location": "README.md:27",
-      "summary": "Relative <video src> tags may not render inline in every Markdown viewer (e.g., GitHub README preview); the included fallback links ensure playback works everywhere."
-    }
-  ]
+  "nonBlockingNotes": []
 }
