@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "treeHash": "f22772bed754ccf466aa1fc46f4a0a479f21a22338613a39d220788a83fc4df7",
-  "generatedAt": "2026-12-23T04:02:00.000Z",
+  "treeHash": "506149a003804aaa5ccc1abb583a9f52c11b302d647b4bc299124b0ddd65a750",
+  "generatedAt": "2026-12-23T04:15:30.000Z",
   "authorSessionId": "f346bf79-d0b2-40b8-a08b-0baffcb942f8",
   "title": "Corpus HTTP API, workspace reader items, and multi-turn research assistant",
   "lead": "Expose CorpusService over the shared Effect HttpApi wire contract, widen session workspace items to support deduplicated Scripture and work-unit tabs alongside editable notes, seed a compact public-domain corpus in twin mode, and upgrade the assistant to a bounded five-round tool-calling loop with declarative YAML prompts and offline aimock fixtures.",
@@ -99,8 +99,8 @@
       "summary": "PROMPT_IDS and ToolNameSchema include corpus-research, active-corpus-item, and all six tools, prompt.schema.json matches generatePromptJsonSchema(), and session-chat.json adds the Augustine multi-step research fixture.",
       "evidenceIds": [
         "mutant:M-1081",
-        "trace:0fbbedaef8a4a553f9f50993435eaa01",
-        "trace:8e36f32404582fff30b030b29c1c589d"
+        "trace:8433013504b6b3546c66ce5bccbc1ef0",
+        "trace:b3c57ceb5f4c93f88debc60bae169339"
       ],
       "chapterId": "ch-prompts-fixtures",
       "proofNote": "prompt-registry.test.ts (11/11) verifies 1:1 bijection and schema sync, aimock validates all 7 fixtures, and Playwright traces confirm existing twin chat flows remain intact."
@@ -123,11 +123,10 @@
       "id": "c-web-narrowing",
       "status": "verified",
       "title": "Existing web UI and E2E flows remain green with narrowed note views",
-      "summary": "SessionsDeskScreen, sessionDeskReducer, App.test.tsx, and full-stack.spec.ts narrow WorkspaceItem entries to note items so builds, note editing, accessibility audits, and LGTM telemetry stay clean before Epic 4.",
+      "summary": "mapWorkspaceNotes, SessionsDeskScreen, sessionDeskReducer, App.test.tsx, and full-stack.spec.ts narrow WorkspaceItem entries to notes so builds, unit mutation tests, accessibility audits, and LGTM telemetry stay clean before Epic 4.",
       "evidenceIds": [
-        "test:src/App.test.tsx:431",
-        "test:src/App.test.tsx:689",
-        "test:src/App.test.tsx:1251",
+        "test:src/App.test.tsx:168",
+        "test:src/App.test.tsx:460",
         "audit:axe-desktop-chromium-active-workspace-note-editor",
         "preview:desktop-light-workspace-note",
         "preview:mobile-light-workspace-note",
@@ -135,7 +134,7 @@
         "loki:service_name=tuke-web"
       ],
       "chapterId": "ch-web-narrowing",
-      "proofNote": "App.test.tsx confirms corpus tabs are filtered from the notes list and untouched by note reducer actions, and all 12 Playwright tests and 32 axe/layout checks pass."
+      "proofNote": "Fast synchronous App.test.tsx unit tests kill all mapWorkspaceNotes mutants in milliseconds with zero Chromium runtime errors, and all 12 Playwright tests and 32 axe/layout checks pass."
     }
   ],
   "chapters": [
@@ -173,10 +172,10 @@
       "editIds": [
         "chg_56abd731e498",
         "chg_83f7fbbb1aff",
-        "chg_1369852b5599",
-        "chg_3c9bd199f39d",
+        "chg_192211e81e93",
+        "chg_a04ef35ed6d1",
         "chg_97a85cc03430",
-        "chg_5bd9d160295a"
+        "chg_cdf76eae3345"
       ]
     },
     {
@@ -288,16 +287,20 @@
       "id": "ch-web-narrowing",
       "order": 8,
       "title": "Narrow WorkspaceItem to notes across apps/web until Epic 4",
-      "prose": "Filter workspaceItems to kind note when building SessionsDeskScreen note tabs and updating note title, content, or saved timestamps in sessionDeskReducer. Update App.test.tsx and full-stack.spec.ts note lookups, and add tests confirming corpus items are excluded from the notes list and untouched by note reducer actions.",
+      "prose": "Extract mapWorkspaceNotes into formatters.ts to filter kind note entries cleanly outside React render, and narrow SessionsDeskScreen and sessionDeskReducer note updates. Update App.test.tsx with fast synchronous unit tests for mapWorkspaceNotes plus the mixed-workspace integration test, and narrow full-stack.spec.ts note lookups.",
       "editIds": [
-        "chg_9e4d0a9b0d06",
+        "chg_50b24b245f1e",
+        "chg_59d8e9a158b2",
+        "chg_a5f50e1eb317",
         "chg_4d63f7fe5688",
         "chg_a8e27388f935",
         "chg_90b72271145a",
         "chg_e60e0afceea5",
-        "chg_644930ae9236",
-        "chg_9a2b81648164",
-        "chg_040f0f20b683",
+        "chg_74ecae943826",
+        "chg_d3ed27c2f58f",
+        "chg_b543a2f43d8e",
+        "chg_d08dd0de1577",
+        "chg_ddf1cacf990f",
         "chg_7a630f6a2fe0"
       ]
     }

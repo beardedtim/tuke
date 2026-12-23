@@ -14,6 +14,7 @@ import { formatRelativeTime } from "../../lib/relative-time";
 import { buildSessionPath, decodeRouteParam } from "../../routes";
 import {
   mapMessageToConversationItem,
+  mapWorkspaceNotes,
   sortSessionsMostRecentFirst,
 } from "./formatters";
 import { INITIAL_SESSION_DESK_STATE, sessionDeskReducer } from "./reducer";
@@ -396,13 +397,7 @@ export function SessionsDeskScreen({ runtime }: SessionsDeskScreenProps) {
         state.streamingMessageId,
       ),
     ),
-    notes: state.workspaceItems
-      .filter((item) => item.kind === "note")
-      .map((item) => ({
-        id: item.id,
-        title: item.title,
-        contentHtml: item.contentHtml,
-      })),
+    notes: mapWorkspaceNotes(state.workspaceItems),
   };
 
   return (

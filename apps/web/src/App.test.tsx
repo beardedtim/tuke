@@ -28,6 +28,7 @@ import {
 } from "./screens/admin-health/health-checks";
 import {
   mapMessageToConversationItem,
+  mapWorkspaceNotes,
   sortSessionsMostRecentFirst,
   upsertAndSortSessions,
 } from "./screens/sessions-desk/formatters";
@@ -426,6 +427,34 @@ describe("routes & session formatters", () => {
     expect(formatRelativeTime("2026-12-13T15:00:00.000Z", refNow)).toBe(
       "7 days ago",
     );
+
+    const noteItem: WorkspaceNoteItem = {
+      kind: "note",
+      id: "note-map-1",
+      title: "Map Note",
+      contentHtml: "<p>Body</p>",
+      updatedAt: "2026-12-20T15:00:00.000Z",
+    };
+    const corpusItem = {
+      kind: "corpus" as const,
+      id: "corpus-map-1",
+      title: "Confessions I.1",
+      subtitle: "Augustine",
+      target: {
+        kind: "scripture" as const,
+        ref: "Ps.23",
+      },
+      updatedAt: "2026-12-20T15:00:00.000Z",
+    };
+    expect(mapWorkspaceNotes([noteItem, corpusItem])).toEqual([
+      {
+        id: "note-map-1",
+        title: "Map Note",
+        contentHtml: "<p>Body</p>",
+      },
+    ]);
+    expect(mapWorkspaceNotes([corpusItem])).toEqual([]);
+    expect(mapWorkspaceNotes([])).toEqual([]);
   });
 
   it("transitions SessionDeskState deterministically across all reducer actions", () => {

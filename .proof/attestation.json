@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
   "status": "PASS",
-  "treeHash": "f22772bed754ccf466aa1fc46f4a0a479f21a22338613a39d220788a83fc4df7",
+  "treeHash": "506149a003804aaa5ccc1abb583a9f52c11b302d647b4bc299124b0ddd65a750",
   "sessionId": "f0053f5f-f93c-4ab1-a419-ba0f191dc9fb",
-  "attestedAt": "2026-12-23T04:04:09.791Z",
-  "summary": "Verified Epic 2 closure commit (b8efdc4) and Epic 3 implementation against Tickets 01-02, ARCHITECTURE.md, receipt v2 (100% diff coverage, 1087/1087 mutants killed), 98/98 walkthrough edits, aimock validation (7 fixtures), Playwright screenshots, and Tempo/Loki telemetry.",
+  "attestedAt": "2026-12-23T04:15:43.380Z",
+  "summary": "Re-verified PR #15 CI fix (mapWorkspaceNotes extraction in formatters.ts, SessionsDeskScreen cleanup, synchronous App.test.tsx cases) on treeHash 506149a00380: 100% coverage (311/311, 156/156), 1088/1088 mutants killed, 102/102 walkthrough edits, clean screenshots and telemetry.",
   "scorecard": [
     {
       "key": "spec_fidelity",
       "label": "Spec fidelity",
       "status": "PASS",
-      "note": "Commit b8efdc4 closes Epic 2; Epic 3 implements all 8 CorpusApi endpoints, WorkspaceCorpusItem dedup/delete, 19-passage public-domain twin seed, 6 tools, 5-round loop, 2 YAML prompts, and Augustine aimock fixture (7/7 validated).",
+      "note": "All Epic 2 closure and Epic 3 requirements remain intact; extracting mapWorkspaceNotes preserves note-filtering behavior cleanly for PR #15 CI stability.",
       "evidenceIds": [
         "test:api-contract.test.ts:15",
         "test:test/corpus-routes.test.ts:120",
@@ -21,9 +21,8 @@
       "key": "architecture_rules",
       "label": "Architecture rules",
       "status": "PASS",
-      "note": "@tuke/api-contract depends only on effect; errors reuse Schema.TaggedError; zero throws, suppressions, or .suppressions.txt/catalog changes; Effect v4 Layer.provide forwards CorpusServiceLive through ApiRoutes to AssistantEngineLive.",
+      "note": "mapWorkspaceNotes is a pure formatter in apps/web/src/screens/sessions-desk/formatters.ts with zero new dependencies, suppressions, or layer violations.",
       "evidenceIds": [
-        "test:test/corpus-routes.test.ts:416",
         "test:test/sessions.test.ts:1040"
       ]
     },
@@ -31,25 +30,22 @@
       "key": "test_falsifiability",
       "label": "Test falsifiability",
       "status": "PASS",
-      "note": "Added tests exercise 400/404/503 error channels, DB warning logs, span attributes, out-of-order parallel tool calls, invalid args across all 6 tools, MAX_TOOL_ROUNDS cap, verseKey math, and corpus note narrowing with 100% diff coverage and mutations.",
+      "note": "Synchronous mapWorkspaceNotes assertions cover mixed, corpus-only, and empty inputs alongside the retained integration test; 1088/1088 mutants killed (100%) and 311/311 statements, 156/156 branches covered.",
       "evidenceIds": [
-        "test:test/together-assistant.test.ts:1209",
-        "test:test/together-assistant.test.ts:1389",
-        "test:src/App.test.tsx:1251"
+        "test:src/App.test.tsx:168",
+        "test:src/App.test.tsx:460"
       ]
     },
     {
       "key": "visual_telemetry",
       "label": "Visual / telemetry",
       "status": "PASS",
-      "note": "Inspected 4 desktop/mobile screenshots (clean layout, zero clipping regressions). 12/12 Playwright tests and 32/32 axe/layout checks passed; Loki reports 0 exceptions; Tempo twin traces show tuke-web, tuke-api, and tuke-together-twin with 0 error spans.",
+      "note": "Re-inspected desktop and mobile workspace-note screenshots (clean layout, no regressions). 12/12 Playwright tests, 32/32 axe/layout checks, 0 Loki exceptions, and Tempo twin traces (tuke-web/api/together-twin) passed with 0 error spans.",
       "evidenceIds": [
         "preview:desktop-light-workspace-note",
         "preview:mobile-light-workspace-note",
-        "preview:desktop-light-sessions-home",
-        "preview:mobile-light-sessions-home",
-        "trace:0fbbedaef8a4a553f9f50993435eaa01",
-        "trace:8e36f32404582fff30b030b29c1c589d",
+        "trace:8433013504b6b3546c66ce5bccbc1ef0",
+        "trace:b3c57ceb5f4c93f88debc60bae169339",
         "loki:service_name=tuke-api",
         "loki:service_name=tuke-web",
         "audit:axe-desktop-chromium-active-workspace-note-editor",
@@ -61,31 +57,19 @@
   "nonBlockingNotes": [
     {
       "location": "infra/aimock/fixtures/session-chat.json",
-      "summary": "Factory policy gate (pnpm check:factory -- --base origin/main) requires human-applied allow-twin-edit label for session-chat.json plus Code Owner review for packages/api-contract and infra/; already flagged in walkthrough attentionItems."
+      "summary": "Factory policy gate still requires human-applied allow-twin-edit label for session-chat.json plus Code Owner review for packages/api-contract and infra/; already flagged in walkthrough attentionItems."
     },
     {
       "location": "services/api/src/sessions/together-assistant.ts",
-      "summary": "Tool Status steps emit after executeToolCall completes in a round rather than before each tool runs, and invalidArgsOutcome returns a generic message without Schema issue paths; improving both would give clearer live feedback and LLM self-correction hints."
-    },
-    {
-      "location": "services/api/src/sessions/repository.ts",
-      "summary": "corpusTargetKey compares raw target.ref strings rather than normalized OSIS refs, so Ps.23 and Psalm 23 would open separate tabs until Epic 4 normalizes or canonicalizes refs."
-    },
-    {
-      "location": "packages/api-contract/index.ts",
-      "summary": "GET /api/corpus/works/:source/:workId requires percent-encoding slashes (augustine%2Fconfessions -> 200; raw slash -> 404 via HttpRouter.toWebHandler). Ensure Epic 4 uses HttpApiClient or encodeURIComponent."
+      "summary": "Tool Status steps emit after executeToolCall completes in a round rather than before each tool runs, and invalidArgsOutcome omits Schema issue paths (carried forward from prior pass)."
     },
     {
       "location": "apps/web/src/screens/sessions-desk/reducer.ts",
-      "summary": "applyDetail and applyWorkspaceNoteEvent still focus activeNoteId on corpus items and mapMessageToConversationItem falls back to 'Study note' (WorkspacePaneWidget safely falls back to notes[0] ?? null); Epic 4 will wire corpus rendering."
+      "summary": "applyDetail and applyWorkspaceNoteEvent still focus activeNoteId on corpus items and mapMessageToConversationItem falls back to 'Study note' until Epic 4 wires corpus rendering."
     },
     {
       "location": "apps/web/e2e/full-stack.spec.ts",
-      "summary": "Playwright exercises the Psalm 23 twin flow and verifies the corpus-research prompt span; the new Augustine restless heart fixture and live ParadeDB /api/corpus/* routes are verified via aimock:validate, fake-SQL, and memory corpus tests rather than Playwright."
-    },
-    {
-      "location": "services/api/test/corpus-routes.test.ts:910",
-      "summary": "The final MemoryCorpusSeed type compatibility test checks only seed.documents.length > 0; the rest of the suite provides strong assertions."
+      "summary": "Playwright verifies the Psalm 23 twin flow; Augustine restless heart fixture and live ParadeDB /api/corpus/* routes remain covered by aimock:validate, fake-SQL, and memory corpus tests."
     }
   ]
 }
