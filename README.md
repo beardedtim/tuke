@@ -18,15 +18,15 @@
 
 ## Feature demos
 
-These recordings were captured locally against ParadeDB (38,954 indexed passages across `ccel`, `bible`, `sefaria`, and `pseudepigrapha`) using the live Together.ai model (`zai-org/GLM-5.3-Flash`).
+These recordings were captured locally against ParadeDB (using the live Together.ai model `zai-org/GLM-5.3-Flash`; the notes demo runs against the full 1,062,078-passage index across `ccel`, `bible`, `sefaria`, and `pseudepigrapha`).
 
 ### Sessions & study notes
 
-Starts a new session, prompts `tuke` to draft a study note on Luke 10:38–42 (Mary and Martha) with two practical takeaways, and streams the SSE reply alongside a side-by-side TipTap study note created automatically in the workspace pane. Notice the model also surfaces its own honest caveat when a verse lookup fails before falling back to opening the chapter directly.
+Starts a new session, prompts `tuke` to draft a study note on Luke 10:38–42 (Mary and Martha) with two practical takeaways, looks up the indexed Scripture passage, and streams the SSE reply alongside a side-by-side TipTap study note created automatically in the workspace pane.
 
 [![Sessions and study notes demo preview](.docs/assets/videos/notes-demo-preview.webp)](.docs/assets/videos/notes-demo.mp4)
 
-[Watch HD MP4: notes-demo.mp4](.docs/assets/videos/notes-demo.mp4) (19s, 1280×720)
+[Watch HD MP4: notes-demo.mp4](.docs/assets/videos/notes-demo.mp4) (18s, 1280×720)
 
 ### Journals
 
