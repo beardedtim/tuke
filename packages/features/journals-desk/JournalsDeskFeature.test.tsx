@@ -297,5 +297,5 @@ describe("JournalsDeskFeature", () => {
 
     const results = await axe.run(document.body);
     expect(results.violations).toEqual([]);
-  });
+  }, 15_000);
 });

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "treeHash": "f9cd7ae2a79f303abc59b680168e0c7e58d278d95ad287c321c10e351fc5574d",
-  "generatedAt": "2026-12-23T07:28:31.254Z",
+  "treeHash": "691f3e929aa7b259360d50f7281a97ce9fda202a8d0d9e39c630b830710973a3",
+  "generatedAt": "2026-12-23T14:28:28.683Z",
   "authorSessionId": "0e3066db-e27b-4ed9-bb6a-29f5e5ecd5b9",
   "title": "Add Corpus Reading and Searching UI (/library and Workspace Reader)",
   "lead": "Implements Epic 4 across @tuke/components, @tuke/widgets, @tuke/features, and apps/web: domain-agnostic editorial reading/outline/filter primitives, isolated corpus search and reader widgets, mixed note and primary-text workspace tabs with one-click quotation, and the dedicated /library screen with full-stack desktop and mobile Playwright E2E coverage.",
@@ -106,12 +106,12 @@
       "title": "Domain-agnostic reading, outline, and filter primitives",
       "prose": "Adds six decorative SVG glyphs and three reusable @tuke/components primitives (ReadingArticle, OutlineTree, FacetFilterBar) using editorial serif typography, accessible inline footnote disclosure, keyboard tree navigation, and declarative pressed-state filter chips without any domain vocabulary.",
       "editIds": [
+        "chg_184e48eb686b",
         "chg_deab537a6c2c",
         "chg_b6be4cb3e480",
         "chg_849d0346443a",
-        "chg_184e48eb686b",
         "chg_b98e9e9cfb4f",
-        "chg_d5190451816f"
+        "chg_026083c41250"
       ]
     },
     {
@@ -120,6 +120,8 @@
       "title": "Isolated corpus search, reader, and mixed workspace widgets",
       "prose": "Introduces CorpusSearchWidget and CorpusReaderWidget with strict 6-export Context Contracts, XSS-safe mark highlighting, and responsive desktop/mobile outlines. Upgrades WorkspacePaneWidget to compose ReadingArticle directly alongside RichTextEditor with wrapping tabs, per-tab removal, and Quote into note actions.",
       "editIds": [
+        "chg_122d7f78871f",
+        "chg_06911b1bf4ff",
         "chg_1e6307548acb",
         "chg_4d5d524d15fb",
         "chg_4a9ff22b15fb",
@@ -127,9 +129,7 @@
         "chg_60a0472b269a",
         "chg_cdf6b634e156",
         "chg_3e2ea8043ac6",
-        "chg_15e2a0b571e7",
-        "chg_1c3b0989043e",
-        "chg_2b6296ad3963"
+        "chg_15e2a0b571e7"
       ]
     },
     {
@@ -144,11 +144,11 @@
         "chg_64446b6c8c64",
         "chg_6ebfb61f48bd",
         "chg_bd9fe9a31648",
+        "chg_8a65791b305e",
         "chg_1505507328dd",
         "chg_b05011050243",
         "chg_913f519c4a03",
-        "chg_9af40e9afa5b",
-        "chg_a8b5d616ccdb"
+        "chg_9af40e9afa5b"
       ]
     },
     {
@@ -157,9 +157,13 @@
       "title": "Library deep-link routes, CorpusLibraryScreen, and SessionsDeskScreen",
       "prose": "Registers /library deep-link routes, implements CorpusLibraryScreen with pure helpers and corpusLibraryReducer backed by abortable Effect fibers, adds shared corpus block and quotation mappers in apps/web/src/lib, and wires SessionsDeskScreen to load corpus workspace tabs, switch translations, remove tabs, and quote passages into persistent study notes.",
       "editIds": [
+        "chg_b651d595d395",
         "chg_5e2deba3b166",
         "chg_4302bd4572c5",
         "chg_d213de66a769",
+        "chg_0b949f27c4df",
+        "chg_b6d8acb4a2ac",
+        "chg_c58611eaaed4",
         "chg_dd6fde84d5dd",
         "chg_c75c027f7a92",
         "chg_cb94d1006f69",
@@ -175,11 +179,7 @@
         "chg_adcd022a7c4f",
         "chg_d031404a63d7",
         "chg_82273cb399d0",
-        "chg_fcc0f02e9721",
-        "chg_b9da889eabdc",
-        "chg_b7819e271ea8",
-        "chg_a5bd5962c2b4",
-        "chg_757a181fc75c"
+        "chg_fcc0f02e9721"
       ]
     },
     {
@@ -197,29 +197,29 @@
         "chg_44389d1c81f2",
         "chg_89d02399c152",
         "chg_d0d35969b64a",
+        "chg_7a02fb7fa563",
+        "chg_2709f9f9b28d",
+        "chg_415c62b512bb",
         "chg_62999721cb97",
         "chg_1e9072d2c439",
         "chg_ffff23e68ded",
+        "chg_35facdb64c28",
+        "chg_03ceb4903539",
         "chg_791b2e77ba24",
         "chg_bda0e2a00226",
         "chg_97f2501a8f90",
         "chg_eebbc0400c51",
         "chg_f57174160d3d",
         "chg_6daa8e1e769c",
+        "chg_ab1c66529ae4",
         "chg_97016e311d09",
         "chg_71ffa3a7b7e7",
         "chg_aca267805357",
-        "chg_ec23fe369b1d",
+        "chg_00b4a2b6a0a3",
+        "chg_5de060e50dcf",
+        "chg_748a3bbcd960",
         "chg_a7760c075d98",
-        "chg_f36207d6b53c",
-        "chg_40a35c9fb11b",
-        "chg_2709f9f9b28d",
-        "chg_415c62b512bb",
-        "chg_35facdb64c28",
-        "chg_c20ae8b1ba48",
-        "chg_b424859cea10",
-        "chg_cf0ef4e261bd",
-        "chg_745e19822a4b"
+        "chg_f36207d6b53c"
       ]
     }
   ]
