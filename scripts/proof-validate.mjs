@@ -8,6 +8,8 @@ import { assertContainedPath, getProofDir } from "./proof-paths.mjs";
 const SHA256_RE = /^[0-9a-f]{64}$/u;
 const EVIDENCE_ID_RE =
   /^(?:test|e2e|mutant|branch|trace|loki|preview|audit|workflow):[A-Za-z0-9._/#:=+-]+$/u;
+const PORTABLE_EVIDENCE_PREFIXES =
+  "test:*, e2e:*, trace:*, loki:*, preview:*, audit:*, workflow:*";
 const EDIT_ID_RE = /^chg_[0-9a-f]{8,16}$/u;
 const EDIT_LABEL_RE = /^Edit [1-9][0-9]*$/u;
 const MUTANT_ID_RE = /^M-[0-9]{2,}$/u;
@@ -122,6 +124,25 @@ function checkUnique(arr, label, errors) {
     seen.add(item);
   }
   return seen;
+}
+
+function validatePortableEvidenceRefs(
+  evidenceIds,
+  { ownerLabel, unknownSuffix = "", facts, evidenceSet, errors },
+) {
+  for (const evId of evidenceIds) {
+    if (!EVIDENCE_ID_RE.test(evId)) {
+      errors.push(`Invalid evidenceId "${evId}" in ${ownerLabel}`);
+    } else if (evId.startsWith("mutant:")) {
+      errors.push(
+        `${ownerLabel} references non-portable evidenceId "${evId}": sequential mutant:M-* IDs can shift across sharded CI runs; cite portable prefixes (${PORTABLE_EVIDENCE_PREFIXES}) instead`,
+      );
+    } else if (facts && !evidenceSet.has(evId)) {
+      errors.push(
+        `${ownerLabel} references unknown evidenceId "${evId}"${unknownSuffix}`,
+      );
+    }
+  }
 }
 
 export function validateFacts(facts) {
@@ -512,15 +533,13 @@ export function validateWalkthrough(walkthrough, facts) {
           `walkthrough.claims[${claim.id}].evidenceIds`,
           errors,
         );
-        for (const evId of claim.evidenceIds) {
-          if (!EVIDENCE_ID_RE.test(evId)) {
-            errors.push(`Invalid evidenceId "${evId}" in claim ${claim.id}`);
-          } else if (facts && !evidenceSet.has(evId)) {
-            errors.push(
-              `Claim ${claim.id} references unknown evidenceId "${evId}" not present in facts.evidenceIndex`,
-            );
-          }
-        }
+        validatePortableEvidenceRefs(claim.evidenceIds, {
+          ownerLabel: `Claim ${claim.id}`,
+          unknownSuffix: " not present in facts.evidenceIndex",
+          facts,
+          evidenceSet,
+          errors,
+        });
       }
     }
     checkUnique(claimIds, "walkthrough.claims[].id", errors);
@@ -650,17 +669,12 @@ export function validateAttestation(attestation, facts, options = {}) {
           `attestation.scorecard[${row.key}].evidenceIds`,
           errors,
         );
-        for (const evId of row.evidenceIds) {
-          if (!EVIDENCE_ID_RE.test(evId)) {
-            errors.push(
-              `Invalid evidenceId "${evId}" in scorecard[${row.key}]`,
-            );
-          } else if (facts && !evidenceSet.has(evId)) {
-            errors.push(
-              `scorecard[${row.key}] references unknown evidenceId "${evId}"`,
-            );
-          }
-        }
+        validatePortableEvidenceRefs(row.evidenceIds, {
+          ownerLabel: `scorecard[${row.key}]`,
+          facts,
+          evidenceSet,
+          errors,
+        });
       }
     }
     for (const key of SCORECARD_KEYS) {

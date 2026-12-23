@@ -293,6 +293,89 @@ describe("proof-collect", () => {
     assert.ok(summary.untouchedLayers.includes("components"));
   });
 
+  it("assigns deterministic M-01..M-N IDs regardless of rawMutants input order", () => {
+    const makeEdit = (id, label, file, code) => ({
+      id,
+      label,
+      file,
+      layer: "service-api",
+      ring: 2,
+      changeType: "modified",
+      oldStart: 1,
+      oldCount: 10,
+      newStart: 1,
+      newCount: 10,
+      lines: [
+        { ln: 1, oldLn: null, newLn: 1, type: "add", code, covered: true },
+      ],
+      mutantIds: [],
+    });
+    const edits = [
+      makeEdit("chg_0123456789ab", "Edit 1", "services/api/src/a.ts", "+x"),
+      makeEdit("chg_fedcba987654", "Edit 2", "services/api/src/b.ts", "+y"),
+    ];
+    const m1 = {
+      file: "services/api/src/a.ts",
+      line: 2,
+      column: 5,
+      mutatorName: "EqualityOperator",
+      status: "Killed",
+      original: "===",
+      replacement: "!==",
+      killedBy: "test/a.test.ts:1",
+    };
+    const m2 = {
+      file: "services/api/src/a.ts",
+      line: 2,
+      column: 12,
+      mutatorName: "BooleanLiteral",
+      status: "Killed",
+      original: "true",
+      replacement: "false",
+      killedBy: "test/a.test.ts:2",
+    };
+    const m3 = {
+      file: "services/api/src/a.ts",
+      line: 8,
+      column: 3,
+      mutatorName: "ConditionalExpression",
+      status: "Killed",
+      original: "x > 0",
+      replacement: "true",
+      killedBy: "test/a.test.ts:3",
+    };
+    const m4 = {
+      file: "services/api/src/b.ts",
+      line: 1,
+      column: 1,
+      mutatorName: "StringLiteral",
+      status: "Killed",
+      original: '"ok"',
+      replacement: '""',
+      killedBy: "test/b.test.ts:1",
+    };
+
+    const orderA = linkMutantsToEdits(edits, [m4, m2, m3, m1]);
+    const orderB = linkMutantsToEdits(edits, [m3, m1, m4, m2]);
+
+    assert.deepEqual(orderA.mutants, orderB.mutants);
+    assert.deepEqual(
+      orderA.mutants.map((m) => [m.id, m.file, m.line, m.column]),
+      [
+        ["M-01", "services/api/src/a.ts", 2, 5],
+        ["M-02", "services/api/src/a.ts", 2, 12],
+        ["M-03", "services/api/src/a.ts", 8, 3],
+        ["M-04", "services/api/src/b.ts", 1, 1],
+      ],
+    );
+    assert.deepEqual(orderA.edits[0].mutantIds, ["M-01", "M-02", "M-03"]);
+    assert.deepEqual(orderA.edits[1].mutantIds, ["M-04"]);
+    assert.deepEqual(
+      orderA.edits.map((e) => e.mutantIds),
+      orderB.edits.map((e) => e.mutantIds),
+    );
+  });
+
   it("parses real OTLP Tempo traces, Loki logs, and Playwright captures into facts shapes", () => {
     const root = makeTempDir("tuke-proof-collect-");
     try {
@@ -690,7 +773,16 @@ describe("proof-validate & verdict derivation", () => {
             mutantIds: ["M-01"],
           },
         ],
-        evidenceIndex: ["mutant:M-01", "preview:desktop-light-home"],
+        evidenceIndex: [
+          "mutant:M-01",
+          "test:test/guard.test.ts:1",
+          "e2e:full-stack.spec.ts",
+          "trace:0123456789abcdef0123456789abcdef",
+          "loki:tuke-api",
+          "preview:desktop-light-home",
+          "audit:axe-home",
+          "workflow:actionlint",
+        ],
         coverage: {
           ok: true,
           skipped: false,
@@ -763,7 +855,7 @@ describe("proof-validate & verdict derivation", () => {
             status: "verified",
             title: "Empty messages rejected",
             summary: "Killed mutant confirms guard runs.",
-            evidenceIds: ["mutant:M-01"],
+            evidenceIds: ["test:test/guard.test.ts:1"],
             chapterId: "ch-guard",
             proofNote: "Mutant M-01 killed by guard test.",
           },
@@ -783,7 +875,7 @@ describe("proof-validate & verdict derivation", () => {
         hash,
         attestedAt: "2026-12-21T03:02:00.000Z",
         summary: "All gates green and separate-session review passed.",
-        evidenceIds: ["mutant:M-01"],
+        evidenceIds: ["test:test/guard.test.ts:1"],
       });
 
       assert.equal(validateFacts(facts).ok, true);
@@ -892,9 +984,64 @@ describe("proof-validate & verdict derivation", () => {
       // BLOCKED: unknown evidence ID
       const badEv = {
         ...walkthrough,
-        claims: [{ ...walkthrough.claims[0], evidenceIds: ["mutant:M-99"] }],
+        claims: [
+          { ...walkthrough.claims[0], evidenceIds: ["test:missing.test.ts:1"] },
+        ],
       };
       assert.equal(validateWalkthrough(badEv, facts).ok, false);
+
+      // BLOCKED: non-portable mutant:* evidence ID in walkthrough claims (even when present in facts.evidenceIndex)
+      const nonPortableClaim = {
+        ...walkthrough,
+        claims: [{ ...walkthrough.claims[0], evidenceIds: ["mutant:M-01"] }],
+      };
+      const nonPortableClaimRes = validateWalkthrough(nonPortableClaim, facts);
+      assert.equal(nonPortableClaimRes.ok, false);
+      assert.ok(
+        nonPortableClaimRes.errors.some(
+          (err) =>
+            err.includes("c-empty") &&
+            err.includes("mutant:M-01") &&
+            err.includes("test:*") &&
+            err.includes("workflow:*"),
+        ),
+      );
+
+      // PASS: all portable prefixes accepted in walkthrough claims
+      const allPortableClaim = {
+        ...walkthrough,
+        claims: [
+          {
+            ...walkthrough.claims[0],
+            evidenceIds: [
+              "test:test/guard.test.ts:1",
+              "e2e:full-stack.spec.ts",
+              "trace:0123456789abcdef0123456789abcdef",
+              "loki:tuke-api",
+              "preview:desktop-light-home",
+              "audit:axe-home",
+              "workflow:actionlint",
+            ],
+          },
+        ],
+      };
+      assert.equal(validateWalkthrough(allPortableClaim, facts).ok, true);
+
+      // BLOCKED: non-portable mutant:* evidence ID in attestation scorecard
+      const nonPortableAtt = {
+        ...attestation,
+        scorecard: makePassingScorecard(["mutant:M-01"]),
+      };
+      const nonPortableAttRes = validateAttestation(nonPortableAtt, facts);
+      assert.equal(nonPortableAttRes.ok, false);
+      assert.ok(
+        nonPortableAttRes.errors.some(
+          (err) =>
+            err.includes("spec_fidelity") &&
+            err.includes("mutant:M-01") &&
+            err.includes("test:*"),
+        ),
+      );
 
       // BLOCKED: self-attestation
       const selfAtt = { ...attestation, sessionId: "ses_build" };
@@ -903,12 +1050,17 @@ describe("proof-validate & verdict derivation", () => {
       // BLOCKED: duplicate scorecard evidenceIds
       const dupScorecardEv = {
         ...attestation,
-        scorecard: makePassingScorecard(["mutant:M-01", "mutant:M-01"]),
+        scorecard: makePassingScorecard([
+          "test:test/guard.test.ts:1",
+          "test:test/guard.test.ts:1",
+        ]),
       };
       assert.equal(validateAttestation(dupScorecardEv, facts).ok, false);
 
       // BLOCKED: PASS with WAIT scorecard item
-      const waitScorecard = makePassingScorecard(["mutant:M-01"]).map((row) =>
+      const waitScorecard = makePassingScorecard([
+        "test:test/guard.test.ts:1",
+      ]).map((row) =>
         row.key === "visual_telemetry" ? { ...row, status: "WAIT" } : row,
       );
       const waitAtt = { ...attestation, scorecard: waitScorecard };
@@ -1096,7 +1248,7 @@ describe("structured verifier attestation", () => {
           sessionId: "ses_verify",
           attestation: {
             ...validAtt,
-            scorecard: makePassingScorecard(["mutant:M-99"]),
+            scorecard: makePassingScorecard(["test:missing.test.ts:1"]),
           },
         }).ok,
         false,
@@ -1244,7 +1396,7 @@ describe("structured verifier attestation", () => {
         sessionId: "ses_verify",
         attestation: {
           ...validAtt,
-          scorecard: makePassingScorecard(["mutant:M-99"]),
+          scorecard: makePassingScorecard(["test:missing.test.ts:1"]),
         },
       });
       assert.equal(missingFactsRes.ok, false);

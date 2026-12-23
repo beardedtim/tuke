@@ -435,22 +435,46 @@ export function buildLayersSummary(edits, untrackedFallbackPaths = []) {
   return { layers, untouchedLayers };
 }
 
-export function linkMutantsToEdits(edits, rawMutants) {
-  const normalizedMutants = (rawMutants ?? []).map((m, idx) => {
-    const id = `M-${String(idx + 1).padStart(2, "0")}`;
-    return {
-      id,
-      evidenceId: `mutant:${id}`,
-      file: m.file.replaceAll("\\", "/"),
-      line: m.line,
-      column: m.column,
-      mutatorName: m.mutatorName,
-      status: m.status,
-      original: m.original ?? "",
-      replacement: m.replacement ?? "",
-      killedBy: m.killedBy ?? null,
-    };
+function compareStrings(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function sortMutantsDeterministically(rawMutants) {
+  return [...(rawMutants ?? [])].sort((a, b) => {
+    const fileA = String(a?.file ?? "").replaceAll("\\", "/");
+    const fileB = String(b?.file ?? "").replaceAll("\\", "/");
+    return (
+      compareStrings(fileA, fileB) ||
+      (a?.line ?? 0) - (b?.line ?? 0) ||
+      (a?.column ?? 0) - (b?.column ?? 0) ||
+      compareStrings(
+        String(a?.mutatorName ?? ""),
+        String(b?.mutatorName ?? ""),
+      ) ||
+      compareStrings(String(a?.original ?? ""), String(b?.original ?? "")) ||
+      compareStrings(String(a?.replacement ?? ""), String(b?.replacement ?? ""))
+    );
   });
+}
+
+export function linkMutantsToEdits(edits, rawMutants) {
+  const normalizedMutants = sortMutantsDeterministically(rawMutants).map(
+    (m, idx) => {
+      const id = `M-${String(idx + 1).padStart(2, "0")}`;
+      return {
+        id,
+        evidenceId: `mutant:${id}`,
+        file: m.file.replaceAll("\\", "/"),
+        line: m.line,
+        column: m.column,
+        mutatorName: m.mutatorName,
+        status: m.status,
+        original: m.original ?? "",
+        replacement: m.replacement ?? "",
+        killedBy: m.killedBy ?? null,
+      };
+    },
+  );
 
   const updatedEdits = edits.map((edit) => {
     const start = edit.newStart;
