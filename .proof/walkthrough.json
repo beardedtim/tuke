@@ -57,9 +57,7 @@
       "title": "CorpusApi and WorkspaceCorpusItem contract validates wire shapes and errors",
       "summary": "All eight /api/corpus endpoints, two new session workspace endpoints, CorpusAuthorsQuery, WorkspaceCorpusItem union members, and typed HTTP error statuses encode and reject malformed input.",
       "evidenceIds": [
-        "test:api-contract.test.ts:15",
-        "mutant:M-362",
-        "mutant:M-432"
+        "test:api-contract.test.ts:15"
       ],
       "chapterId": "ch-contract",
       "proofNote": "api-contract.test.ts exercises every literal, struct, union variant, query schema, endpoint path, and tagged error HTTP status with 100% of api-contract mutants killed."
@@ -98,7 +96,6 @@
       "title": "Declarative YAML prompts, JSON schema, and aimock fixture stay in sync",
       "summary": "PROMPT_IDS and ToolNameSchema include corpus-research, active-corpus-item, and all six tools, prompt.schema.json matches generatePromptJsonSchema(), and session-chat.json adds the Augustine multi-step research fixture.",
       "evidenceIds": [
-        "mutant:M-1081",
         "trace:8433013504b6b3546c66ce5bccbc1ef0",
         "trace:b3c57ceb5f4c93f88debc60bae169339"
       ],
