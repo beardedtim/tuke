@@ -4,7 +4,14 @@
   "properties": {
     "id": {
       "type": "string",
-      "enum": ["identity", "workspace-notes", "active-note", "concise-followup"]
+      "enum": [
+        "identity",
+        "workspace-notes",
+        "corpus-research",
+        "active-note",
+        "active-corpus-item",
+        "concise-followup"
+      ]
     },
     "title": {
       "anyOf": [
@@ -73,11 +80,14 @@
         {
           "type": "array",
           "items": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": ["upsert_study_note"]
-              }
+            "type": "string",
+            "enum": [
+              "upsert_study_note",
+              "search_passages",
+              "read_scripture",
+              "read_work_section",
+              "find_authors",
+              "open_corpus_item"
             ]
           }
         },

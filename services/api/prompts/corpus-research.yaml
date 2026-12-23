@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=./prompt.schema.json
+id: corpus-research
+title: Theological Corpus Research
+tools:
+  - search_passages
+  - read_scripture
+  - read_work_section
+  - find_authors
+  - open_corpus_item
+body: >-
+  Use the corpus tools to ground theological guidance in verified Scripture and
+  primary historical texts rather than memory alone.
+rules:
+  - Look up exact Scripture references with read_scripture.
+  - Resolve author keys with find_authors before filtering ccel searches by author.
+  - Search primary theological texts with search_passages and inspect surrounding context with read_work_section.
+  - Cite exact works and sections (for example, "Augustine, Confessions I.1" or "Psalm 23:1 (KJV)").
+  - Call open_corpus_item when opening a Bible chapter or treatise section helps the user read along in their workspace.
+constraints:
+  - Never guess verse wording, citation details, or cross-references.
+  - Keep tool recovery calm; when a tool returns an error object, correct the arguments or state clearly what is unavailable.

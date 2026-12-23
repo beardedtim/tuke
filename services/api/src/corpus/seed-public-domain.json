@@ -1,0 +1,368 @@
+{
+  "authors": [
+    {
+      "id": "augustine",
+      "name": "Augustine of Hippo",
+      "kind": "person",
+      "bornYear": 354,
+      "diedYear": 430,
+      "activeYear": 402,
+      "era": "patristic",
+      "traditions": ["western-catholic"],
+      "wikidataQid": "Q8018"
+    },
+    {
+      "id": "anselm",
+      "name": "Anselm of Canterbury",
+      "kind": "person",
+      "bornYear": 1033,
+      "diedYear": 1109,
+      "activeYear": 1081,
+      "era": "medieval",
+      "traditions": ["western-catholic"],
+      "wikidataQid": "Q43939"
+    }
+  ],
+  "bibleChapters": [
+    [
+      "KJV/Ps.23",
+      "Psalm 23",
+      "Ps",
+      "Ps.23",
+      "48cbd955bd8c252dc11cea444e2e1a63524bde3782679d05dbe132e0d32a8dc3",
+      "KJV",
+      "King James Version",
+      "The Lord is my shepherd",
+      false,
+      [
+        [
+          "Ps.23.1",
+          19023001,
+          "Psalm 23:1",
+          "The Lord is my shepherd; I shall not want."
+        ],
+        [
+          "Ps.23.2",
+          19023002,
+          "Psalm 23:2",
+          "He maketh me to lie down in green pastures: he leadeth me beside the still waters."
+        ],
+        [
+          "Ps.23.3",
+          19023003,
+          "Psalm 23:3",
+          "He restoreth my soul: he leadeth me in the paths of righteousness for his name's sake."
+        ],
+        [
+          "Ps.23.4",
+          19023004,
+          "Psalm 23:4",
+          "Yea, though I walk through the valley of the shadow of death, I will fear no evil: for thou art with me; thy rod and thy staff they comfort me."
+        ],
+        [
+          "Ps.23.5",
+          19023005,
+          "Psalm 23:5",
+          "Thou preparest a table before me in the presence of mine enemies: thou anointest my head with oil; my cup runneth over."
+        ],
+        [
+          "Ps.23.6",
+          19023006,
+          "Psalm 23:6",
+          "Surely goodness and mercy shall follow me all the days of my life: and I will dwell in the house of the Lord for ever."
+        ]
+      ]
+    ],
+    [
+      "WEB/Ps.23",
+      "Psalm 23",
+      "Ps",
+      "Ps.23",
+      "62285230e2f6b27790c9acc72f24652f49148c42a37bd3ef6eb20715fc62b540",
+      "WEB",
+      "World English Bible",
+      "A Psalm by David",
+      false,
+      [
+        [
+          "Ps.23.1",
+          19023001,
+          "Psalm 23:1",
+          "Yahweh is my shepherd: I shall lack nothing."
+        ],
+        [
+          "Ps.23.2",
+          19023002,
+          "Psalm 23:2",
+          "He makes me lie down in green pastures. He leads me beside still waters."
+        ],
+        [
+          "Ps.23.3",
+          19023003,
+          "Psalm 23:3",
+          "He restores my soul. He guides me in the paths of righteousness for his name's sake."
+        ],
+        [
+          "Ps.23.4",
+          19023004,
+          "Psalm 23:4",
+          "Even though I walk through the valley of the shadow of death, I will fear no evil, for you are with me. Your rod and your staff, they comfort me."
+        ],
+        [
+          "Ps.23.5",
+          19023005,
+          "Psalm 23:5",
+          "You prepare a table before me in the presence of my enemies. You anoint my head with oil. My cup runs over."
+        ],
+        [
+          "Ps.23.6",
+          19023006,
+          "Psalm 23:6",
+          "Surely goodness and loving kindness shall follow me all the days of my life, and I will dwell in Yahweh's house forever."
+        ]
+      ]
+    ],
+    [
+      "KJV/John.3",
+      "John 3",
+      "John",
+      "John.3",
+      "70760e69bc950af81ac856d8170eb1e7a41e3cf9aab8311c7b9650cb1b6d0faf",
+      "KJV",
+      "King James Version",
+      "For God so loved the world",
+      true,
+      [
+        [
+          "John.3.16",
+          61003016,
+          "John 3:16",
+          "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life."
+        ],
+        [
+          "John.3.17",
+          61003017,
+          "John 3:17",
+          "For God sent not his Son into the world to condemn the world; but that the world through him might be saved."
+        ]
+      ]
+    ],
+    [
+      "WEB/John.3",
+      "John 3",
+      "John",
+      "John.3",
+      "67a2310b741a5a87b3751ce85ffabe3f9c7a67e65540eb1a029198a3716e1feb",
+      "WEB",
+      "World English Bible",
+      "God's love for the world",
+      true,
+      [
+        [
+          "John.3.16",
+          61003016,
+          "John 3:16",
+          "For God so loved the world, that he gave his one and only Son, that whoever believes in him should not perish, but have eternal life."
+        ],
+        [
+          "John.3.17",
+          61003017,
+          "John 3:17",
+          "For God didn't send his Son into the world to judge the world, but that the world should be saved through him."
+        ]
+      ]
+    ]
+  ],
+  "documents": [
+    {
+      "source": "ccel",
+      "externalId": "augustine/confessions",
+      "title": "Confessions",
+      "work": "augustine/confessions",
+      "sha256": "5dcb7e55cd421ab281eac5cad5e0afc3f95c011c3d6e08c2597b0f6d943a5c5c",
+      "collection": "",
+      "collectionName": "",
+      "authorId": "augustine",
+      "authorName": "Augustine of Hippo",
+      "credit": "single",
+      "creditReason": "public-domain twin seed",
+      "era": "patristic",
+      "activeYear": 402,
+      "traditions": ["western-catholic"],
+      "language": "eng",
+      "url": null,
+      "units": [
+        {
+          "unitKey": "i.1",
+          "parentKey": null,
+          "ord": 0,
+          "depth": 0,
+          "kind": "section",
+          "title": "Book I, Chapter 1",
+          "sectionPath": ["Book I", "Chapter 1"],
+          "editorial": false,
+          "blocks": [
+            {
+              "kind": "paragraph",
+              "text": "Great art thou, O Lord, and greatly to be praised; great is thy power, and thy wisdom infinite. Thou hast made us for thyself, O Lord, and our heart is restless until it rests in thee."
+            }
+          ],
+          "notes": []
+        }
+      ],
+      "passages": [
+        {
+          "kind": "text",
+          "unitKey": "i.1",
+          "ref": null,
+          "startVerseKey": null,
+          "endVerseKey": null,
+          "label": "Book I, Chapter 1",
+          "sectionPath": ["Book I", "Chapter 1"],
+          "body": "Great art thou, O Lord, and greatly to be praised; great is thy power, and thy wisdom infinite. Thou hast made us for thyself, O Lord, and our heart is restless until it rests in thee.",
+          "editorial": false
+        }
+      ],
+      "scripRefs": [
+        {
+          "unitKey": "i.1",
+          "osisRef": "Ps.23.1",
+          "rawCitation": "Psalm 23:1",
+          "startVerseKey": 19023001,
+          "endVerseKey": 19023001
+        }
+      ]
+    },
+    {
+      "source": "ccel",
+      "externalId": "anselm/proslogium",
+      "title": "Proslogium",
+      "work": "anselm/proslogium",
+      "sha256": "cd76e7f48741184897860cb72e125e70988644dfcb9a1b93a15c75c8b72854bb",
+      "collection": "",
+      "collectionName": "",
+      "authorId": "anselm",
+      "authorName": "Anselm of Canterbury",
+      "credit": "single",
+      "creditReason": "public-domain twin seed",
+      "era": "medieval",
+      "activeYear": 1081,
+      "traditions": ["western-catholic"],
+      "language": "eng",
+      "url": null,
+      "units": [
+        {
+          "unitKey": "ch.2",
+          "parentKey": null,
+          "ord": 0,
+          "depth": 0,
+          "kind": "section",
+          "title": "Chapter 2",
+          "sectionPath": ["Chapter 2"],
+          "editorial": false,
+          "blocks": [
+            {
+              "kind": "paragraph",
+              "text": "And so, Lord, do thou, who dost give understanding to faith, give me, so far as thou knowest it to be profitable, to understand that thou art as we believe; and that thou art that which we believe. And, indeed, we believe that thou art a being than which nothing greater can be conceived."
+            }
+          ],
+          "notes": []
+        }
+      ],
+      "passages": [
+        {
+          "kind": "text",
+          "unitKey": "ch.2",
+          "ref": null,
+          "startVerseKey": null,
+          "endVerseKey": null,
+          "label": "Chapter 2",
+          "sectionPath": ["Chapter 2"],
+          "body": "And so, Lord, do thou, who dost give understanding to faith, give me, so far as thou knowest it to be profitable, to understand that thou art as we believe; and that thou art that which we believe. And, indeed, we believe that thou art a being than which nothing greater can be conceived.",
+          "editorial": false
+        }
+      ],
+      "scripRefs": []
+    },
+    {
+      "source": "sefaria",
+      "externalId": "pirkei-avot",
+      "title": "Pirkei Avot",
+      "work": "pirkei-avot",
+      "sha256": "773e00fe5bbc22f0e32d2f0f7f35f00688a04fd5832cf75b7b350f82c96f7fdf",
+      "collection": "mishnah",
+      "collectionName": "Mishnah",
+      "authorId": null,
+      "authorName": "",
+      "credit": null,
+      "creditReason": "public-domain twin seed",
+      "era": "to-300",
+      "activeYear": 200,
+      "traditions": ["jewish"],
+      "language": "eng",
+      "url": null,
+      "units": [
+        {
+          "unitKey": "1.14",
+          "parentKey": null,
+          "ord": 0,
+          "depth": 0,
+          "kind": "section",
+          "title": "Pirkei Avot 1.14",
+          "sectionPath": ["Chapter 1", "1.14"],
+          "editorial": false,
+          "blocks": [
+            {
+              "kind": "paragraph",
+              "text": "He used to say: If I am not for myself, who will be for me? And when I am for myself alone, what am I? And if not now, when?"
+            }
+          ],
+          "notes": []
+        }
+      ],
+      "passages": [
+        {
+          "kind": "text",
+          "unitKey": "1.14",
+          "ref": null,
+          "startVerseKey": null,
+          "endVerseKey": null,
+          "label": "Pirkei Avot 1.14",
+          "sectionPath": ["Chapter 1", "1.14"],
+          "body": "He used to say: If I am not for myself, who will be for me? And when I am for myself alone, what am I? And if not now, when?",
+          "editorial": false
+        }
+      ],
+      "scripRefs": []
+    }
+  ],
+  "crossRefs": [
+    {
+      "fromRef": "Ps.23.1",
+      "toRef": "John.10.11",
+      "fromStartKey": 19023001,
+      "fromEndKey": 19023001,
+      "toStartKey": 61010011,
+      "toEndKey": 61010011,
+      "votes": 142
+    },
+    {
+      "fromRef": "Ps.23.1",
+      "toRef": "Ezek.34.11",
+      "fromStartKey": 19023001,
+      "fromEndKey": 19023001,
+      "toStartKey": 26034011,
+      "toEndKey": 26034011,
+      "votes": 98
+    },
+    {
+      "fromRef": "John.3.16",
+      "toRef": "Rom.5.8",
+      "fromStartKey": 61003016,
+      "fromEndKey": 61003016,
+      "toStartKey": 63005008,
+      "toEndKey": 63005008,
+      "votes": 176
+    }
+  ]
+}

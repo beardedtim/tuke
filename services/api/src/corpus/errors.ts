@@ -8,44 +8,11 @@ export class CorpusParseError extends Schema.TaggedError<CorpusParseError>()(
   },
 ) {}
 
-export class InvalidScriptureRefError extends Schema.TaggedError<InvalidScriptureRefError>()(
-  "InvalidScriptureRefError",
-  {
-    input: Schema.String,
-    message: Schema.String,
-  },
-) {}
-
 export class CorpusDirectoryMissingError extends Schema.TaggedError<CorpusDirectoryMissingError>()(
   "CorpusDirectoryMissingError",
   {
     path: Schema.String,
     message: Schema.String,
-  },
-) {}
-
-export class CorpusItemNotFoundError extends Schema.TaggedError<CorpusItemNotFoundError>()(
-  "CorpusItemNotFoundError",
-  {
-    kind: Schema.String,
-    identifier: Schema.String,
-    message: Schema.String,
-  },
-) {}
-
-export class InvalidCorpusQueryError extends Schema.TaggedError<InvalidCorpusQueryError>()(
-  "InvalidCorpusQueryError",
-  {
-    code: Schema.Literals([
-      "empty_query",
-      "unknown_source",
-      "unknown_filter",
-      "invalid_value",
-      "invalid_cursor",
-    ]),
-    message: Schema.String,
-    source: Schema.optional(Schema.String),
-    filter: Schema.optional(Schema.String),
   },
 ) {}
 

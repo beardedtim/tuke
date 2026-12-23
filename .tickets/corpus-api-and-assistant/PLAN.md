@@ -1,5 +1,7 @@
 # Epic 3: Corpus HTTP API Contract, Workspace Reader Items & Multi-Step Assistant Research Loop
 
+> **Status: Completed.** All tickets (`01`–`02`) are implemented and verified on `feat/corpus-api-and-assistant`.
+
 - **Recommended Branch:** `feat/corpus-api-and-assistant`
 - **Depends on:** [`../corpus-foundation/PLAN.md`](../corpus-foundation/PLAN.md) and [`../together-twin-embeddings/PLAN.md`](../together-twin-embeddings/PLAN.md)
 - **Unlocks:** [`../corpus-ui/PLAN.md`](../corpus-ui/PLAN.md)

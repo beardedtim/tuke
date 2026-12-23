@@ -2,20 +2,26 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   Api,
   AssistantStreamError,
+  type SessionDetail,
+  SessionNotFoundError,
   type SessionStreamEvent,
+  type WorkspaceNoteItem,
 } from "@tuke/api-contract";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Stream, Tracer } from "effect";
 import { HttpServer } from "effect/http";
 import { HttpApiTest } from "effect/http-api";
 import {
   AssistantEngine,
   chunkTextToDeltas,
   extractTopicLabel,
+  findTargetCorpusItem,
+  findTargetNote,
 } from "../src/sessions/assistant.ts";
 import { SessionsApiHandlers } from "../src/sessions/handlers.ts";
 import {
   deriveTitleFromPrompt,
   SessionRepository,
+  sameCorpusTarget,
   stripHtmlPreview,
 } from "../src/sessions/repository.ts";
 
@@ -32,6 +38,21 @@ const FastSessionsTestLayer = Layer.mergeAll(
 );
 
 const makeClient = HttpApiTest.groups(Api, ["sessions"]);
+
+function expectStreamError(content: string, expectedMessage: string) {
+  return Effect.gen(function* () {
+    const client = yield* makeClient;
+    const stream = yield* client.sessions.sendMessage({
+      params: { sessionId: "ses-john-15" },
+      payload: { content },
+    });
+    const err = yield* Stream.runCollect(stream).pipe(Effect.flip);
+    assert.strictEqual(err._tag, "AssistantStreamError");
+    if (err._tag === "AssistantStreamError") {
+      assert.strictEqual(err.message, expectedMessage);
+    }
+  });
+}
 
 describe("SessionsApiHandlers", () => {
   it("formats previews, titles, topics, and 3-word token delta chunks at exact boundaries", () => {
@@ -159,10 +180,10 @@ describe("SessionsApiHandlers", () => {
           reloaded.activeWorkspaceItemId,
           opened?.data.item.id ?? null,
         );
-        assert.include(
-          reloaded.workspaceItems[0]?.contentHtml ?? "",
-          "Practice &amp; Prayer",
+        const firstNote = reloaded.workspaceItems.find(
+          (item) => item.kind === "note",
         );
+        assert.include(firstNote?.contentHtml ?? "", "Practice &amp; Prayer");
       }).pipe(Effect.provide(FastSessionsTestLayer)),
   );
 
@@ -307,7 +328,10 @@ describe("SessionsApiHandlers", () => {
         });
         assert.isTrue(detail.title.endsWith("..."));
         assert.isTrue(detail.title.length <= 46);
-        const generatedHtml = detail.workspaceItems[0]?.contentHtml ?? "";
+        const firstGenerated = detail.workspaceItems.find(
+          (item) => item.kind === "note",
+        );
+        const generatedHtml = firstGenerated?.contentHtml ?? "";
         assert.include(generatedHtml, "&lt;script&gt;");
         assert.include(generatedHtml, "&quot;a&amp;b&quot;");
         assert.notInclude(generatedHtml, "<script>");
@@ -351,14 +375,16 @@ describe("SessionsApiHandlers", () => {
           params: { sessionId: "ses-sermon-mount" },
         });
         const updatedUntitled = afterActiveUpdate.workspaceItems.find(
-          (n) => n.id === untitled.id,
+          (n): n is WorkspaceNoteItem =>
+            n.kind === "note" && n.id === untitled.id,
         );
         assert.include(
           updatedUntitled?.contentHtml ?? "",
           "Added Reflection: Expand this hospitality check-in",
         );
         const untouchedMatt = afterActiveUpdate.workspaceItems.find(
-          (n) => n.id === "note-matt-5",
+          (n): n is WorkspaceNoteItem =>
+            n.kind === "note" && n.id === "note-matt-5",
         );
         assert.notInclude(
           untouchedMatt?.contentHtml ?? "",
@@ -428,21 +454,725 @@ describe("SessionsApiHandlers", () => {
         HttpServer.layerServices,
       );
 
+      return expectStreamError(
+        "Trigger simulated stream error",
+        "Simulated upstream model interruption",
+      ).pipe(Effect.provide(FailingAssistantLayer));
+    },
+  );
+
+  it("compares corpus targets accurately with sameCorpusTarget", () => {
+    assert.isTrue(
+      sameCorpusTarget(
+        { kind: "scripture", ref: "John.15.1-John.15.8" },
+        { kind: "scripture", ref: "John.15.1-John.15.8" },
+      ),
+    );
+    assert.isTrue(
+      sameCorpusTarget(
+        { kind: "scripture", ref: "John.15.1-John.15.8" },
+        { kind: "scripture", ref: "John.15.1-John.15.8", translation: "" },
+      ),
+    );
+    assert.isTrue(
+      sameCorpusTarget(
+        { kind: "scripture", ref: "John.15.1-John.15.8", translation: "ESV" },
+        { kind: "scripture", ref: "John.15.1-John.15.8", translation: "ESV" },
+      ),
+    );
+    assert.isFalse(
+      sameCorpusTarget(
+        { kind: "scripture", ref: "John.15.1-John.15.8", translation: "ESV" },
+        { kind: "scripture", ref: "John.15.1-John.15.8" },
+      ),
+    );
+    assert.isFalse(
+      sameCorpusTarget(
+        { kind: "scripture", ref: "John.15.1-John.15.8", translation: "ESV" },
+        { kind: "scripture", ref: "John.15.1-John.15.8", translation: "KJV" },
+      ),
+    );
+    assert.isFalse(
+      sameCorpusTarget(
+        { kind: "scripture", ref: "John.15.1" },
+        { kind: "scripture", ref: "John.15.2" },
+      ),
+    );
+    const makeWorkUnit = (
+      highlightPassageId?: string,
+      overrides?: {
+        readonly source?: "ccel" | "sefaria" | "pseudepigrapha";
+        readonly workId?: string;
+        readonly unitKey?: string;
+      },
+    ) => ({
+      kind: "work-unit" as const,
+      source: overrides?.source ?? ("ccel" as const),
+      workId: overrides?.workId ?? "augustine/confessions",
+      unitKey: overrides?.unitKey ?? "book-1.ch-1",
+      ...(highlightPassageId !== undefined ? { highlightPassageId } : {}),
+    });
+    assert.isTrue(sameCorpusTarget(makeWorkUnit("p-1"), makeWorkUnit("p-2")));
+    assert.isTrue(sameCorpusTarget(makeWorkUnit("p-1"), makeWorkUnit()));
+    assert.isFalse(
+      sameCorpusTarget(
+        makeWorkUnit(),
+        makeWorkUnit(undefined, { source: "sefaria" }),
+      ),
+    );
+    assert.isFalse(
+      sameCorpusTarget(
+        {
+          kind: "work-unit",
+          source: "ccel",
+          workId: "augustine/confessions",
+          unitKey: "book-1.ch-1",
+        },
+        {
+          kind: "work-unit",
+          source: "ccel",
+          workId: "augustine/city-of-god",
+          unitKey: "book-1.ch-1",
+        },
+      ),
+    );
+    assert.isFalse(
+      sameCorpusTarget(
+        {
+          kind: "work-unit",
+          source: "ccel",
+          workId: "augustine/confessions",
+          unitKey: "book-1.ch-1",
+        },
+        {
+          kind: "work-unit",
+          source: "ccel",
+          workId: "augustine/confessions",
+          unitKey: "book-1.ch-2",
+        },
+      ),
+    );
+    assert.isFalse(
+      sameCorpusTarget(
+        { kind: "scripture", ref: "John.15.1" },
+        {
+          kind: "work-unit",
+          source: "ccel",
+          workId: "augustine/confessions",
+          unitKey: "book-1.ch-1",
+        },
+      ),
+    );
+  });
+
+  it.effect(
+    "opens and deduplicates scripture and work-unit corpus items and rejects updateNote on corpus IDs",
+    () =>
+      Effect.gen(function* () {
+        const client = yield* makeClient;
+        const created = yield* client.sessions.create({
+          payload: { title: "Corpus Desk" },
+        });
+
+        const scripture = yield* client.sessions.openCorpusItem({
+          params: { sessionId: created.id },
+          payload: {
+            title: "John 15:1-8",
+            target: { kind: "scripture", ref: "John.15.1-John.15.8" },
+          },
+        });
+        assert.strictEqual(scripture.kind, "corpus");
+        assert.isTrue(scripture.id.startsWith("corpus-"));
+        assert.strictEqual(scripture.subtitle, "");
+
+        const scriptureWithSubtitle = yield* client.sessions.openCorpusItem({
+          params: { sessionId: created.id },
+          payload: {
+            title: "John 15:1-8 (Vine & Branches)",
+            subtitle: "Gospel of John",
+            target: { kind: "scripture", ref: "John.15.1-John.15.8" },
+          },
+        });
+        assert.strictEqual(scriptureWithSubtitle.id, scripture.id);
+        assert.strictEqual(
+          scriptureWithSubtitle.title,
+          "John 15:1-8 (Vine & Branches)",
+        );
+        assert.strictEqual(scriptureWithSubtitle.subtitle, "Gospel of John");
+
+        // Reopening without subtitle preserves existing subtitle
+        const scriptureKeptSubtitle = yield* client.sessions.openCorpusItem({
+          params: { sessionId: created.id },
+          payload: {
+            title: "John 15:1-8 (Updated)",
+            target: { kind: "scripture", ref: "John.15.1-John.15.8" },
+          },
+        });
+        assert.strictEqual(scriptureKeptSubtitle.id, scripture.id);
+        assert.strictEqual(scriptureKeptSubtitle.subtitle, "Gospel of John");
+
+        // Different translation opens a distinct tab
+        const scriptureEsv = yield* client.sessions.openCorpusItem({
+          params: { sessionId: created.id },
+          payload: {
+            title: "John 15:1-8 (ESV)",
+            target: {
+              kind: "scripture",
+              ref: "John.15.1-John.15.8",
+              translation: "ESV",
+            },
+          },
+        });
+        assert.notStrictEqual(scriptureEsv.id, scripture.id);
+
+        const workUnit = yield* client.sessions.openCorpusItem({
+          params: { sessionId: created.id },
+          payload: {
+            title: "Confessions I.1",
+            subtitle: "Augustine",
+            target: {
+              kind: "work-unit",
+              source: "ccel",
+              workId: "augustine/confessions",
+              unitKey: "book-1.ch-1",
+              highlightPassageId: "p-1",
+            },
+          },
+        });
+        assert.strictEqual(workUnit.kind, "corpus");
+
+        // Deduplicates work-unit and updates highlightPassageId while preserving subtitle when omitted
+        const workUnitHighlighted = yield* client.sessions.openCorpusItem({
+          params: { sessionId: created.id },
+          payload: {
+            title: "Confessions I.1 (Highlighted)",
+            target: {
+              kind: "work-unit",
+              source: "ccel",
+              workId: "augustine/confessions",
+              unitKey: "book-1.ch-1",
+              highlightPassageId: "p-42",
+            },
+          },
+        });
+        assert.strictEqual(workUnitHighlighted.id, workUnit.id);
+        assert.strictEqual(workUnitHighlighted.subtitle, "Augustine");
+        assert.deepStrictEqual(workUnitHighlighted.target, {
+          kind: "work-unit",
+          source: "ccel",
+          workId: "augustine/confessions",
+          unitKey: "book-1.ch-1",
+          highlightPassageId: "p-42",
+        });
+
+        // Reopening without highlightPassageId clears highlight
+        const workUnitCleared = yield* client.sessions.openCorpusItem({
+          params: { sessionId: created.id },
+          payload: {
+            title: "Confessions I.1",
+            target: {
+              kind: "work-unit",
+              source: "ccel",
+              workId: "augustine/confessions",
+              unitKey: "book-1.ch-1",
+            },
+          },
+        });
+        assert.strictEqual(workUnitCleared.id, workUnit.id);
+        assert.deepStrictEqual(workUnitCleared.target, {
+          kind: "work-unit",
+          source: "ccel",
+          workId: "augustine/confessions",
+          unitKey: "book-1.ch-1",
+        });
+
+        const detail = yield* client.sessions.get({
+          params: { sessionId: created.id },
+        });
+        assert.deepStrictEqual(detail.workspaceItems, [
+          scriptureKeptSubtitle,
+          scriptureEsv,
+          workUnitCleared,
+        ]);
+        assert.strictEqual(detail.activeWorkspaceItemId, workUnit.id);
+
+        const noteUpdateOnCorpus = yield* client.sessions
+          .updateNote({
+            params: { sessionId: created.id, noteId: workUnit.id },
+            payload: { title: "Should fail" },
+          })
+          .pipe(Effect.flip);
+        assert.strictEqual(
+          noteUpdateOnCorpus._tag,
+          "WorkspaceItemNotFoundError",
+        );
+
+        const missingSessionOpen = yield* client.sessions
+          .openCorpusItem({
+            params: { sessionId: "ses-missing" },
+            payload: {
+              title: "John 1",
+              target: { kind: "scripture", ref: "John.1" },
+            },
+          })
+          .pipe(Effect.flip);
+        assert.strictEqual(missingSessionOpen._tag, "SessionNotFoundError");
+      }).pipe(Effect.provide(FastSessionsTestLayer)),
+  );
+
+  it.effect(
+    "deletes active and non-active workspace items and returns typed 404 errors",
+    () =>
+      Effect.gen(function* () {
+        const client = yield* makeClient;
+        const created = yield* client.sessions.create({
+          payload: { title: "Delete Tabs" },
+        });
+
+        const noteA = yield* client.sessions.createNote({
+          params: { sessionId: created.id },
+          payload: { title: "Note A" },
+        });
+        const corpusB = yield* client.sessions.openCorpusItem({
+          params: { sessionId: created.id },
+          payload: {
+            title: "Psalm 23",
+            target: { kind: "scripture", ref: "Ps.23" },
+          },
+        });
+        const noteC = yield* client.sessions.createNote({
+          params: { sessionId: created.id },
+          payload: { title: "Note C" },
+        });
+
+        // Deleting non-active item leaves activeWorkspaceItemId unchanged
+        const deletedNonActive = yield* client.sessions.deleteWorkspaceItem({
+          params: { sessionId: created.id, itemId: noteA.id },
+        });
+        assert.deepStrictEqual(deletedNonActive, {
+          deletedId: noteA.id,
+          activeWorkspaceItemId: noteC.id,
+        });
+
+        // Deleting active item shifts focus to the last remaining item
+        const deletedActive = yield* client.sessions.deleteWorkspaceItem({
+          params: { sessionId: created.id, itemId: noteC.id },
+        });
+        assert.deepStrictEqual(deletedActive, {
+          deletedId: noteC.id,
+          activeWorkspaceItemId: corpusB.id,
+        });
+
+        // Deleting a missing item while workspaceItems is non-empty still fails with exact message
+        const missingWhileNonEmpty = yield* client.sessions
+          .deleteWorkspaceItem({
+            params: { sessionId: created.id, itemId: "missing-item" },
+          })
+          .pipe(Effect.flip);
+        assert.strictEqual(
+          missingWhileNonEmpty._tag,
+          "WorkspaceItemNotFoundError",
+        );
+        assert.strictEqual(
+          missingWhileNonEmpty.message,
+          `Workspace item "missing-item" was not found in session "${created.id}".`,
+        );
+
+        // Deleting the final remaining item clears activeWorkspaceItemId to null
+        const deletedLast = yield* client.sessions.deleteWorkspaceItem({
+          params: { sessionId: created.id, itemId: corpusB.id },
+        });
+        assert.deepStrictEqual(deletedLast, {
+          deletedId: corpusB.id,
+          activeWorkspaceItemId: null,
+        });
+
+        // Deleting non-active middle item while first item is active leaves activeWorkspaceItemId unchanged (not last remaining)
+        const noteA2 = yield* client.sessions.createNote({
+          params: { sessionId: created.id },
+          payload: { title: "Note A2" },
+        });
+        const corpusB2 = yield* client.sessions.openCorpusItem({
+          params: { sessionId: created.id },
+          payload: {
+            title: "John 3",
+            target: { kind: "scripture", ref: "John.3" },
+          },
+        });
+        const noteC2 = yield* client.sessions.createNote({
+          params: { sessionId: created.id },
+          payload: { title: "Note C2" },
+        });
+        yield* client.sessions.updateNote({
+          params: { sessionId: created.id, noteId: noteA2.id },
+          payload: { title: "Note A2 (Active)" },
+        });
+        const deletedMiddleNonActive =
+          yield* client.sessions.deleteWorkspaceItem({
+            params: { sessionId: created.id, itemId: corpusB2.id },
+          });
+        assert.deepStrictEqual(deletedMiddleNonActive, {
+          deletedId: corpusB2.id,
+          activeWorkspaceItemId: noteA2.id,
+        });
+        const deletedNoteA2 = yield* client.sessions.deleteWorkspaceItem({
+          params: { sessionId: created.id, itemId: noteA2.id },
+        });
+        assert.deepStrictEqual(deletedNoteA2, {
+          deletedId: noteA2.id,
+          activeWorkspaceItemId: noteC2.id,
+        });
+        const deletedNoteC2 = yield* client.sessions.deleteWorkspaceItem({
+          params: { sessionId: created.id, itemId: noteC2.id },
+        });
+        assert.deepStrictEqual(deletedNoteC2, {
+          deletedId: noteC2.id,
+          activeWorkspaceItemId: null,
+        });
+
+        const missingItem = yield* client.sessions
+          .deleteWorkspaceItem({
+            params: { sessionId: created.id, itemId: "missing-item" },
+          })
+          .pipe(Effect.flip);
+        assert.strictEqual(missingItem._tag, "WorkspaceItemNotFoundError");
+
+        const missingSession = yield* client.sessions
+          .deleteWorkspaceItem({
+            params: { sessionId: "ses-missing", itemId: corpusB.id },
+          })
+          .pipe(Effect.flip);
+        assert.strictEqual(missingSession._tag, "SessionNotFoundError");
+      }).pipe(Effect.provide(FastSessionsTestLayer)),
+  );
+
+  it.effect(
+    "streams OpenCorpusItem and UpdateCorpusItem steps as workspace.opened/updated SSE events and records openedItemIds",
+    () => {
+      let seenNextCorpusItemId: string | undefined;
+
+      const CorpusStreamingLayer = Layer.mergeAll(
+        SessionsApiHandlers.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              SessionRepository.layerMemory,
+              Layer.succeed(
+                AssistantEngine,
+                AssistantEngine.of({
+                  respond: (input) => {
+                    seenNextCorpusItemId = input.nextCorpusItemId;
+                    const itemId = input.nextCorpusItemId ?? "corpus-fallback";
+                    return Stream.fromIterable([
+                      {
+                        _tag: "OpenCorpusItem" as const,
+                        itemId,
+                        title: "Confessions I.1",
+                        subtitle: "Augustine",
+                        target: {
+                          kind: "work-unit" as const,
+                          source: "ccel" as const,
+                          workId: "augustine/confessions",
+                          unitKey: "book-1.ch-1",
+                          highlightPassageId: "p-1",
+                        },
+                      },
+                      {
+                        _tag: "Delta" as const,
+                        delta: "Opened Confessions I.1.",
+                      },
+                      {
+                        _tag: "UpdateCorpusItem" as const,
+                        itemId: "corpus-different-id",
+                        title: "Confessions I.1 (Updated)",
+                        subtitle: "Augustine of Hippo",
+                        target: {
+                          kind: "work-unit" as const,
+                          source: "ccel" as const,
+                          workId: "augustine/confessions",
+                          unitKey: "book-1.ch-1",
+                          highlightPassageId: "p-9",
+                        },
+                      },
+                    ]);
+                  },
+                }),
+              ),
+            ),
+          ),
+        ),
+        HttpServer.layerServices,
+      );
+
       return Effect.gen(function* () {
         const client = yield* makeClient;
-        const stream = yield* client.sessions.sendMessage({
-          params: { sessionId: "ses-john-15" },
-          payload: { content: "Trigger simulated stream error" },
+        const created = yield* client.sessions.create({
+          payload: { title: "Streamed Corpus" },
         });
-        const streamErr = yield* Stream.runCollect(stream).pipe(Effect.flip);
-        assert.strictEqual(streamErr._tag, "AssistantStreamError");
-        if (streamErr._tag === "AssistantStreamError") {
-          assert.strictEqual(
-            streamErr.message,
-            "Simulated upstream model interruption",
-          );
+        const stream = yield* client.sessions.sendMessage({
+          params: { sessionId: created.id },
+          payload: { content: "Open Confessions book 1 chapter 1" },
+        });
+        const events = yield* Stream.runCollect(stream);
+
+        assert.isDefined(seenNextCorpusItemId);
+        assert.isTrue(seenNextCorpusItemId?.startsWith("corpus-") ?? false);
+
+        const opened = events.find(
+          (
+            e,
+          ): e is Extract<
+            SessionStreamEvent,
+            { readonly event: "workspace.opened" }
+          > => e.event === "workspace.opened",
+        );
+        const updated = events.find(
+          (
+            e,
+          ): e is Extract<
+            SessionStreamEvent,
+            { readonly event: "workspace.updated" }
+          > => e.event === "workspace.updated",
+        );
+
+        assert.isDefined(opened);
+        assert.isDefined(updated);
+        assert.strictEqual(opened?.data.item.kind, "corpus");
+        assert.strictEqual(updated?.data.item.kind, "corpus");
+        assert.strictEqual(opened?.data.item.id, seenNextCorpusItemId);
+        assert.strictEqual(updated?.data.item.id, seenNextCorpusItemId);
+        assert.strictEqual(
+          updated?.data.item.title,
+          "Confessions I.1 (Updated)",
+        );
+
+        const reloaded = yield* client.sessions.get({
+          params: { sessionId: created.id },
+        });
+        assert.strictEqual(reloaded.workspaceItems.length, 1);
+        assert.strictEqual(
+          reloaded.activeWorkspaceItemId,
+          seenNextCorpusItemId ?? null,
+        );
+        assert.deepStrictEqual(reloaded.messages[1]?.openedItemIds, [
+          seenNextCorpusItemId,
+        ]);
+        const stored = reloaded.workspaceItems[0];
+        assert.strictEqual(stored?.kind, "corpus");
+        if (stored?.kind === "corpus") {
+          assert.strictEqual(stored.subtitle, "Augustine of Hippo");
+          assert.deepStrictEqual(stored.target, {
+            kind: "work-unit",
+            source: "ccel",
+            workId: "augustine/confessions",
+            unitKey: "book-1.ch-1",
+            highlightPassageId: "p-9",
+          });
         }
-      }).pipe(Effect.provide(FailingAssistantLayer));
+      }).pipe(Effect.provide(CorpusStreamingLayer));
+    },
+  );
+
+  it("narrows findTargetNote and findTargetCorpusItem across mixed workspace items", () => {
+    const corpusItem = {
+      kind: "corpus" as const,
+      id: "corpus-1",
+      title: "Psalm 23",
+      subtitle: "Scripture",
+      target: { kind: "scripture" as const, ref: "Ps.23" },
+      updatedAt: "2026-12-20T12:00:00.000Z",
+    };
+    const firstNote = {
+      kind: "note" as const,
+      id: "note-1",
+      title: "First Note",
+      contentHtml: "<p>One</p>",
+      updatedAt: "2026-12-20T12:01:00.000Z",
+    };
+    const secondNote = {
+      kind: "note" as const,
+      id: "note-2",
+      title: "Second Note",
+      contentHtml: "<p>Two</p>",
+      updatedAt: "2026-12-20T12:02:00.000Z",
+    };
+    const baseSession: SessionDetail = {
+      id: "ses-mixed",
+      title: "Mixed Session",
+      lastUsedAt: "2026-12-20T12:02:00.000Z",
+      messages: [],
+      workspaceItems: [corpusItem, firstNote, secondNote],
+      activeWorkspaceItemId: "corpus-1",
+    };
+
+    assert.deepStrictEqual(findTargetCorpusItem(baseSession), corpusItem);
+    assert.deepStrictEqual(findTargetNote(baseSession), firstNote);
+
+    const noteFocused: SessionDetail = {
+      ...baseSession,
+      activeWorkspaceItemId: "note-2",
+    };
+    assert.isUndefined(findTargetCorpusItem(noteFocused));
+    assert.deepStrictEqual(findTargetNote(noteFocused), secondNote);
+
+    const noneFocused: SessionDetail = {
+      ...baseSession,
+      activeWorkspaceItemId: null,
+    };
+    assert.isUndefined(findTargetCorpusItem(noneFocused));
+    assert.deepStrictEqual(findTargetNote(noneFocused), firstNote);
+
+    const corpusOnly: SessionDetail = {
+      ...baseSession,
+      workspaceItems: [corpusItem],
+      activeWorkspaceItemId: "corpus-1",
+    };
+    assert.deepStrictEqual(findTargetCorpusItem(corpusOnly), corpusItem);
+    assert.isUndefined(findTargetNote(corpusOnly));
+
+    const emptyActiveId: SessionDetail = {
+      ...baseSession,
+      workspaceItems: [{ ...corpusItem, id: "" }],
+      activeWorkspaceItemId: "",
+    };
+    assert.isUndefined(findTargetCorpusItem(emptyActiveId));
+  });
+
+  it.effect(
+    "matches upsertAssistantCorpusItem by id vs target, reports created flag, and records repository span names",
+    () =>
+      Effect.gen(function* () {
+        const spanNames: Array<string> = [];
+        const tracer = Tracer.make({
+          span(options) {
+            spanNames.push(options.name);
+            return new Tracer.NativeSpan(options);
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const repo = yield* SessionRepository;
+          const created = yield* repo.create({ title: "Repo Direct" });
+
+          const first = yield* repo.upsertAssistantCorpusItem(created.id, {
+            id: "corpus-a",
+            title: "Psalm 23",
+            subtitle: "KJV",
+            target: { kind: "scripture", ref: "Ps.23", translation: "KJV" },
+          });
+          assert.strictEqual(first.created, true);
+          assert.strictEqual(first.item.id, "corpus-a");
+
+          // Different id AND different target creates a distinct item
+          const second = yield* repo.upsertAssistantCorpusItem(created.id, {
+            id: "corpus-b",
+            title: "John 3",
+            subtitle: "WEB",
+            target: { kind: "scripture", ref: "John.3", translation: "WEB" },
+          });
+          assert.strictEqual(second.created, true);
+          assert.strictEqual(second.item.id, "corpus-b");
+
+          // Matching id with different target updates in place
+          const updatedById = yield* repo.upsertAssistantCorpusItem(
+            created.id,
+            {
+              id: "corpus-a",
+              title: "Psalm 24",
+              subtitle: "KJV Updated",
+              target: { kind: "scripture", ref: "Ps.24", translation: "KJV" },
+            },
+          );
+          assert.strictEqual(updatedById.created, false);
+          assert.strictEqual(updatedById.item.id, "corpus-a");
+          assert.strictEqual(updatedById.item.title, "Psalm 24");
+
+          // Different id with matching target updates the matched item
+          const updatedByTarget = yield* repo.upsertAssistantCorpusItem(
+            created.id,
+            {
+              id: "corpus-c",
+              title: "John 3 (Revised)",
+              subtitle: "WEB Revised",
+              target: { kind: "scripture", ref: "John.3", translation: "WEB" },
+            },
+          );
+          assert.strictEqual(updatedByTarget.created, false);
+          assert.strictEqual(updatedByTarget.item.id, "corpus-b");
+          assert.strictEqual(updatedByTarget.item.title, "John 3 (Revised)");
+
+          const openedViaApi = yield* repo.openCorpusItem(created.id, {
+            title: "Romans 8",
+            target: { kind: "scripture", ref: "Rom.8" },
+          });
+          assert.strictEqual(openedViaApi.subtitle, "");
+
+          const deleted = yield* repo.deleteWorkspaceItem(
+            created.id,
+            openedViaApi.id,
+          );
+          assert.strictEqual(deleted.deletedId, openedViaApi.id);
+        }).pipe(
+          Effect.provide(SessionRepository.layerMemory),
+          Effect.provideService(Tracer.Tracer, tracer),
+        );
+
+        assert.include(spanNames, "SessionRepository.openCorpusItem");
+        assert.include(
+          spanNames,
+          "SessionRepository.upsertAssistantCorpusItem",
+        );
+        assert.include(spanNames, "SessionRepository.deleteWorkspaceItem");
+      }),
+  );
+
+  it.effect(
+    "maps persistence failures during workspace SSE steps to AssistantStreamError with the exact message",
+    () => {
+      const FailingPersistRepoLayer = Layer.effect(
+        SessionRepository,
+        Effect.gen(function* () {
+          const base = yield* SessionRepository;
+          return SessionRepository.of({
+            ...base,
+            upsertAssistantCorpusItem: (sessionId) =>
+              Effect.fail(
+                new SessionNotFoundError({
+                  sessionId,
+                  message: "Session vanished during corpus persist",
+                }),
+              ),
+          });
+        }),
+      ).pipe(Layer.provide(SessionRepository.layerMemory));
+
+      const LayerWithFailingPersist = Layer.mergeAll(
+        SessionsApiHandlers.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              FailingPersistRepoLayer,
+              Layer.succeed(
+                AssistantEngine,
+                AssistantEngine.of({
+                  respond: () =>
+                    Stream.make({
+                      _tag: "OpenCorpusItem" as const,
+                      itemId: "corpus-fail",
+                      title: "Psalm 23",
+                      subtitle: "KJV",
+                      target: { kind: "scripture" as const, ref: "Ps.23" },
+                    }),
+                }),
+              ),
+            ),
+          ),
+        ),
+        HttpServer.layerServices,
+      );
+
+      return expectStreamError(
+        "Trigger persistence failure",
+        "Session vanished during corpus persist",
+      ).pipe(Effect.provide(LayerWithFailingPersist));
     },
   );
 });

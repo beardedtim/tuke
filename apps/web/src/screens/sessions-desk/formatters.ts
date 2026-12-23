@@ -40,3 +40,19 @@ export function mapMessageToConversationItem(
     isStreaming: message.id === streamingMessageId,
   };
 }
+
+export function mapWorkspaceNotes(
+  workspaceItems: ReadonlyArray<WorkspaceItem>,
+): ReadonlyArray<{
+  readonly id: string;
+  readonly title: string;
+  readonly contentHtml: string;
+}> {
+  return workspaceItems
+    .filter((item) => item.kind === "note")
+    .map((item) => ({
+      id: item.id,
+      title: item.title,
+      contentHtml: item.contentHtml,
+    }));
+}

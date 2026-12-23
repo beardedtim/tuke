@@ -1,6 +1,8 @@
 import type {
   AssistantStreamError,
   SessionDetail,
+  WorkspaceCorpusItem,
+  WorkspaceCorpusTarget,
   WorkspaceNoteItem,
 } from "@tuke/api-contract";
 import { Context, Duration, Effect, Layer, Schema, Stream } from "effect";
@@ -31,12 +33,27 @@ export type AssistantTurnStep =
       readonly noteId: string;
       readonly title: string;
       readonly contentHtml: string;
+    }
+  | {
+      readonly _tag: "OpenCorpusItem";
+      readonly itemId: string;
+      readonly title: string;
+      readonly subtitle: string;
+      readonly target: WorkspaceCorpusTarget;
+    }
+  | {
+      readonly _tag: "UpdateCorpusItem";
+      readonly itemId: string;
+      readonly title: string;
+      readonly subtitle: string;
+      readonly target: WorkspaceCorpusTarget;
     };
 
 export interface AssistantTurnInput {
   readonly session: SessionDetail;
   readonly prompt: string;
   readonly nextNoteId: string;
+  readonly nextCorpusItemId?: string;
 }
 
 export interface AssistantEngineService {
@@ -83,13 +100,28 @@ export function findTargetNote(
 ): WorkspaceNoteItem | undefined {
   if (session.activeWorkspaceItemId) {
     const active = session.workspaceItems.find(
-      (item) => item.id === session.activeWorkspaceItemId,
+      (item): item is WorkspaceNoteItem =>
+        item.id === session.activeWorkspaceItemId && item.kind === "note",
     );
     if (active) {
       return active;
     }
   }
-  return session.workspaceItems[0];
+  return session.workspaceItems.find(
+    (item): item is WorkspaceNoteItem => item.kind === "note",
+  );
+}
+
+export function findTargetCorpusItem(
+  session: SessionDetail,
+): WorkspaceCorpusItem | undefined {
+  if (!session.activeWorkspaceItemId) {
+    return undefined;
+  }
+  return session.workspaceItems.find(
+    (item): item is WorkspaceCorpusItem =>
+      item.id === session.activeWorkspaceItemId && item.kind === "corpus",
+  );
 }
 
 function buildScriptSteps(

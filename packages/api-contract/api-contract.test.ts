@@ -5,6 +5,7 @@ import type {
   SessionMessage,
   SessionStreamEvent,
   SessionSummary,
+  WorkspaceCorpusItem,
   WorkspaceNoteItem,
 } from "./index";
 
@@ -17,12 +18,46 @@ describe("@tuke/api-contract", () => {
       AssistantStreamError,
       CreateJournalPayload,
       DeleteJournalResponse,
+      CorpusAlsoInEntry,
+      CorpusAuthorSummary,
+      CorpusAuthorsResponse,
+      CorpusExtractedScripRef,
+      CorpusFilterValue,
+      CorpusItemNotFoundError,
+      CorpusNotIndexedError,
+      CorpusNotesFilter,
+      CorpusOverviewResponse,
+      CorpusPassageDetail,
+      CorpusReadingBlock,
+      CorpusRetrievalMode,
+      CorpusSearchHit,
+      CorpusSearchMode,
+      CorpusSearchPayload,
+      CorpusSearchResponse,
+      CorpusSearchScope,
+      CorpusSourceFilterSpec,
+      CorpusSourceKey,
+      CorpusSourceOverview,
+      CorpusWorkListResponse,
+      CorpusWorkOutlineNode,
+      CorpusWorkOutlineResponse,
+      CorpusWorkSourceKey,
+      CorpusWorkSummary,
+      CorpusWorkUnitResponse,
+      CitingClassicEntry,
+      DeleteWorkspaceItemResponse,
       EmptyMessageError,
       HealthResponse,
+      InvalidCorpusQueryError,
+      InvalidScriptureRefError,
       JournalDetail,
       JournalListResponse,
       JournalNotFoundError,
       JournalSummary,
+      OpenCorpusWorkspacePayload,
+      ScriptureCrossRefEntry,
+      ScriptureReadingResponse,
+      ScriptureVerseEntry,
       SendMessagePayload,
       SessionDetail,
       SessionListResponse,
@@ -30,8 +65,13 @@ describe("@tuke/api-contract", () => {
       SessionMessageRole,
       SessionNotFoundError,
       UpdateJournalPayload,
+      WorkspaceCorpusItem: WorkspaceCorpusItemSchema,
+      WorkspaceCorpusTarget,
+      WorkspaceItem,
       WorkspaceItemNotFoundError,
       WorkspaceNoteItem: WorkspaceNoteItemSchema,
+      WorkspaceScriptureTarget,
+      WorkspaceWorkUnitTarget,
     } = await import("./index");
 
     assert.deepStrictEqual(
@@ -79,6 +119,288 @@ describe("@tuke/api-contract", () => {
     assert.strictEqual(jErr.journalId, "jrn-404");
     assert.strictEqual(jErr.message, "Missing journal");
 
+    for (const [litSchema, values] of [
+      [CorpusSourceKey, ["ccel", "bible", "sefaria", "pseudepigrapha"]],
+      [CorpusWorkSourceKey, ["ccel", "sefaria", "pseudepigrapha"]],
+      [CorpusSearchMode, ["any", "all", "phrase"]],
+      [CorpusNotesFilter, ["include", "exclude", "only"]],
+      [CorpusRetrievalMode, ["bm25", "vector", "hybrid"]],
+    ] as const) {
+      for (const v of values) {
+        assert.strictEqual(Schema.decodeUnknownSync(litSchema)(v), v);
+      }
+      assert.throws(() => Schema.decodeUnknownSync(litSchema)("bad"));
+    }
+
+    const syncScriptureTarget = {
+      kind: "scripture" as const,
+      ref: "Ps.23",
+      translation: "KJV",
+    };
+    const syncWorkUnitTarget = {
+      kind: "work-unit" as const,
+      source: "ccel" as const,
+      workId: "augustine/confessions",
+      unitKey: "i.1",
+      highlightPassageId: "p-1",
+    };
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(WorkspaceScriptureTarget)(syncScriptureTarget),
+      syncScriptureTarget,
+    );
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(WorkspaceWorkUnitTarget)(syncWorkUnitTarget),
+      syncWorkUnitTarget,
+    );
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(WorkspaceCorpusTarget)(syncScriptureTarget),
+      syncScriptureTarget,
+    );
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(WorkspaceCorpusTarget)(syncWorkUnitTarget),
+      syncWorkUnitTarget,
+    );
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(WorkspaceItem)({
+        kind: "corpus",
+        id: "corpus-1",
+        title: "Psalm 23",
+        subtitle: "KJV",
+        target: syncScriptureTarget,
+        updatedAt: "2026-12-22T00:00:00.000Z",
+      }),
+      {
+        kind: "corpus",
+        id: "corpus-1",
+        title: "Psalm 23",
+        subtitle: "KJV",
+        target: syncScriptureTarget,
+        updatedAt: "2026-12-22T00:00:00.000Z",
+      },
+    );
+    for (const block of [
+      { kind: "heading" as const, level: 1, text: "H" },
+      { kind: "paragraph" as const, text: "P" },
+      { kind: "poetry" as const, lines: ["L"] },
+      { kind: "blockquote" as const, text: "B" },
+      { kind: "list" as const, items: ["I"] },
+      { kind: "table" as const, rows: [["C"]] },
+    ]) {
+      assert.deepStrictEqual(
+        Schema.decodeUnknownSync(CorpusReadingBlock)(block),
+        block,
+      );
+    }
+    for (const badTarget of [
+      { kind: "scripture", ref: 42 },
+      { kind: "work-unit", source: "ccel", workId: 42, unitKey: "i.1" },
+    ]) {
+      assert.throws(() =>
+        Schema.decodeUnknownSync(WorkspaceScriptureTarget)(badTarget),
+      );
+      assert.throws(() =>
+        Schema.decodeUnknownSync(WorkspaceWorkUnitTarget)(badTarget),
+      );
+    }
+    for (const badBlock of [
+      { kind: "heading", level: "bad", text: "H" },
+      { kind: "paragraph", text: 42 },
+      { kind: "poetry", lines: "bad" },
+      { kind: "blockquote", text: 42 },
+      { kind: "list", items: "bad" },
+      { kind: "table", rows: "bad" },
+    ]) {
+      assert.throws(() =>
+        Schema.decodeUnknownSync(CorpusReadingBlock)(badBlock),
+      );
+    }
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(CorpusSourceFilterSpec)({
+        key: "era",
+        name: "Era",
+        options: "fixed",
+        values: [],
+      }),
+      { key: "era", name: "Era", options: "fixed", values: [] },
+    );
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(CorpusSourceFilterSpec)({
+        key: "author",
+        name: "Author",
+        options: "per-search",
+        values: [],
+      }),
+      { key: "author", name: "Author", options: "per-search", values: [] },
+    );
+    assert.throws(() =>
+      Schema.decodeUnknownSync(CorpusSourceFilterSpec)({
+        key: "era",
+        name: "Era",
+        options: "other",
+        values: [],
+      }),
+    );
+
+    for (const reqSchema of [
+      WorkspaceCorpusItemSchema,
+      OpenCorpusWorkspacePayload,
+      DeleteWorkspaceItemResponse,
+      CorpusExtractedScripRef,
+      CorpusFilterValue,
+      CorpusSourceOverview,
+      CorpusOverviewResponse,
+      CorpusAuthorSummary,
+      CorpusAuthorsResponse,
+      CorpusSearchScope,
+      CorpusSearchPayload,
+      CorpusAlsoInEntry,
+      CorpusSearchHit,
+      CorpusSearchResponse,
+      CorpusPassageDetail,
+      ScriptureVerseEntry,
+      ScriptureCrossRefEntry,
+      CitingClassicEntry,
+      ScriptureReadingResponse,
+      CorpusWorkSummary,
+      CorpusWorkListResponse,
+      CorpusWorkOutlineNode,
+      CorpusWorkOutlineResponse,
+      CorpusWorkUnitResponse,
+      InvalidCorpusQueryError,
+      InvalidScriptureRefError,
+      CorpusItemNotFoundError,
+      CorpusNotIndexedError,
+    ]) {
+      assert.throws(() => Schema.decodeUnknownSync(reqSchema)({}));
+    }
+
+    assert.strictEqual(
+      InvalidCorpusQueryError.ast.annotations?.httpApiStatus,
+      400,
+    );
+    assert.strictEqual(
+      InvalidScriptureRefError.ast.annotations?.httpApiStatus,
+      400,
+    );
+    assert.strictEqual(
+      CorpusItemNotFoundError.ast.annotations?.httpApiStatus,
+      404,
+    );
+    assert.strictEqual(
+      CorpusNotIndexedError.ast.annotations?.httpApiStatus,
+      503,
+    );
+    for (const code of [
+      "empty_query",
+      "unknown_source",
+      "unknown_filter",
+      "invalid_value",
+      "invalid_cursor",
+    ] as const) {
+      const e = new InvalidCorpusQueryError({ code, message: "bad" });
+      assert.strictEqual(e._tag, "InvalidCorpusQueryError");
+      assert.strictEqual(e.code, code);
+      assert.strictEqual(
+        Schema.decodeUnknownSync(InvalidCorpusQueryError)({
+          _tag: "InvalidCorpusQueryError",
+          code,
+          message: "bad",
+        }).code,
+        code,
+      );
+    }
+    assert.throws(() =>
+      Schema.decodeUnknownSync(InvalidCorpusQueryError)({
+        _tag: "InvalidCorpusQueryError",
+        code: "bad_code",
+        message: "bad",
+      }),
+    );
+    const refE = new InvalidScriptureRefError({
+      input: "bad",
+      message: "bad ref",
+    });
+    assert.strictEqual(refE._tag, "InvalidScriptureRefError");
+    assert.strictEqual(refE.input, "bad");
+    const itemE = new CorpusItemNotFoundError({
+      kind: "passage",
+      identifier: "id-1",
+      message: "missing",
+    });
+    assert.strictEqual(itemE._tag, "CorpusItemNotFoundError");
+    assert.strictEqual(itemE.identifier, "id-1");
+    const notIdxE = new CorpusNotIndexedError({ message: "empty" });
+    assert.strictEqual(notIdxE._tag, "CorpusNotIndexedError");
+    assert.strictEqual(notIdxE.message, "empty");
+
+    // Verify query parameter schemas on CorpusApi endpoints reject malformed ints
+    const authorsQuery = Api.groups.corpus.endpoints.authors.query;
+    const readScriptureQuery = Api.groups.corpus.endpoints.readScripture.query;
+    const listWorksQuery = Api.groups.corpus.endpoints.listWorks.query;
+    assert.isDefined(authorsQuery);
+    assert.isDefined(readScriptureQuery);
+    assert.isDefined(listWorksQuery);
+    assert.throws(() =>
+      Schema.decodeUnknownSync(authorsQuery as Schema.Decoder<unknown>)({
+        limit: "not-an-int",
+      }),
+    );
+    assert.throws(() =>
+      Schema.decodeUnknownSync(readScriptureQuery as Schema.Decoder<unknown>)(
+        {},
+      ),
+    );
+    assert.throws(() =>
+      Schema.decodeUnknownSync(listWorksQuery as Schema.Decoder<unknown>)({
+        limit: "not-an-int",
+      }),
+    );
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(authorsQuery as Schema.Decoder<unknown>)({
+        name: "aug",
+        source: "ccel",
+        era: "patristic",
+        tradition: "western-catholic",
+        limit: "5",
+      }),
+      {
+        name: "aug",
+        source: "ccel",
+        era: "patristic",
+        tradition: "western-catholic",
+        limit: 5,
+      },
+    );
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(readScriptureQuery as Schema.Decoder<unknown>)({
+        ref: "Ps.23",
+        translations: "KJV,WEB",
+      }),
+      { ref: "Ps.23", translations: "KJV,WEB" },
+    );
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(listWorksQuery as Schema.Decoder<unknown>)({
+        source: "ccel",
+        author: "augustine",
+        era: "patristic",
+        tradition: "western-catholic",
+        collection: "",
+        q: "confessions",
+        cursor: "abc",
+        limit: "10",
+      }),
+      {
+        source: "ccel",
+        author: "augustine",
+        era: "patristic",
+        tradition: "western-catholic",
+        collection: "",
+        q: "confessions",
+        cursor: "abc",
+        limit: 10,
+      },
+    );
+
     assert.strictEqual(Api.identifier, "tuke-api");
     const systemGroup = Api.groups.system;
     assert.isDefined(systemGroup);
@@ -114,6 +436,59 @@ describe("@tuke/api-contract", () => {
       "/api/sessions/:sessionId/notes/:noteId",
     );
     assert.strictEqual(sessionsGroup.endpoints.updateNote.error.size, 2);
+    assert.strictEqual(
+      sessionsGroup.endpoints.openCorpusItem.path,
+      "/api/sessions/:sessionId/corpus-items",
+    );
+    assert.strictEqual(sessionsGroup.endpoints.openCorpusItem.error.size, 1);
+    assert.strictEqual(
+      sessionsGroup.endpoints.deleteWorkspaceItem.path,
+      "/api/sessions/:sessionId/workspace-items/:itemId",
+    );
+    assert.strictEqual(
+      sessionsGroup.endpoints.deleteWorkspaceItem.error.size,
+      2,
+    );
+
+    const corpusGroup = Api.groups.corpus;
+    assert.isDefined(corpusGroup);
+    assert.strictEqual(
+      corpusGroup.endpoints.sources.path,
+      "/api/corpus/sources",
+    );
+    assert.strictEqual(corpusGroup.endpoints.sources.error.size, 1);
+    assert.strictEqual(
+      corpusGroup.endpoints.authors.path,
+      "/api/corpus/authors",
+    );
+    assert.strictEqual(corpusGroup.endpoints.authors.error.size, 1);
+    assert.strictEqual(corpusGroup.endpoints.search.path, "/api/corpus/search");
+    assert.strictEqual(corpusGroup.endpoints.search.error.size, 3);
+    assert.strictEqual(
+      corpusGroup.endpoints.getPassage.path,
+      "/api/corpus/passages/:passageId",
+    );
+    assert.strictEqual(corpusGroup.endpoints.getPassage.error.size, 3);
+    assert.strictEqual(
+      corpusGroup.endpoints.readScripture.path,
+      "/api/corpus/scripture",
+    );
+    assert.strictEqual(corpusGroup.endpoints.readScripture.error.size, 3);
+    assert.strictEqual(
+      corpusGroup.endpoints.listWorks.path,
+      "/api/corpus/works",
+    );
+    assert.strictEqual(corpusGroup.endpoints.listWorks.error.size, 2);
+    assert.strictEqual(
+      corpusGroup.endpoints.getWorkOutline.path,
+      "/api/corpus/works/:source/:workId",
+    );
+    assert.strictEqual(corpusGroup.endpoints.getWorkOutline.error.size, 2);
+    assert.strictEqual(
+      corpusGroup.endpoints.readWorkUnit.path,
+      "/api/corpus/works/:source/:workId/units/:unitKey",
+    );
+    assert.strictEqual(corpusGroup.endpoints.readWorkUnit.error.size, 2);
 
     const journalsGroup = Api.groups.journals;
     assert.isDefined(journalsGroup);
@@ -441,6 +816,452 @@ describe("@tuke/api-contract", () => {
         assert.strictEqual(journalErr._tag, "JournalNotFoundError");
         assert.strictEqual(journalErr.journalId, "jrn-404");
         assert.strictEqual(journalErr.message, "Missing journal");
+      }),
+  );
+
+  it.effect(
+    "encodes, decodes, and rejects malformed corpus & WorkspaceCorpusItem schemas and errors",
+    () =>
+      Effect.gen(function* () {
+        const c = yield* loadContract;
+
+        const corpusNote: WorkspaceCorpusItem = {
+          kind: "corpus",
+          id: "corpus-1",
+          title: "Augustine, Confessions I.1",
+          subtitle: "Book I",
+          target: {
+            kind: "work-unit",
+            source: "ccel",
+            workId: "augustine/confessions",
+            unitKey: "i.1",
+            highlightPassageId: "11111111-1111-4111-8111-111111111111",
+          },
+          updatedAt: "2026-12-22T00:00:00.000Z",
+        };
+        const scriptureItem: WorkspaceCorpusItem = {
+          kind: "corpus",
+          id: "corpus-2",
+          title: "Psalm 23",
+          subtitle: "KJV",
+          target: {
+            kind: "scripture",
+            ref: "Ps.23",
+            translation: "KJV",
+          },
+          updatedAt: "2026-12-22T00:00:00.000Z",
+        };
+
+        assert.deepStrictEqual(
+          yield* Schema.decodeUnknownEffect(c.WorkspaceItem)(corpusNote),
+          corpusNote,
+        );
+        assert.deepStrictEqual(
+          yield* Schema.decodeUnknownEffect(c.WorkspaceItem)(scriptureItem),
+          scriptureItem,
+        );
+
+        const sseOpened = {
+          event: "workspace.opened" as const,
+          data: { messageId: "msg-1", item: corpusNote },
+        };
+        const encodedSse = yield* Schema.encodeEffect(c.SessionStreamEvent)(
+          sseOpened,
+        );
+        assert.deepStrictEqual(
+          yield* Schema.decodeUnknownEffect(c.SessionStreamEvent)(encodedSse),
+          sseOpened,
+        );
+
+        const sampleBlocks = [
+          { kind: "heading" as const, level: 2, text: "Psalm 23" },
+          {
+            kind: "paragraph" as const,
+            text: "Our heart is restless.",
+            ref: "I.1",
+            label: "1",
+            noteRefs: [1],
+          },
+          {
+            kind: "poetry" as const,
+            lines: ["The Lord is my shepherd;", "I shall not want."],
+            ref: "Ps.23.1",
+            label: "1",
+            wordsOfJesus: false,
+            noteRefs: [2],
+          },
+          {
+            kind: "blockquote" as const,
+            text: "Quoted line.",
+            noteRefs: [3],
+          },
+          { kind: "list" as const, items: ["Item 1"] },
+          { kind: "table" as const, rows: [["A", "B"]] },
+        ];
+        for (const block of sampleBlocks) {
+          assert.deepStrictEqual(
+            yield* Schema.decodeUnknownEffect(c.CorpusReadingBlock)(block),
+            block,
+          );
+        }
+
+        const sampleFilterValue = {
+          key: "patristic",
+          name: "Patristic",
+          count: 4,
+          parent: "christian",
+        };
+        const sampleWork = {
+          source: "ccel" as const,
+          workId: "augustine/confessions",
+          title: "Confessions",
+          collection: "",
+          collectionName: "CCEL",
+          authorId: "augustine",
+          authorName: "Augustine of Hippo",
+          credit: "single",
+          era: "patristic",
+          eraLabel: "Patristic",
+          traditions: ["western-catholic"],
+          passageCount: 1,
+        };
+        const samplePlaced = {
+          id: "11111111-1111-4111-8111-111111111111",
+          source: "ccel" as const,
+          kind: "text" as const,
+          workId: "augustine/confessions",
+          title: "Confessions",
+          where: "Confessions, Book I.1",
+          by: "Augustine of Hippo",
+          era: "patristic",
+          eraLabel: "Patristic",
+          traditions: ["western-catholic"],
+          traditionLabels: ["Western Catholic"],
+          unitKey: "i.1",
+          ref: null,
+          editorial: false,
+        };
+        const validSamples: ReadonlyArray<
+          readonly [Schema.Decoder<unknown>, unknown]
+        > = [
+          [
+            c.OpenCorpusWorkspacePayload,
+            {
+              title: "Psalm 23",
+              subtitle: "KJV",
+              target: { kind: "scripture", ref: "Ps.23" },
+            },
+          ],
+          [
+            c.DeleteWorkspaceItemResponse,
+            { deletedId: "corpus-1", activeWorkspaceItemId: null },
+          ],
+          [
+            c.CorpusOverviewResponse,
+            {
+              indexed: true,
+              totalPassages: 12,
+              sources: [
+                {
+                  key: "ccel",
+                  name: "CCEL",
+                  description: "Classic texts",
+                  passages: 2,
+                  filters: [
+                    {
+                      key: "era",
+                      name: "Era",
+                      options: "fixed",
+                      values: [sampleFilterValue],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          [
+            c.CorpusAuthorsResponse,
+            {
+              authors: [
+                {
+                  key: "augustine",
+                  name: "Augustine of Hippo",
+                  era: "patristic",
+                  eraLabel: "Patristic",
+                  traditions: ["western-catholic"],
+                  traditionLabels: ["Western Catholic"],
+                  passages: 1,
+                },
+              ],
+            },
+          ],
+          [
+            c.CorpusSearchPayload,
+            {
+              query: "restless",
+              scopes: [{ source: "ccel", filters: { author: "augustine" } }],
+              mode: "all",
+              notes: "include",
+              retrieval: "hybrid",
+              limit: 10,
+              cursor: "eyJvZmZzZXQiOjB9",
+              facets: true,
+            },
+          ],
+          [
+            c.CorpusSearchResponse,
+            {
+              total: 1,
+              nextCursor: null,
+              retrievalUsed: "bm25",
+              hits: [
+                {
+                  ...samplePlaced,
+                  authorId: "augustine",
+                  score: 1.5,
+                  snippet: "Our heart is <b>restless</b>.",
+                  alsoIn: [
+                    {
+                      workId: "other",
+                      title: "Other",
+                      where: "Ch 1",
+                    },
+                  ],
+                },
+              ],
+              facets: { ccel: { era: [sampleFilterValue] } },
+            },
+          ],
+          [
+            c.CorpusPassageDetail,
+            {
+              ...samplePlaced,
+              text: "Our heart is restless.",
+              notes: ["Note 1"],
+              previousId: null,
+              nextId: null,
+            },
+          ],
+          [
+            c.ScriptureReadingResponse,
+            {
+              osisRef: "Ps.23",
+              displayLabel: "Psalm 23",
+              book: "Ps",
+              bookName: "Psalms",
+              startChapter: 23,
+              endChapter: 23,
+              isWholeChapter: true,
+              prevChapterRef: "Ps.22",
+              nextChapterRef: "Ps.24",
+              verses: [
+                {
+                  translation: "KJV",
+                  translationName: "King James Version",
+                  ref: "Ps.23.1",
+                  label: "1",
+                  heading: "The Lord Is My Shepherd",
+                  text: "The LORD is my shepherd.",
+                  blocks: [sampleBlocks[2]],
+                  footnotes: [],
+                },
+              ],
+              crossReferences: [
+                { fromRef: "Ps.23.1", toRef: "John.10.11", votes: 42 },
+              ],
+              citingClassics: [
+                {
+                  workId: "augustine/confessions",
+                  title: "Confessions",
+                  authorName: "Augustine of Hippo",
+                  unitKey: "i.1",
+                  passageUuid: samplePlaced.id,
+                  osisRef: "Ps.23.1",
+                  rawCitation: "Ps. 23:1",
+                },
+              ],
+            },
+          ],
+          [c.CorpusWorkListResponse, { nextCursor: null, works: [sampleWork] }],
+          [
+            c.CorpusWorkOutlineResponse,
+            {
+              work: sampleWork,
+              units: [
+                {
+                  unitKey: "i.1",
+                  parentKey: null,
+                  ord: 0,
+                  depth: 0,
+                  kind: "section",
+                  title: "Book I.1",
+                  editorial: false,
+                  hasNotes: false,
+                },
+              ],
+            },
+          ],
+          [
+            c.CorpusWorkUnitResponse,
+            {
+              work: sampleWork,
+              unitKey: "i.1",
+              title: "Book I.1",
+              sectionPath: ["Book I"],
+              editorial: false,
+              blocks: sampleBlocks,
+              notes: ["Note"],
+              scripRefs: [
+                {
+                  unitKey: "i.1",
+                  osisRef: "Ps.23.1",
+                  rawCitation: "Ps. 23:1",
+                  startVerseKey: 19023001,
+                  endVerseKey: 19023001,
+                },
+              ],
+              prevUnitKey: null,
+              nextUnitKey: null,
+            },
+          ],
+        ];
+        for (const [schema, sample] of validSamples) {
+          assert.deepStrictEqual(
+            yield* Schema.decodeUnknownEffect(schema)(sample),
+            sample,
+          );
+          const emptyErr = yield* Schema.decodeUnknownEffect(schema)({}).pipe(
+            Effect.flip,
+          );
+          assert.strictEqual(emptyErr._tag, "SchemaError");
+        }
+
+        const invalidSamples: ReadonlyArray<
+          readonly [Schema.Decoder<unknown>, unknown]
+        > = [
+          [c.CorpusSourceKey, "invalid"],
+          [c.CorpusWorkSourceKey, "bible"],
+          [c.CorpusSearchMode, "regex"],
+          [c.CorpusNotesFilter, "maybe"],
+          [c.CorpusRetrievalMode, "fts"],
+          [c.WorkspaceScriptureTarget, { kind: "scripture", ref: 42 }],
+          [
+            c.WorkspaceScriptureTarget,
+            { kind: "scripture", ref: "Ps.23", translation: 42 },
+          ],
+          [
+            c.WorkspaceWorkUnitTarget,
+            {
+              kind: "work-unit",
+              source: "ccel",
+              workId: "w",
+              unitKey: "u",
+              highlightPassageId: 123,
+            },
+          ],
+          [
+            c.OpenCorpusWorkspacePayload,
+            {
+              title: "T",
+              subtitle: 42,
+              target: { kind: "scripture", ref: "Ps.23" },
+            },
+          ],
+          [c.CorpusFilterValue, { key: "k", name: "n", count: 1, parent: 99 }],
+          [c.CorpusSearchScope, { source: "ccel", filters: { a: 1 } }],
+          [c.CorpusSearchPayload, { query: "q", limit: "10" }],
+          [c.CorpusSearchPayload, { query: "q", cursor: 10 }],
+          [c.CorpusSearchPayload, { query: "q", facets: "yes" }],
+          [
+            c.CorpusReadingBlock,
+            { kind: "paragraph", text: "t", noteRefs: ["bad"] },
+          ],
+          [
+            c.CorpusReadingBlock,
+            { kind: "poetry", lines: ["l"], wordsOfJesus: "yes" },
+          ],
+          [
+            c.CorpusReadingBlock,
+            { kind: "blockquote", text: "t", ref: 1, noteRefs: ["bad"] },
+          ],
+          [c.CorpusReadingBlock, { kind: "heading", level: "1", text: "h" }],
+          [c.CorpusReadingBlock, { kind: "list", items: [1] }],
+          [c.CorpusReadingBlock, { kind: "table", rows: [[1]] }],
+        ];
+        for (const [schema, bad] of invalidSamples) {
+          const err = yield* Schema.decodeUnknownEffect(schema)(bad).pipe(
+            Effect.flip,
+          );
+          assert.strictEqual(err._tag, "SchemaError");
+        }
+
+        assert.strictEqual(
+          c.InvalidCorpusQueryError.ast.annotations?.httpApiStatus,
+          400,
+        );
+        assert.strictEqual(
+          c.InvalidScriptureRefError.ast.annotations?.httpApiStatus,
+          400,
+        );
+        assert.strictEqual(
+          c.CorpusItemNotFoundError.ast.annotations?.httpApiStatus,
+          404,
+        );
+        assert.strictEqual(
+          c.CorpusNotIndexedError.ast.annotations?.httpApiStatus,
+          503,
+        );
+
+        const qErr = new c.InvalidCorpusQueryError({
+          code: "invalid_value",
+          message: "Bad filter",
+          source: "ccel",
+          filter: "era",
+        });
+        assert.strictEqual(qErr._tag, "InvalidCorpusQueryError");
+        assert.strictEqual(qErr.code, "invalid_value");
+        assert.strictEqual(qErr.source, "ccel");
+        assert.strictEqual(qErr.filter, "era");
+        const refErr = new c.InvalidScriptureRefError({
+          input: "bad",
+          message: "Invalid ref",
+        });
+        assert.strictEqual(refErr._tag, "InvalidScriptureRefError");
+        assert.strictEqual(refErr.input, "bad");
+        const missingErr = new c.CorpusItemNotFoundError({
+          kind: "passage",
+          identifier: "id",
+          message: "Not found",
+        });
+        assert.strictEqual(missingErr._tag, "CorpusItemNotFoundError");
+        assert.strictEqual(missingErr.identifier, "id");
+        const notIndexedErr = new c.CorpusNotIndexedError({
+          message: "Not indexed",
+        });
+        assert.strictEqual(notIndexedErr._tag, "CorpusNotIndexedError");
+        assert.strictEqual(notIndexedErr.message, "Not indexed");
+        for (const errSchema of [
+          c.InvalidCorpusQueryError,
+          c.InvalidScriptureRefError,
+          c.CorpusItemNotFoundError,
+          c.CorpusNotIndexedError,
+        ]) {
+          assert.throws(() => Schema.decodeUnknownSync(errSchema)({}));
+        }
+        assert.throws(() =>
+          Schema.decodeUnknownSync(c.InvalidCorpusQueryError)({
+            code: "invalid_value",
+            message: "Bad",
+            source: 42,
+          }),
+        );
+        assert.throws(() =>
+          Schema.decodeUnknownSync(c.InvalidCorpusQueryError)({
+            code: "invalid_value",
+            message: "Bad",
+            filter: 42,
+          }),
+        );
       }),
   );
 });

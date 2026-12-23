@@ -27,8 +27,12 @@ const VALID_FILES: Record<PromptId, string> = {
   identity: "id: identity\ntitle: Role\nbody: Be helpful.\n",
   "workspace-notes":
     "id: workspace-notes\ntools:\n  - upsert_study_note\nbody: Use notes.\n",
+  "corpus-research":
+    "id: corpus-research\ntools:\n  - search_passages\n  - read_scripture\n  - read_work_section\n  - find_authors\n  - open_corpus_item\nbody: Ground answers in verified corpus passages.\n",
   "active-note":
     "id: active-note\nvars:\n  noteTitle:\n    required: true\nbody: Editing {{noteTitle}}.\n",
+  "active-corpus-item":
+    "id: active-corpus-item\nvars:\n  itemTitle:\n    required: true\n  itemSubtitle:\n    required: true\nbody: Reading {{itemTitle}} ({{itemSubtitle}}).\n",
   "concise-followup": "id: concise-followup\nbody: Stay concise.\n",
 };
 
@@ -105,6 +109,21 @@ describe("PromptRegistry", () => {
         const expectedTools: ReadonlyArray<ToolName> = ["upsert_study_note"];
         assert.deepStrictEqual(workspaceNotes.tools, expectedTools);
 
+        const corpusResearch = yield* registry.get("corpus-research");
+        assert.strictEqual(corpusResearch.title, "Theological Corpus Research");
+        const expectedCorpusTools: ReadonlyArray<ToolName> = [
+          "search_passages",
+          "read_scripture",
+          "read_work_section",
+          "find_authors",
+          "open_corpus_item",
+        ];
+        assert.deepStrictEqual(corpusResearch.tools, expectedCorpusTools);
+        assert.isDefined(corpusResearch.rules);
+        assert.isAbove(corpusResearch.rules.length, 0);
+        assert.isDefined(corpusResearch.constraints);
+        assert.isAbove(corpusResearch.constraints.length, 0);
+
         const activeNote = yield* registry.get("active-note");
         assert.deepStrictEqual(activeNote.vars, {
           noteTitle: { required: true },
@@ -112,6 +131,15 @@ describe("PromptRegistry", () => {
         });
         assert.isTrue(activeNote.body.includes("{{noteTitle}}"));
         assert.isTrue(activeNote.body.includes("{{notePreview}}"));
+
+        const activeCorpusItem = yield* registry.get("active-corpus-item");
+        assert.strictEqual(activeCorpusItem.title, "Active Workspace Reading");
+        assert.deepStrictEqual(activeCorpusItem.vars, {
+          itemTitle: { required: true },
+          itemSubtitle: { required: true },
+        });
+        assert.isTrue(activeCorpusItem.body.includes("{{itemTitle}}"));
+        assert.isTrue(activeCorpusItem.body.includes("{{itemSubtitle}}"));
 
         const conciseFollowup = yield* registry.get("concise-followup");
         assert.strictEqual(conciseFollowup.title, "Conversation Pacing");

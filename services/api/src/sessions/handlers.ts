@@ -3,6 +3,8 @@ import {
   AssistantStreamError,
   EmptyMessageError,
   type SessionStreamEvent,
+  type WorkspaceCorpusTarget,
+  type WorkspaceItem,
 } from "@tuke/api-contract";
 import { Effect, Stream } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
@@ -32,6 +34,12 @@ export const SessionsApiHandlers = HttpApiBuilder.group(
       updateNote: ({ params, payload }) =>
         repo.updateNote(params.sessionId, params.noteId, payload),
 
+      openCorpusItem: ({ params, payload }) =>
+        repo.openCorpusItem(params.sessionId, payload),
+
+      deleteWorkspaceItem: ({ params }) =>
+        repo.deleteWorkspaceItem(params.sessionId, params.itemId),
+
       sendMessage: ({ params, payload }) =>
         Effect.gen(function* () {
           const content = payload.content.trim();
@@ -47,6 +55,7 @@ export const SessionsApiHandlers = HttpApiBuilder.group(
           );
           const assistantMessageId = yield* repo.nextIdentifier("msg");
           const nextNoteId = yield* repo.nextIdentifier("note");
+          const nextCorpusItemId = yield* repo.nextIdentifier("corpus");
 
           return Stream.unwrap(
             Effect.sync(() => {
@@ -60,6 +69,33 @@ export const SessionsApiHandlers = HttpApiBuilder.group(
                 }
               };
 
+              const emitWorkspaceEvent = <
+                E extends { readonly message: string },
+              >(
+                eventName: "workspace.opened" | "workspace.updated",
+                persist: Effect.Effect<WorkspaceItem, E>,
+              ): Effect.Effect<SessionStreamEvent, AssistantStreamError> =>
+                persist.pipe(
+                  Effect.tap((item) =>
+                    Effect.sync(() => recordOpenedId(item.id)),
+                  ),
+                  Effect.map(
+                    (item): SessionStreamEvent => ({
+                      event: eventName,
+                      data: {
+                        messageId: assistantMessageId,
+                        item,
+                      },
+                    }),
+                  ),
+                  Effect.mapError(
+                    (err) =>
+                      new AssistantStreamError({
+                        message: err.message,
+                      }),
+                  ),
+                );
+
               const persistNoteStep = (
                 eventName: "workspace.opened" | "workspace.updated",
                 step: {
@@ -68,32 +104,35 @@ export const SessionsApiHandlers = HttpApiBuilder.group(
                   readonly contentHtml: string;
                 },
               ): Effect.Effect<SessionStreamEvent, AssistantStreamError> =>
-                repo
-                  .upsertAssistantNote(params.sessionId, {
+                emitWorkspaceEvent(
+                  eventName,
+                  repo.upsertAssistantNote(params.sessionId, {
                     id: step.noteId,
                     title: step.title,
                     contentHtml: step.contentHtml,
-                  })
-                  .pipe(
-                    Effect.tap((note) =>
-                      Effect.sync(() => recordOpenedId(note.id)),
-                    ),
-                    Effect.map(
-                      (item): SessionStreamEvent => ({
-                        event: eventName,
-                        data: {
-                          messageId: assistantMessageId,
-                          item,
-                        },
-                      }),
-                    ),
-                    Effect.mapError(
-                      (err) =>
-                        new AssistantStreamError({
-                          message: err.message,
-                        }),
-                    ),
-                  );
+                  }),
+                );
+
+              const persistCorpusStep = (
+                eventName: "workspace.opened" | "workspace.updated",
+                step: {
+                  readonly itemId: string;
+                  readonly title: string;
+                  readonly subtitle: string;
+                  readonly target: WorkspaceCorpusTarget;
+                },
+              ): Effect.Effect<SessionStreamEvent, AssistantStreamError> =>
+                emitWorkspaceEvent(
+                  eventName,
+                  repo
+                    .upsertAssistantCorpusItem(params.sessionId, {
+                      id: step.itemId,
+                      title: step.title,
+                      subtitle: step.subtitle,
+                      target: step.target,
+                    })
+                    .pipe(Effect.map(({ item }) => item)),
+                );
 
               const initialEvents: ReadonlyArray<SessionStreamEvent> = [
                 {
@@ -117,6 +156,7 @@ export const SessionsApiHandlers = HttpApiBuilder.group(
                   session: detail,
                   prompt: content,
                   nextNoteId,
+                  nextCorpusItemId,
                 })
                 .pipe(
                   Stream.mapEffect(
@@ -145,6 +185,10 @@ export const SessionsApiHandlers = HttpApiBuilder.group(
                           return persistNoteStep("workspace.opened", step);
                         case "UpdateNote":
                           return persistNoteStep("workspace.updated", step);
+                        case "OpenCorpusItem":
+                          return persistCorpusStep("workspace.opened", step);
+                        case "UpdateCorpusItem":
+                          return persistCorpusStep("workspace.updated", step);
                       }
                     },
                   ),

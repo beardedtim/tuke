@@ -1,3 +1,8 @@
+import {
+  CorpusItemNotFoundError,
+  InvalidCorpusQueryError,
+  type InvalidScriptureRefError,
+} from "@tuke/api-contract";
 import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import {
@@ -5,13 +10,7 @@ import {
   type CorpusEmbedderService,
   formatWhere,
 } from "./embedding.ts";
-import {
-  CorpusDbError,
-  CorpusEmbeddingError,
-  CorpusItemNotFoundError,
-  InvalidCorpusQueryError,
-  type InvalidScriptureRefError,
-} from "./errors.ts";
+import { CorpusDbError, CorpusEmbeddingError } from "./errors.ts";
 import { parseScriptureRef, verseKey } from "./osis.ts";
 import type { ExtractedScripRef, ReadingBlock } from "./readers/types.d.ts";
 import {

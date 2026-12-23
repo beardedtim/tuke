@@ -1,4 +1,8 @@
-import type { SessionDetail, SessionSummary } from "@tuke/api-contract";
+import type {
+  SessionDetail,
+  SessionSummary,
+  WorkspaceNoteItem,
+} from "@tuke/api-contract";
 import { TukeStyleProvider } from "@tuke/components";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import {
@@ -24,6 +28,7 @@ import {
 } from "./screens/admin-health/health-checks";
 import {
   mapMessageToConversationItem,
+  mapWorkspaceNotes,
   sortSessionsMostRecentFirst,
   upsertAndSortSessions,
 } from "./screens/sessions-desk/formatters";
@@ -422,6 +427,34 @@ describe("routes & session formatters", () => {
     expect(formatRelativeTime("2026-12-13T15:00:00.000Z", refNow)).toBe(
       "7 days ago",
     );
+
+    const noteItem: WorkspaceNoteItem = {
+      kind: "note",
+      id: "note-map-1",
+      title: "Map Note",
+      contentHtml: "<p>Body</p>",
+      updatedAt: "2026-12-20T15:00:00.000Z",
+    };
+    const corpusItem = {
+      kind: "corpus" as const,
+      id: "corpus-map-1",
+      title: "Confessions I.1",
+      subtitle: "Augustine",
+      target: {
+        kind: "scripture" as const,
+        ref: "Ps.23",
+      },
+      updatedAt: "2026-12-20T15:00:00.000Z",
+    };
+    expect(mapWorkspaceNotes([noteItem, corpusItem])).toEqual([
+      {
+        id: "note-map-1",
+        title: "Map Note",
+        contentHtml: "<p>Body</p>",
+      },
+    ]);
+    expect(mapWorkspaceNotes([corpusItem])).toEqual([]);
+    expect(mapWorkspaceNotes([])).toEqual([]);
   });
 
   it("transitions SessionDeskState deterministically across all reducer actions", () => {
@@ -506,12 +539,16 @@ describe("routes & session formatters", () => {
       noteId: "note-2",
       contentHtml: "<p>Updated 2</p>",
     });
-    expect(s.workspaceItems.find((n) => n.id === "note-1")?.contentHtml).toBe(
-      "<h2>Beatitudes</h2><p>Initial note paragraph.</p>",
-    );
-    expect(s.workspaceItems.find((n) => n.id === "note-2")?.contentHtml).toBe(
-      "<p>Updated 2</p>",
-    );
+    expect(
+      s.workspaceItems.find(
+        (n): n is WorkspaceNoteItem => n.kind === "note" && n.id === "note-1",
+      )?.contentHtml,
+    ).toBe("<h2>Beatitudes</h2><p>Initial note paragraph.</p>");
+    expect(
+      s.workspaceItems.find(
+        (n): n is WorkspaceNoteItem => n.kind === "note" && n.id === "note-2",
+      )?.contentHtml,
+    ).toBe("<p>Updated 2</p>");
 
     s = sessionDeskReducer(s, {
       type: "noteSaveSucceeded",
@@ -525,6 +562,45 @@ describe("routes & session formatters", () => {
     expect(s.workspaceItems.find((n) => n.id === "note-1")?.updatedAt).toBe(
       "2026-12-20T14:00:00.000Z",
     );
+
+    const corpusTab = {
+      kind: "corpus" as const,
+      id: "corpus-1",
+      title: "Confessions I.1",
+      subtitle: "Augustine of Hippo",
+      target: {
+        kind: "work-unit" as const,
+        source: "ccel" as const,
+        workId: "augustine/confessions",
+        unitKey: "i.1",
+      },
+      updatedAt: "2026-12-20T14:00:00.000Z",
+    };
+    const withCorpus = {
+      ...s,
+      workspaceItems: [...s.workspaceItems, corpusTab],
+    };
+    expect(
+      sessionDeskReducer(withCorpus, {
+        type: "noteTitleEdited",
+        noteId: "corpus-1",
+        title: "Should Not Change",
+      }).workspaceItems.find((n) => n.id === "corpus-1"),
+    ).toEqual(corpusTab);
+    expect(
+      sessionDeskReducer(withCorpus, {
+        type: "noteContentEdited",
+        noteId: "corpus-1",
+        contentHtml: "<p>Should Not Change</p>",
+      }).workspaceItems.find((n) => n.id === "corpus-1"),
+    ).toEqual(corpusTab);
+    expect(
+      sessionDeskReducer(withCorpus, {
+        type: "noteSaveSucceeded",
+        noteId: "corpus-1",
+        updatedAt: "2026-12-20T19:00:00.000Z",
+      }).workspaceItems.find((n) => n.id === "corpus-1"),
+    ).toEqual(corpusTab);
 
     s = sessionDeskReducer(s, { type: "createSessionStarted" });
     expect(s.isCreatingSession).toBe(true);
@@ -1199,5 +1275,39 @@ describe("App & ApiClient", () => {
     );
     expect(health).toEqual({ status: "ok" });
     expect(seenUrls).toEqual(["http://api.live.test/.well-known/healthy"]);
+  });
+
+  it("filters corpus workspace items out of the notes list on SessionsDeskScreen", async () => {
+    const mixedDetail: SessionDetail = {
+      ...NEWEST_DETAIL,
+      workspaceItems: [
+        ...NEWEST_DETAIL.workspaceItems,
+        {
+          kind: "corpus",
+          id: "corpus-hidden",
+          title: "Corpus Only Tab",
+          subtitle: "Book I",
+          target: {
+            kind: "scripture",
+            ref: "Ps.23",
+          },
+          updatedAt: "2026-12-20T14:00:00.000Z",
+        },
+      ],
+    };
+    const runtime = makeTestRuntime((url) => {
+      if (url.pathname === "/api/sessions/ses-newest") {
+        return Response.json(mixedDetail, { status: 200 });
+      }
+      return (
+        defaultReadResponse(url.pathname) ?? Response.json({}, { status: 404 })
+      );
+    });
+
+    const screen = await renderApp(runtime);
+    await expect
+      .element(screen.getByRole("textbox", { name: "Note title" }))
+      .toHaveValue("Matthew 5 Study Sheet");
+    expect(screen.getByText("Corpus Only Tab").query()).toBeNull();
   });
 });
