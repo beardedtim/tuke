@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "treeHash": "6f85207260a067fd506e883d9f53f93731c1ea798f0dcf23dd8ce1f7fab69cc6",
-  "generatedAt": "2026-12-24T01:31:00.000Z",
+  "treeHash": "83aa6880d03d84617a61e780909b183f84ccecb126aa927719fd6ec8834ed409",
+  "generatedAt": "2026-12-24T12:58:00.000Z",
   "authorSessionId": "27396c87-2885-4297-bf68-5a5df07d02c5",
   "title": "Stop Scripture reads from repeating the chapter once per verse",
   "lead": "readScripture joined every verse row to the full chapter unit and returned the whole chapter blocks and notes on each verse, so the library reader printed a chapter N times. A new slicer gives each verse only its own blocks and renumbered notes, in both the Postgres and memory services.",
@@ -37,19 +37,19 @@
       "id": "c-no-repeat",
       "status": "verified",
       "title": "Whole-chapter reads return each verse once per translation",
-      "summary": "Edit 10 tests both service layers with chapter units joined onto every verse row and asserts one block per verse and no repeated notes. These tests failed on the old service.ts and pass now.",
+      "summary": "Edit 6 tests both service layers with chapter units joined onto every verse row and asserts one block per verse and no repeated notes. These tests failed on the old service.ts and pass now.",
       "evidenceIds": [
-        "test:test/corpus-scripture-verses.test.ts:243",
-        "test:test/corpus-scripture-verses.test.ts:378"
+        "test:test/corpus-scripture-verses.test.ts:289",
+        "test:test/corpus-scripture-verses.test.ts:424"
       ],
       "chapterId": "ch-wire-services",
-      "proofNote": "The regression tests were run against the original service.ts first and failed (2 of 8), then passed with the fix. A live read of John 3 NIV from the local full corpus returned 36 blocks and 9 notes, down from 36 copies of the 38 block chapter."
+      "proofNote": "On an earlier tree these regression tests failed against the original service.ts (2 of 8) and passed with the fix; on this tree they pass. A live read of John 3 NIV from the local full corpus returned 36 blocks and 9 notes, down from 36 copies of the 38 block chapter."
     },
     {
       "id": "c-slicer-notes",
       "status": "verified",
       "title": "Each verse keeps its own blocks and correctly numbered footnotes",
-      "summary": "Edit 9 adds the slicer. Unit tests cover note renumbering, bad note refs, loading each unit once, the fallback paragraph, and orphan notes attached once per unit.",
+      "summary": "Edit 1 adds the slicer. Unit tests cover note renumbering, bad note refs, loading each unit once, the fallback paragraph, units stored without blocks or notes, and orphan notes attached once per unit.",
       "evidenceIds": [
         "test:test/corpus-scripture-verses.test.ts:66",
         "test:test/corpus-scripture-verses.test.ts:146",
@@ -57,13 +57,13 @@
         "test:test/corpus-scripture-verses.test.ts:192"
       ],
       "chapterId": "ch-verse-slicer",
-      "proofNote": "Assertions compare exact block and footnote arrays, so a regression in numbering or slicing changes the output. All 93 diff mutants are killed."
+      "proofNote": "Assertions compare exact block and footnote arrays, so a regression in numbering or slicing changes the output. All 95 diff mutants are killed against the CI base."
     },
     {
       "id": "c-existing-behavior",
       "status": "verified",
       "title": "Existing corpus service behavior stays green and the library still renders",
-      "summary": "The full corpus service suite passes after Edits 5 to 8, and desktop plus mobile Playwright library reader checks pass with WCAG audits.",
+      "summary": "The full corpus service suite passes after Edits 7 to 10, and desktop plus mobile Playwright library reader checks pass with WCAG audits.",
       "evidenceIds": [
         "test:test/corpus-service.test.ts:244",
         "test:test/corpus-service.test.ts:1565",
@@ -72,7 +72,7 @@
         "preview:desktop-light-corpus-library"
       ],
       "chapterId": "ch-update-existing-tests",
-      "proofNote": "task verify passed every gate: code-check, 100 percent statement and 96 percent branch diff coverage, 100 percent diff mutations, and 14 of 14 Playwright runs across desktop and mobile."
+      "proofNote": "task verify against origin/main passed every gate: code-check, 100 percent statement and 96.7 percent branch diff coverage, 95 of 95 diff mutants, and 14 of 14 Playwright runs across desktop and mobile."
     }
   ],
   "chapters": [
@@ -80,37 +80,37 @@
       "id": "ch-verse-slicer",
       "order": 1,
       "title": "Add a per-read slicer that splits chapter units by verse",
-      "prose": "Edit 9 adds makeScriptureVerseSlicer. It loads each chapter unit once per read, returns only the blocks whose ref matches the verse, renumbers their noteRefs to footnotes local to that verse, and attaches unreferenced chapter notes to the first verse of the unit only on whole-chapter reads. Verses with no keyed block fall back to a paragraph from the verse body.",
+      "prose": "Edit 1 adds makeScriptureVerseSlicer. It loads each chapter unit once per read, returns only the blocks whose ref matches the verse, renumbers their noteRefs to footnotes local to that verse, and attaches unreferenced chapter notes to the first verse of the unit only on whole-chapter reads. Verses with no keyed block fall back to a paragraph from the verse body. Unit content fields are optional so a missing unit is handled in one place.",
       "editIds": [
-        "chg_f340f04ab276"
+        "chg_3414e17aa718"
       ]
     },
     {
       "id": "ch-wire-services",
       "order": 2,
       "title": "Use the slicer in the Postgres and memory readScripture",
-      "prose": "Edits 1 and 2 use the slicer in the Postgres readScripture, scoping units by translation and unit key so parallel translations and multi-chapter ranges stay apart. Edits 3 and 4 do the same in the memory service. Verse range reads now also return stored poetry or paragraph blocks with their own notes instead of a flat paragraph.",
+      "prose": "Edits 2 and 3 use the slicer in the Postgres readScripture, scoping units by translation and unit key so parallel translations and multi-chapter ranges stay apart. Edits 4 and 5 do the same in the memory service, passing the stored unit or an empty object when it is missing. Verse range reads now also return stored poetry or paragraph blocks with their own notes instead of a flat paragraph.",
       "editIds": [
         "chg_90b381c7c026",
         "chg_9f675e3849b1",
         "chg_79ffe6ea2f3c",
-        "chg_56abb29963b0"
+        "chg_bce7d65deeeb"
       ]
     },
     {
       "id": "ch-regression-tests",
       "order": 3,
       "title": "Add regression tests for chapter duplication",
-      "prose": "Edit 10 adds slicer unit tests plus service tests for both layers, including the real database shape where every verse row carries the full chapter JSON, a range spanning two chapters, and a passage whose unit is missing.",
+      "prose": "Edit 6 adds slicer unit tests plus service tests for both layers, including the real database shape where every verse row carries the full chapter JSON, a range spanning two chapters, and a passage whose unit is missing. It also covers units stored without blocks or without notes.",
       "editIds": [
-        "chg_cbc8afbafa9e"
+        "chg_ce275f9d11e6"
       ]
     },
     {
       "id": "ch-update-existing-tests",
       "order": 4,
       "title": "Update existing assertions that pinned duplicated output",
-      "prose": "Edit 5 gives the memory seed poetry block the verse ref that the real reader always writes. Edits 6, 7 and 8 update fake SQL expectations that used ref-less unit blocks: those verses now get a paragraph built from their own body instead of the shared chapter blocks or an empty list.",
+      "prose": "Edit 7 gives the memory seed poetry block the verse ref that the real reader always writes. Edits 8, 9 and 10 update fake SQL expectations that used ref-less unit blocks: those verses now get a paragraph built from their own body instead of the shared chapter blocks or an empty list.",
       "editIds": [
         "chg_399127f6609d",
         "chg_111159e1a9cb",

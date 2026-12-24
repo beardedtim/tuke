@@ -8,9 +8,10 @@ import type { ReadingBlock } from "./readers/types.d.ts";
  * chapter once per verse.
  */
 
+/** A chapter unit's content. Fields are missing when the unit is not stored. */
 export interface ChapterUnitContent {
-  readonly blocks: ReadonlyArray<ReadingBlock>;
-  readonly notes: ReadonlyArray<string>;
+  readonly blocks?: ReadonlyArray<ReadingBlock>;
+  readonly notes?: ReadonlyArray<string>;
 }
 
 export interface ScriptureVerseSliceInput {
@@ -56,20 +57,21 @@ function referencesNote(block: ReadingBlock, noteNumber: number): boolean {
 function loadUnit(content: ChapterUnitContent): LoadedUnit {
   return {
     content,
-    unreferencedNotes: content.notes.filter(
-      (_, idx) => !content.blocks.some((b) => referencesNote(b, idx + 1)),
-    ),
+    unreferencedNotes:
+      content.notes?.filter(
+        (_, idx) => !content.blocks?.some((b) => referencesNote(b, idx + 1)),
+      ) ?? [],
   };
 }
 
 function renumberVerseBlocks(
   blocks: ReadonlyArray<VerseBlock>,
-  unitNotes: ReadonlyArray<string>,
+  unitNotes: ReadonlyArray<string> | undefined,
 ): ScriptureVerseSlice {
   const footnotes: string[] = [];
   const localIndex = new Map<number, number>();
   const localize = (n: number): number | null => {
-    const note = unitNotes[n - 1];
+    const note = unitNotes?.[n - 1];
     if (note === undefined) return null;
     const known = localIndex.get(n);
     if (known !== undefined) return known;
@@ -103,7 +105,8 @@ export function makeScriptureVerseSlicer(): (
       units.set(input.unitScope, unit);
     }
 
-    const own = unit.content.blocks.filter((b) => belongsToVerse(b, input.ref));
+    const own =
+      unit.content.blocks?.filter((b) => belongsToVerse(b, input.ref)) ?? [];
     const slice: ScriptureVerseSlice =
       own.length > 0
         ? renumberVerseBlocks(own, unit.content.notes)

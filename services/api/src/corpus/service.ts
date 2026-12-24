@@ -1901,10 +1901,8 @@ function makeMemoryService(seed: MemoryCorpusSeed): CorpusServiceShape {
             const label = p.label ?? parsed.displayLabel;
             const { blocks, footnotes } = sliceVerse({
               unitScope: JSON.stringify([col, doc.workId, p.unitKey]),
-              loadUnit: () => {
-                const unit = doc.units.find((u) => u.unitKey === p.unitKey);
-                return { blocks: unit?.blocks ?? [], notes: unit?.notes ?? [] };
-              },
+              loadUnit: () =>
+                doc.units.find((u) => u.unitKey === p.unitKey) ?? {},
               ref,
               label,
               text: p.body,

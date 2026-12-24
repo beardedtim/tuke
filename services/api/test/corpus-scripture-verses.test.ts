@@ -189,6 +189,52 @@ describe("makeScriptureVerseSlicer", () => {
     });
   });
 
+  it("handles units stored without blocks or without notes", () => {
+    const noBlocks = makeScriptureVerseSlicer()(
+      verseInput(VERSES[0], { loadUnit: () => ({ notes: ["loose note"] }) }),
+    );
+    assert.deepStrictEqual(noBlocks, {
+      blocks: [
+        {
+          kind: "paragraph",
+          text: "The Lord is my shepherd.",
+          ref: "Ps.23.1",
+          label: "1",
+        },
+      ],
+      footnotes: ["loose note"],
+    });
+
+    const noNotes = makeScriptureVerseSlicer()(
+      verseInput(VERSES[0], {
+        loadUnit: () => ({
+          blocks: [
+            { kind: "paragraph", text: "x", ref: "Ps.23.1", noteRefs: [1] },
+          ],
+        }),
+      }),
+    );
+    assert.deepStrictEqual(noNotes, {
+      blocks: [{ kind: "paragraph", text: "x", ref: "Ps.23.1" }],
+      footnotes: [],
+    });
+
+    const empty = makeScriptureVerseSlicer()(
+      verseInput(VERSES[1], { loadUnit: () => ({}) }),
+    );
+    assert.deepStrictEqual(empty, {
+      blocks: [
+        {
+          kind: "paragraph",
+          text: "Green pastures.",
+          ref: "Ps.23.2",
+          label: "2",
+        },
+      ],
+      footnotes: [],
+    });
+  });
+
   it("removes noteRefs entirely when none point at a real note", () => {
     const slice = makeScriptureVerseSlicer();
     const result = slice(
