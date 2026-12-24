@@ -4,7 +4,8 @@ set -euo pipefail
 PREVIEW_PORT="${PREVIEW_PORT:-4173}"
 API_PORT="${API_PORT:-3001}"
 TWIN_PORT="${TWIN_PORT:-3002}"
-TUNNEL_LOG="$(mktemp -t tuke-cloudflared-XXXXXX.log)"
+NGROK_URL="${NGROK_URL:-}"
+TUNNEL_LOG="$(mktemp -t tuke-ngrok-XXXXXX.log)"
 
 TWIN_PID=""
 API_PID=""
@@ -29,9 +30,9 @@ if ! command -v curl >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! command -v cloudflared >/dev/null 2>&1; then
-  echo "Error: cloudflared is not installed."
-  echo "Install it from: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/"
+if ! command -v ngrok >/dev/null 2>&1; then
+  echo "Error: ngrok is not installed."
+  echo "Install it from: https://ngrok.com/download"
   exit 1
 fi
 
@@ -52,7 +53,7 @@ wait_for_url() {
       fi
       return 1
     fi
-    if curl -fsS --max-time 5 "$url" >/dev/null 2>&1; then
+    if curl -fsS --max-time 5 -H "ngrok-skip-browser-warning: true" "$url" >/dev/null 2>&1; then
       return 0
     fi
     sleep "$sleep_seconds"
@@ -68,18 +69,23 @@ wait_for_url() {
 echo "==> Starting backing services (db, cache, lgtm, alloy)..."
 docker compose -f compose.services.yaml up -d --wait
 
-echo "==> Starting cloudflared tunnel on http://127.0.0.1:${PREVIEW_PORT}..."
-cloudflared tunnel --url "http://127.0.0.1:${PREVIEW_PORT}" >"$TUNNEL_LOG" 2>&1 &
+NGROK_ARGS=(http "http://127.0.0.1:${PREVIEW_PORT}" --log=stdout --log-format=logfmt)
+if [[ -n "$NGROK_URL" ]]; then
+  NGROK_ARGS+=(--url "$NGROK_URL")
+fi
+
+echo "==> Starting ngrok tunnel on http://127.0.0.1:${PREVIEW_PORT}..."
+ngrok "${NGROK_ARGS[@]}" >"$TUNNEL_LOG" 2>&1 &
 TUNNEL_PID=$!
 
 TUNNEL_URL=""
 for _ in $(seq 1 60); do
   if ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
-    echo "Error: cloudflared exited unexpectedly:"
+    echo "Error: ngrok exited unexpectedly:"
     cat "$TUNNEL_LOG"
     exit 1
   fi
-  TUNNEL_URL="$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" | head -n 1 || true)"
+  TUNNEL_URL="$(sed -nE 's/.*msg="started tunnel".* url="?([^" ]+)"?.*/\1/p' "$TUNNEL_LOG" | head -n 1 || true)"
   if [[ -n "$TUNNEL_URL" ]]; then
     break
   fi
@@ -87,7 +93,7 @@ for _ in $(seq 1 60); do
 done
 
 if [[ -z "$TUNNEL_URL" ]]; then
-  echo "Error: timed out waiting for cloudflared URL. Log:"
+  echo "Error: timed out waiting for ngrok URL. Log:"
   cat "$TUNNEL_LOG"
   exit 1
 fi
@@ -131,9 +137,9 @@ wait_for_url "Together digital twin" "http://127.0.0.1:${TWIN_PORT}/.well-known/
 wait_for_url "API" "http://127.0.0.1:${API_PORT}/.well-known/ready" "$API_PID" 60 0.5
 wait_for_url "Vite preview" "http://127.0.0.1:${PREVIEW_PORT}/" "$WEB_PID" 60 0.5
 
-echo "==> Waiting for Cloudflare tunnel DNS and HTTPS routing (${TUNNEL_URL})..."
-wait_for_url "Cloudflare tunnel" "${TUNNEL_URL}/.well-known/ready" "$TUNNEL_PID" 90 1 "$TUNNEL_LOG"
-wait_for_url "Cloudflare tunnel PWA" "${TUNNEL_URL}/" "$TUNNEL_PID" 30 1 "$TUNNEL_LOG"
+echo "==> Waiting for ngrok tunnel DNS and HTTPS routing (${TUNNEL_URL})..."
+wait_for_url "ngrok tunnel" "${TUNNEL_URL}/.well-known/ready" "$TUNNEL_PID" 90 1 "$TUNNEL_LOG"
+wait_for_url "ngrok tunnel PWA" "${TUNNEL_URL}/" "$TUNNEL_PID" 30 1 "$TUNNEL_LOG"
 
 echo ""
 echo "================================================================"

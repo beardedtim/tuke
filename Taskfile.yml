@@ -104,7 +104,7 @@ tasks:
       - pnpm build
 
   pwa:tunnel:
-    desc: Build the PWA, start backing services + API + preview, and expose via cloudflared
+    desc: Build the PWA, start backing services + API + preview, and expose via ngrok
     cmds:
       - ./scripts/pwa-tunnel.sh
 
