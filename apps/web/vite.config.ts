@@ -86,6 +86,12 @@ export default defineConfig({
   },
   preview: {
     proxy,
-    allowedHosts: [".trycloudflare.com"],
+    allowedHosts: [
+      ".ngrok-free.app",
+      ".ngrok-free.dev",
+      ".ngrok.app",
+      ".ngrok.dev",
+      ".ngrok.io",
+    ],
   },
 });

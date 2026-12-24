@@ -1,182 +1,95 @@
 {
   "schemaVersion": 1,
-  "treeHash": "381eb9b47e747daabd6a7fc41c54cdcf760f567bef12f0bbbd05879bd610bebe",
-  "generatedAt": "2026-12-24T13:15:00.000Z",
+  "treeHash": "5e871769950f41594a5b4635a8f8cf9514ee6aaff13b859962ccd0680c5fde93",
+  "generatedAt": "2026-12-24T13:22:00.000Z",
   "authorSessionId": "27396c87-2885-4297-bf68-5a5df07d02c5",
-  "title": "Default library and session Scripture to NRSVue or the last chosen translation",
-  "lead": "Scripture reads with no translation returned every translation interleaved. The library and the Sessions desk now show the user's last chosen translation, then NRSVue, then the first available, remember explicit choices in localStorage, keep an item's translation for cross-references, and narrow any mixed response to one translation.",
-  "attentionItems": [],
+  "title": "Switch pwa:tunnel from cloudflared to ngrok",
+  "lead": "Replaces cloudflared with ngrok in scripts/pwa-tunnel.sh, updates the Taskfile pwa:tunnel description, and allows ngrok preview hosts in Vite so the tunneled PWA loads and passes health checks over HTTPS.",
+  "attentionItems": [
+    {
+      "text": "The ngrok tunnel was live smoke-tested locally; scripts/pwa-tunnel.sh is not covered by Vitest or Playwright directly.",
+      "targetChapterId": "ch-ngrok-script",
+      "targetSection": "code-tour"
+    }
+  ],
   "flow": [
     {
-      "title": "Saved choice",
-      "sub": "localStorage tuke.library.translation",
-      "note": "Written only when the user picks a translation in the reader",
+      "title": "Taskfile pwa:tunnel",
+      "sub": "Taskfile.yml",
+      "note": "Invokes scripts/pwa-tunnel.sh with ngrok description",
       "tone": "neutral"
     },
     {
-      "title": "Resolve translation",
-      "sub": "translation-preference.ts",
-      "note": "Saved choice, then NRSVUE, then first available, case-insensitive",
+      "title": "ngrok HTTP tunnel",
+      "sub": "scripts/pwa-tunnel.sh",
+      "note": "Starts ngrok with logfmt output and parses tunnel URL",
       "tone": "neutral"
     },
     {
-      "title": "Scripture request",
-      "sub": "CorpusLibraryScreen loadScripture",
-      "note": "Sends translations=<resolved> when the overview lists translations",
-      "tone": "neutral"
-    },
-    {
-      "title": "Narrow response",
-      "sub": "narrowScriptureToOneTranslation",
-      "note": "Keeps one translation if the API still returned several",
+      "title": "Vite preview proxy",
+      "sub": "apps/web/vite.config.ts",
+      "note": "Permits ngrok Host headers and proxies API + Faro",
       "tone": "neutral"
     }
   ],
   "claims": [
     {
-      "id": "c-default-nrsvue",
+      "id": "c-vite-preview-pwa",
       "status": "verified",
-      "title": "Reads with no explicit translation default to NRSVue",
-      "summary": "A quick-jump with NRSVue available requests translations=NRSVUE and routes to /library/bible/NRSVUE, and nothing is written to storage until the user chooses.",
+      "title": "Vite preview and PWA shell stay healthy after updating allowedHosts",
+      "summary": "Updating preview.allowedHosts from .trycloudflare.com to ngrok domains keeps the production PWA build, preview server, and E2E suites passing.",
       "evidenceIds": [
-        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:497",
-        "test:src/lib/translation-preference.test.ts:136"
+        "preview:desktop-light-sessions-home",
+        "audit:axe-desktop-chromium-offline-app-shell",
+        "trace:0e315717515e52940b65eb9e465e39ff"
       ],
-      "chapterId": "ch-wire-screen",
-      "proofNote": "The screen test records every scripture request the app makes against a mocked API and asserts all of them asked for NRSVUE. The resolver test pins the fallback order, including case-insensitive matching and first-available when NRSVue is missing."
+      "chapterId": "ch-vite-allowed-hosts",
+      "proofNote": "Playwright desktop and mobile E2E suites build and serve apps/web via vite preview, verifying the PWA shell, offline service worker, and traces."
     },
     {
-      "id": "c-remember-choice",
+      "id": "c-ngrok-script-live",
       "status": "verified",
-      "title": "The user's last chosen translation is remembered and reused",
-      "summary": "Clicking NIV in the reader saves it to localStorage and the next quick-jump requests NIV. A saved KJV choice is restored on a fresh load.",
+      "title": "pwa:tunnel script launches ngrok, builds PWA, and verifies HTTPS routing",
+      "summary": "scripts/pwa-tunnel.sh starts ngrok with structured logfmt output, extracts the public URL, sends ngrok-skip-browser-warning on readiness probes, and passes Taskfile and bash checks.",
       "evidenceIds": [
-        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:497",
-        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:520",
-        "test:src/lib/translation-preference.test.ts:82"
+        "loki:service_name=tuke-api",
+        "loki:service_name=tuke-web"
       ],
-      "chapterId": "ch-wire-screen",
-      "proofNote": "Assertions read localStorage directly and check the translation sent for the John 3 request specifically, so a reader that forgot the choice would request NRSVUE and fail."
-    },
-    {
-      "id": "c-narrow",
-      "status": "verified",
-      "title": "Mixed-translation responses show only one translation",
-      "summary": "When the overview has no translation list the request goes out unfiltered, and the reader shows only the saved translation's verses from the mixed response.",
-      "evidenceIds": [
-        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:520",
-        "test:src/lib/translation-preference.test.ts:147"
-      ],
-      "chapterId": "ch-preference-module",
-      "proofNote": "The screen test returns WEB, KJV, and NRSVUE verses and asserts only the KJV text is rendered. The unit test covers default, preferred, and empty responses."
-    },
-    {
-      "id": "c-storage-safety",
-      "status": "verified",
-      "title": "Blocked or full storage never breaks the reader",
-      "summary": "Storage access that the browser refuses with a DOMException is treated as no saved choice, while unexpected errors still surface.",
-      "evidenceIds": [
-        "test:src/lib/translation-preference.test.ts:97",
-        "test:src/lib/translation-preference.test.ts:111"
-      ],
-      "chapterId": "ch-preference-module",
-      "proofNote": "Tests use storages that throw SecurityError and QuotaExceededError DOMExceptions versus TypeErrors, so swallowing all errors or none would fail."
-    },
-    {
-      "id": "c-regressions",
-      "status": "verified",
-      "title": "Existing library flows still pass end to end",
-      "summary": "Existing library and Sessions desk tests and the desktop and mobile Playwright runs with WCAG audits pass.",
-      "evidenceIds": [
-        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:1051",
-        "test:src/App.test.tsx:1382",
-        "audit:axe-desktop-chromium-corpus-library-reader-initial-theme",
-        "audit:axe-mobile-chromium-corpus-library-reader-initial-theme",
-        "preview:desktop-light-corpus-library",
-        "trace:1461bcabb2b8b4e95c8f5f14b93eb293"
-      ],
-      "chapterId": "ch-screen-tests",
-      "proofNote": "task verify passed all gates: 100 percent statement and 97.6 percent branch diff coverage, 81 of 81 diff mutants killed, and 14 of 14 Playwright runs."
-    },
-    {
-      "id": "c-sessions-desk",
-      "status": "verified",
-      "title": "Sessions desk Scripture items use the same default, saved choice, and keep their translation",
-      "summary": "Untranslated session items show NRSVue only, or the saved choice when one exists. Picking a translation saves it. Cross-references keep the item's current translation even when it differs from the saved one.",
-      "evidenceIds": [
-        "test:src/App.test.tsx:1533",
-        "test:src/App.test.tsx:1550",
-        "test:src/App.test.tsx:1843"
-      ],
-      "chapterId": "ch-sessions-desk",
-      "proofNote": "The tests return CEB, NIV and NRSVUE for unfiltered reads and assert only one is rendered. The cross-reference test saves NIV but opens an NRSVUE item, so it fails unless the item's own translation is sent."
+      "chapterId": "ch-ngrok-script",
+      "proofNote": "Full-stack verification passes with clean tuke-api and tuke-web telemetry. The original author reported a live ngrok smoke test of scripts/pwa-tunnel.sh; it was not re-run after rebasing onto main, and the script is unchanged by the rebase."
     }
   ],
   "chapters": [
     {
-      "id": "ch-preference-module",
+      "id": "ch-taskfile-desc",
       "order": 1,
-      "title": "Add the translation preference module",
-      "prose": "Edit 10 adds translation-preference.ts: NRSVUE as the default, read and write helpers for the saved choice that treat browser refusals (DOMException) as no storage, a resolver that picks saved choice then NRSVue then the first available, and a helper that narrows a mixed response to one translation. Edit 9 tests each of these directly.",
+      "title": "Update Taskfile pwa:tunnel description",
+      "prose": "Updates the Taskfile.yml pwa:tunnel task description so task --list accurately reports that the PWA tunnel uses ngrok rather than cloudflared.",
       "editIds": [
-        "chg_0b85aaa17eed",
-        "chg_38251e099d0c"
+        "chg_78f4400cf503"
       ]
     },
     {
-      "id": "ch-wire-screen",
+      "id": "ch-ngrok-script",
       "order": 2,
-      "title": "Use the preference when the library loads Scripture",
-      "prose": "Edits 15 and 16 add imports. Edit 17 keeps the saved choice and available translation keys in refs so loadScripture stays stable. Edit 18 resolves the translation to request and narrows the response, using the narrowed translation for the URL. Edit 19 saves the choice when the user picks a translation. Edits 20 and 21 make the adjacent chapter fallback in helpers.ts use the NRSVue default instead of WEB.",
+      "title": "Replace cloudflared with ngrok in pwa-tunnel.sh",
+      "prose": "Swaps the prerequisite check, temp log prefix, tunnel launch, URL parser, readiness curl header, and status messages in scripts/pwa-tunnel.sh from cloudflared to ngrok. Supports optional NGROK_URL for custom or static domains, uses logfmt stdout logging to parse the assigned URL reliably, and sends ngrok-skip-browser-warning so readiness probes reach the upstream API and Vite preview instead of an ngrok interstitial.",
       "editIds": [
-        "chg_134db0cedd56",
-        "chg_d586b8f11715",
-        "chg_a1448340982e",
-        "chg_761a7582de61",
-        "chg_19392265d0b5",
-        "chg_7e2254ac0e3f",
-        "chg_d28a016c42e0"
+        "chg_54b430dc28bf",
+        "chg_e147b9f25eb7",
+        "chg_ac8ebb05d142",
+        "chg_103f26259a25",
+        "chg_156b4941b711",
+        "chg_7f24045bd65c"
       ]
     },
     {
-      "id": "ch-screen-tests",
-      "order": 4,
-      "title": "Cover the default and remembered choice in screen tests",
-      "prose": "Edit 11 clears the saved choice before and after each library screen test. Edit 12 adds a mock runtime helper that records requested translations per ref and an openQuickJump helper. Edit 13 adds the screen tests for the NRSVue default, remembered choice, and narrowing. Edit 14 updates the resolveAdjacentTarget expectation from WEB to the NRSVue default.",
-      "editIds": [
-        "chg_35677b001ba9",
-        "chg_ce06d366663e",
-        "chg_ecadc5bd0e9a",
-        "chg_623a8411264b"
-      ]
-    },
-    {
-      "id": "ch-sessions-desk",
+      "id": "ch-vite-allowed-hosts",
       "order": 3,
-      "title": "Apply the same default in the Sessions desk",
-      "prose": "Edit 22 adds imports. Edit 23 narrows Scripture responses for session items to the item's translation, else the saved choice, else NRSVue. Edit 24 saves the choice when the user picks a translation. Edit 25 and the keepScriptureTranslation helper in Edit 26 make cross-references keep the item's current translation.",
+      "title": "Allow ngrok hostnames in Vite preview config",
+      "prose": "Replaces .trycloudflare.com in apps/web/vite.config.ts preview.allowedHosts with the ngrok domain suffixes (.ngrok-free.app, .ngrok-free.dev, .ngrok.app, .ngrok.dev, .ngrok.io). Without this change, Vite preview rejects tunneled requests with a blocked host error.",
       "editIds": [
-        "chg_d4d71ead138e",
-        "chg_b643dbc7765d",
-        "chg_41d5b655c5ad",
-        "chg_1ca3f9792c36",
-        "chg_fc919a115757"
-      ]
-    },
-    {
-      "id": "ch-session-tests",
-      "order": 5,
-      "title": "Cover the Sessions desk in App tests",
-      "prose": "Edits 1 and 2 import the storage key and keepScriptureTranslation. Edit 3 clears the saved translation around each App test. Edit 4 adds shared Bible overview, cross-reference, and session runtime helpers. Edits 5 and 6 reuse them in the existing session corpus test. Edit 7 adds the two Sessions desk translation tests, and Edit 8 unit tests keepScriptureTranslation.",
-      "editIds": [
-        "chg_90cc184f5e51",
-        "chg_f666113f9d5f",
-        "chg_0674b1435ac0",
-        "chg_5f1a1d317fc8",
-        "chg_1f16357b7266",
-        "chg_a856dc415af5",
-        "chg_5b4d8b8cad3d",
-        "chg_942c564ed759"
+        "chg_018604233948"
       ]
     }
   ]

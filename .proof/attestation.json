@@ -1,57 +1,57 @@
 {
   "schemaVersion": 1,
   "status": "PASS",
-  "treeHash": "381eb9b47e747daabd6a7fc41c54cdcf760f567bef12f0bbbd05879bd610bebe",
-  "sessionId": "90cc29a8-c28c-4c4a-a321-80d38246442b",
-  "attestedAt": "2026-12-24T13:15:07Z",
-  "summary": "Rebased onto 7ea2f04 (#22). App code is identical to the previously attested tree; the only diff from c682548 is #22's services files. Receipt matches; 26/26 edits explained with correct new numbering; 81/81 mutants caught; 100% statement and 97.6% branch coverage.",
+  "treeHash": "5e871769950f41594a5b4635a8f8cf9514ee6aaff13b859962ccd0680c5fde93",
+  "sessionId": "22b7dc41-1813-4126-8596-8c9aca4d9c66",
+  "attestedAt": "2026-12-24T13:23:30Z",
+  "summary": "Receipt matches tree 5e871769950f. Diff vs origin/main is limited to Taskfile.yml desc, vite preview.allowedHosts (ngrok suffixes), and scripts/pwa-tunnel.sh cloudflared->ngrok. bash -n passes; ngrok 3.39.17 supports --url/--log/--log-format; URL sed extracts from sample logfmt line. Code identical to pre-rebase PR branch. No live ngrok re-run.",
   "scorecard": [
     {
       "key": "spec_fidelity",
       "label": "Spec fidelity",
       "status": "PASS",
-      "note": "Unchanged from the attested tree: library and Sessions desk Scripture reads default to the saved choice then NRSVUE, cross-refs keep the current translation, explicit picks persist.",
-      "evidenceIds": [
-        "test:src/App.test.tsx:1533",
-        "test:src/App.test.tsx:1550",
-        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:497",
-        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:520"
-      ]
+      "note": "All cloudflared references replaced (git grep finds none outside .proof); Taskfile, Vite allowedHosts and script consistent; NGROK_URL optional reserved-domain support.",
+      "evidenceIds": []
     },
     {
       "key": "architecture_rules",
       "label": "Architecture rules",
       "status": "PASS",
-      "note": "No app code changes since the last attestation; pure helpers in apps/web/src/lib, no component-layer leaks, DOMException-only storage handling, no new suppressions.",
+      "note": "Dev tooling only; no domain/package boundary, Effect, or suppression changes. Harness edit covered by human allow-harness-edit label.",
       "evidenceIds": []
     },
     {
       "key": "test_falsifiability",
       "label": "Test falsifiability",
       "status": "PASS",
-      "note": "Same tests as before; on base 7ea2f04, 81/81 mutants caught and coverage 100%/97.6%.",
-      "evidenceIds": [
-        "test:src/App.test.tsx:1843",
-        "test:src/lib/translation-preference.test.ts:147"
-      ]
+      "note": "No test files changed and no TS logic changed; coverage/mutations legitimately skipped. Script checked via bash -n, ngrok --help flag check, and sed parse of sample log line.",
+      "evidenceIds": []
     },
     {
       "key": "visual_telemetry",
       "label": "Visual / telemetry",
       "status": "PASS",
-      "note": "16 previews regenerated for this run. Screenshots read on the previous identical app tree were clean. Walkthrough cites this run's trace.",
+      "note": "14/14 Playwright on vite preview with clean tuke-web/tuke-api telemetry; allowedHosts change does not affect localhost preview.",
       "evidenceIds": [
-        "preview:desktop-light-workspace-note",
-        "preview:mobile-light-corpus-library",
-        "trace:1461bcabb2b8b4e95c8f5f14b93eb293"
+        "preview:desktop-light-sessions-home",
+        "loki:service_name=tuke-web",
+        "loki:service_name=tuke-api"
       ]
     }
   ],
   "blockingFindings": [],
   "nonBlockingNotes": [
     {
-      "location": "apps/web/src/screens/sessions-desk/SessionsDeskScreen.tsx:112",
-      "summary": "Untranslated Sessions desk items still fetch every translation and narrow in the browser. This is correct but fetches more than needed."
+      "location": "scripts/pwa-tunnel.sh",
+      "summary": "Live ngrok tunnel was not re-run in this session; script is byte-identical to the version the original author reported smoke-testing."
+    },
+    {
+      "location": "apps/web/vite.config.ts:89",
+      "summary": "NGROK_URL set to a custom non-ngrok domain would be rejected by preview.allowedHosts."
+    },
+    {
+      "location": ".proof/walkthrough.json",
+      "summary": "Updated walkthrough is unstaged; commit it before pushing the rebased branch."
     }
   ]
 }
