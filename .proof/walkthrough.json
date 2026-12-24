@@ -1,73 +1,49 @@
 {
   "schemaVersion": 1,
-  "treeHash": "bae57c921bbfe72dd70e934ca30ae89c85af48a30714f8856a057878b6d601d1",
-  "generatedAt": "2026-12-23T16:48:00.000Z",
+  "treeHash": "1b5bb5b85ab7ae92153a7453609b8905d996283316873784ffd81fd0565c5f69",
+  "generatedAt": "2026-12-24T00:35:00.000Z",
   "authorSessionId": "40652bed-a62b-4d1d-b3d8-d2907d4a2fc8",
-  "title": "Add live stderr progress logging to corpus embed CLI",
-  "lead": "Wires embedPassages onProgress in the corpus embed command and logs prune counts, run parameters, per-batch progress with rate and ETA, and HNSW index status to stderr while keeping stdout pure JSON.",
+  "title": "Re-record notes demo against full indexed Bible corpus",
+  "lead": "Re-records notes-demo.mp4 (18s, 456 KB) and notes-demo-preview.webp (1.2 MB) against the full 1,062,078-passage ParadeDB index so Luke 10:38-42 loads cleanly without a scripture lookup error, and updates README.md to match.",
   "attentionItems": [],
   "flow": [
     {
-      "title": "CLI command",
-      "sub": "services/api/src/corpus/cli.ts",
-      "note": "Captures Console service and logs start, prune, and index status",
+      "title": "Notes demo recording",
+      "sub": ".docs/assets/videos/notes-demo.mp4",
+      "note": "18s 1280x720 H.264 MP4 with live Together.ai and indexed Luke 10",
       "tone": "neutral"
     },
     {
-      "title": "embedPassages",
-      "sub": "onProgress callback",
-      "note": "Emits per-batch count, percent, remaining, elapsed, rate, and ETA",
+      "title": "WebP preview",
+      "sub": ".docs/assets/videos/notes-demo-preview.webp",
+      "note": "800px wide 4 fps preview with initial white frame trimmed",
       "tone": "neutral"
     },
     {
-      "title": "CLI tests",
-      "sub": "services/api/test/corpus-cli.test.ts",
-      "note": "Captures stderr and verifies all branches of progress formatting",
+      "title": "README description",
+      "sub": "README.md",
+      "note": "Updates corpus count, removes old caveat, updates duration to 18s",
       "tone": "neutral"
     }
   ],
   "claims": [
     {
-      "id": "c-embed-progress-logs",
+      "id": "c-notes-demo-clean",
       "status": "verified",
-      "title": "embed command emits structured progress logs to stderr while keeping JSON stdout",
-      "summary": "The corpus embed command now logs orphan pruning, run configuration, per-batch completion with percent, remaining count, elapsed time, throughput rate, and ETA, plus HNSW index status via Console.error.",
-      "evidenceIds": ["test:test/corpus-cli.test.ts:488"],
-      "chapterId": "ch-cli-progress",
-      "proofNote": "Verified by unit tests in services/api/test/corpus-cli.test.ts with 100% statement coverage (20/20), 100% branch coverage (18/18), and 100% mutation kill score (622/622)."
-    },
-    {
-      "id": "c-embed-tests",
-      "status": "verified",
-      "title": "Unit tests cover default flags, full flags, existing HNSW index, and formatter edge cases",
-      "summary": "Tests capture Console.error lines alongside stdout JSON and assert zero-total, zero-elapsed, positive-rate ETA, created vs existing HNSW index, and default vs full flag logging.",
-      "evidenceIds": ["test:test/corpus-cli.test.ts:488"],
-      "chapterId": "ch-cli-tests",
-      "proofNote": "All branches and edge cases of formatEmbedProgress and embedCommand pass Vitest and Stryker checks with zero surviving mutants."
+      "title": "README references the updated Luke 10 notes demo with accurate details",
+      "summary": "Edit 1 updates README.md to note the 1,062,078-passage ParadeDB index, removes the old scripture lookup failure caveat, and updates notes-demo.mp4 duration from 19s to 18s.",
+      "evidenceIds": ["preview:desktop-light-workspace-note"],
+      "chapterId": "ch-readme-update",
+      "proofNote": "Full task verify passed static checks and 14/14 Playwright E2E checks after rebasing onto main (PR #20). The new notes-demo.mp4 and notes-demo-preview.webp were visually inspected frame-by-frame to confirm zero scripture errors and crisp rendering."
     }
   ],
   "chapters": [
     {
-      "id": "ch-cli-progress",
+      "id": "ch-readme-update",
       "order": 1,
-      "title": "Format and emit embedding progress to stderr",
-      "prose": "Edits 1 to 3 import the EmbedReport type, add the exported formatEmbedProgress helper (with the simplified ETA expression), capture the Effect Console service inside embedCommand, and write lifecycle and per-batch progress lines to stderr while leaving JSON output on stdout unchanged.",
-      "editIds": ["chg_6978ba504fb5", "chg_ec1ef387e6d1", "chg_ca1ac5ac3dd6"]
-    },
-    {
-      "id": "ch-cli-tests",
-      "order": 2,
-      "title": "Verify stderr progress logs and formatter edge cases",
-      "prose": "Edits 4 to 10 update the CLI test harness to capture Console.error output and assert prune, start, batch progress, HNSW created/existing messages, default flag output, and formatEmbedProgress edge cases (zero total, zero seconds, and positive throughput ETA).",
-      "editIds": [
-        "chg_132eadebadf7",
-        "chg_b8cfa1be1096",
-        "chg_8b3090cb3b6a",
-        "chg_1648443e5a39",
-        "chg_0d5d10279dd9",
-        "chg_e2335f8f670a",
-        "chg_b0c813394920"
-      ]
+      "title": "Update notes demo description and duration in README",
+      "prose": "Edit 1 updates the Feature demos header to reflect the full 1,062,078-passage index for the new notes recording, replaces the old error caveat with the clean indexed Scripture lookup behavior, and adjusts the listed MP4 duration to 18s.",
+      "editIds": ["chg_f63924dc6f09"]
     }
   ]
 }
