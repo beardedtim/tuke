@@ -5,6 +5,7 @@ import { type IndexSourceTarget, indexCorpus } from "./indexer.ts";
 import { CorpusService } from "./service.ts";
 import type { PublicSourceKey } from "./taxonomy.ts";
 import {
+  type EmbedReport,
   embedPassages,
   ensureHnswIndex,
   importEmbeddingsFromPostgres,
@@ -126,6 +127,15 @@ const searchCommand = Command.make(
   Command.withDescription("Search indexed passages (bm25, vector, or hybrid)"),
 );
 
+export function formatEmbedProgress(progress: EmbedReport): string {
+  const total = progress.embedded + progress.remaining;
+  const pct =
+    total > 0 ? ((progress.embedded / total) * 100).toFixed(1) : "100.0";
+  const rate = progress.seconds > 0 ? progress.embedded / progress.seconds : 0;
+  const eta = rate > 0 ? Math.ceil(progress.remaining / rate) : 0;
+  return `[embed] ${progress.profile}: ${progress.embedded}/${total} (${pct}%) | remaining=${progress.remaining} | elapsed=${progress.seconds.toFixed(1)}s | rate=${rate.toFixed(1)}/s | eta=${eta}s`;
+}
+
 const embedCommand = Command.make(
   "embed",
   {
@@ -143,19 +153,42 @@ const embedCommand = Command.make(
     buildIndex,
   }) {
     const embedder = yield* CorpusEmbedder;
+    const cons = yield* Console.Console;
+    const logProgress = (line: string) => {
+      cons.error(line);
+    };
     const pruned = prune
       ? yield* pruneOrphanEmbeddings(embedder.profile.key)
       : undefined;
+    if (pruned !== undefined) {
+      logProgress(`[embed] pruned ${pruned} orphan embedding(s)`);
+    }
+    const sourceLabel = Option.isSome(source) ? ` source=${source.value}` : "";
+    const limitLabel = Option.isSome(limit) ? ` limit=${limit.value}` : "";
+    logProgress(
+      `[embed] starting profile=${embedder.profile.key} batchSize=${batchSize}${sourceLabel}${limitLabel}`,
+    );
     const report = yield* embedPassages({
       batchSize,
       ...(Option.isSome(source)
         ? { source: source.value as PublicSourceKey }
         : {}),
       ...(Option.isSome(limit) ? { limit: limit.value } : {}),
+      onProgress: (progress) => {
+        logProgress(formatEmbedProgress(progress));
+      },
     });
+    if (buildIndex) {
+      logProgress(`[embed] ensuring HNSW index for ${embedder.profile.key}`);
+    }
     const indexBuilt = buildIndex
       ? yield* ensureHnswIndex(embedder.profile)
       : undefined;
+    if (indexBuilt !== undefined) {
+      logProgress(
+        `[embed] HNSW index ${indexBuilt ? "created" : "already exists"}`,
+      );
+    }
     yield* Console.log(
       JSON.stringify(
         {
