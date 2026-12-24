@@ -103,7 +103,7 @@
       "title": "Add regression tests for chapter duplication",
       "prose": "Edit 10 adds slicer unit tests plus service tests for both layers, including the real database shape where every verse row carries the full chapter JSON, a range spanning two chapters, and a passage whose unit is missing.",
       "editIds": [
-        "chg_5badaa350dd2"
+        "chg_cbc8afbafa9e"
       ]
     },
     {
