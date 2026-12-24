@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "treeHash": "8aa60aae1928477205fd727606a00ac8d530aaee8b4e9a3cd496efca6ce7a23a",
-  "generatedAt": "2026-12-24T15:31:35.268Z",
+  "treeHash": "750c751d1771cd9d6d45623e4f08707e30cde6ba33037653e23865344d5eb052",
+  "generatedAt": "2026-12-24T15:56:29.467Z",
   "authorSessionId": "ba251ecf-1088-4406-a544-7830d6cf29fb",
   "title": "Organize /library sidebar by collection and expand reader room",
   "lead": "Replaces the flat 30-item library list with a lazy, paged collection browser: Bible books in OSIS order with deduplicated numeric chapters opening the Scripture reader, and non-Bible sources grouped by author or collection. Collapsing desktop search and hiding single-section Contents outlines gives the reader room on desktop.",
@@ -133,7 +133,7 @@
         "audit:axe-desktop-chromium-library-collection-browser-dark",
         "audit:axe-mobile-chromium-library-collection-browser-dark",
         "audit:layout-mobile-chromium-library-collection-browser",
-        "trace:0b7aa930c0aff9be34da6a243aaa9ddf",
+        "trace:9a776b271e5243efef7d370583d12d31",
         "loki:service_name=tuke-api",
         "loki:service_name=tuke-web"
       ],
@@ -204,14 +204,15 @@
       "id": "ch-browse-tree",
       "order": 3,
       "title": "Add domain-agnostic BrowseTree and mobile-safe footnote targets",
-      "prose": "Introduces BrowseTree in @tuke/components as a reusable disclosure navigation tree with keyboard navigation (arrow keys, Home, End), loading, error retry, empty, and Load more states, keeping domain concepts out of shared components. Static styles live in browse-tree-styles.json. Also raises inline footnote trigger minH to 32px in ReadingArticle so mobile touch-target checks pass alongside desktop WCAG sizing.",
+      "prose": "Adds domain-agnostic BrowseTree in @tuke/components with keyboard navigation, loading, retry, empty, and Load more states, static styles in browse-tree-styles.json, 32px footnote trigger minH in ReadingArticle for mobile touch audits, and waits for toast opacity 1 before dark-mode axe in TukeStyleProvider.test.tsx.",
       "editIds": [
         "chg_0cc11c7872f6",
         "chg_b4ca7c7c3146",
         "chg_55ccb0cfc247",
         "chg_f14839f2ee20",
         "chg_9755bc0a625f",
-        "chg_4b345f166581"
+        "chg_4b345f166581",
+        "chg_510d350d11c9"
       ]
     },
     {
@@ -297,11 +298,11 @@
       "id": "ch-e2e-tests",
       "order": 7,
       "title": "Verify collection browsing, deep links, paging, and layout in Playwright",
-      "prose": "Updates the existing Search button locator to exact matching and adds full-stack browser tests on desktop and mobile Chromium covering canonical Bible book order, deduplicated Psalm 23, chapter click navigation with translation switcher and hidden Contents, John 3 deep-link highlight, desktop search collapse reader-pane width gain, light and dark WCAG audits, numeric 1 Chronicles 1/2/10 ordering, and lazy Load more paging.",
+      "prose": "Updates the Search button locator to exact matching and adds desktop and mobile Playwright tests for canonical Bible book order, deduplicated Psalm 23, chapter navigation with translation switcher and hidden Contents, John 3 deep-link highlight, search collapse width gain, light and dark WCAG audits, auto-waiting numeric 1 Chronicles 1/2/10 ordering, and lazy Load more paging.",
       "editIds": [
         "chg_16bc924a0fbe",
         "chg_b577c004f02f",
-        "chg_cdc93c3617eb"
+        "chg_83b6ef66c4ed"
       ]
     }
   ]

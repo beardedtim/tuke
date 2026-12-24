@@ -731,14 +731,9 @@ test.describe("tuke full-stack verification", () => {
     await collections.getByRole("button", { name: "Bible" }).click();
     await collections.getByRole("button", { name: /1 Chronicles/u }).click();
 
-    const chapterLabels = await collections
-      .locator('button[data-tree-node-id^="bible-chapter:"]')
-      .allTextContents();
-    expect(chapterLabels).toEqual([
-      "1 Chronicles 1",
-      "1 Chronicles 2",
-      "1 Chronicles 10",
-    ]);
+    await expect(
+      collections.locator('button[data-tree-node-id^="bible-chapter:"]'),
+    ).toHaveText(["1 Chronicles 1", "1 Chronicles 2", "1 Chronicles 10"]);
 
     await collections
       .getByRole("button", { name: "Christian Classics Ethereal Library" })

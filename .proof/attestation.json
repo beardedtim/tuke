@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "status": "PASS",
-  "treeHash": "8aa60aae1928477205fd727606a00ac8d530aaee8b4e9a3cd496efca6ce7a23a",
+  "treeHash": "750c751d1771cd9d6d45623e4f08707e30cde6ba33037653e23865344d5eb052",
   "sessionId": "6020b5ca-7e30-4cac-9fbd-6369c95df43f",
-  "attestedAt": "2026-12-24T15:34:17Z",
-  "summary": "Independent review verified receipt v2 (100% stmt, 99.48% branch, 100% mutations across 2011 mutants, 18/18 Playwright, 54/54 axe/layout audits), walkthrough accounting (106/106 edits), architecture boundaries, screenshots, and clean LGTM telemetry with zero blocking findings.",
+  "attestedAt": "2026-12-24T15:56:58Z",
+  "summary": "Re-verified updated treeHash 750c751d1771 (100% stmt, 99.48% branch, 100% mutations across 2011 mutants, 18/18 Playwright, 54/54 axe/layout audits, 0 Loki exceptions, clean Tempo spans, 107/107 walkthrough edits). Both test-only stabilization edits preserve full assertion strength with zero blocking findings.",
   "scorecard": [
     {
       "key": "spec_fidelity",
@@ -24,7 +24,7 @@
       "key": "architecture_rules",
       "label": "Architecture rules",
       "status": "PASS",
-      "note": "BrowseTree stays domain-agnostic with no Bible/book/translation symbols; CorpusLibraryFeature and CorpusLibraryScreen wire context contracts with useStableActions; API routes use Effect Schema and parameterized SQL with typed TaggedErrors; no .suppressions.txt edits.",
+      "note": "No production code changed since 53b24e4; BrowseTree stays domain-agnostic, context actions use useStableActions, API uses Effect Schema and parameterized SQL with typed TaggedErrors, and zero .suppressions.txt edits exist.",
       "evidenceIds": [
         "test:test/corpus-routes.test.ts:416",
         "test:browse-tree/BrowseTree.test.tsx:89",
@@ -35,7 +35,7 @@
       "key": "test_falsifiability",
       "label": "Test falsifiability",
       "status": "PASS",
-      "note": "Tests cover real memory/PG SQL ordering and dedupe, Effect.flip typed error channels, retryable 500s, cursor paging, deep-link pinning past page 1, keyboard disclosure navigation, and 100% mutation score (2011/2011 killed) with no skipped or .only tests.",
+      "note": "Both added test edits eliminate timing races without weakening assertions: TukeStyleProvider.test.tsx polls toast:probe-toast opacity to 1 before dark-mode axe, and full-stack.spec.ts uses auto-waiting toHaveText for 1 Chronicles 1/2/10. Mutation score remains 100% (2011/2011).",
       "evidenceIds": [
         "test:test/corpus-service.test.ts:3267",
         "test:test/corpus-service.test.ts:3475",
@@ -49,7 +49,7 @@
       "key": "visual_telemetry",
       "label": "Visual / telemetry",
       "status": "PASS",
-      "note": "Inspected 7 desktop/mobile light/dark screenshots; confirmed 0 axe and 0 touch/layout violations across 54 audits, clean tuke-web -> tuke-api Tempo spans, and 0 Loki exception logs.",
+      "note": "Re-checked desktop library browser and collapsed-search screenshots; confirmed 0 axe and 0 touch/layout violations across 54 audits, clean tuke-web -> tuke-api Tempo spans (plus tuke-together-twin twin traces), and 0 Loki exception logs.",
       "evidenceIds": [
         "preview:desktop-light-library-browser",
         "preview:desktop-light-library-collapsed-search",
@@ -62,8 +62,8 @@
         "audit:axe-mobile-chromium-library-collection-browser-dark",
         "audit:layout-desktop-chromium-library-collapsed-search",
         "audit:layout-mobile-chromium-library-collection-browser",
-        "trace:0b7aa930c0aff9be34da6a243aaa9ddf",
-        "trace:7b57b480f164fbe3bfa087585052ca96",
+        "trace:9a776b271e5243efef7d370583d12d31",
+        "trace:c8a771fc6a50b1fa1913f51edd3325c4",
         "loki:service_name=tuke-api",
         "loki:service_name=tuke-web"
       ]
