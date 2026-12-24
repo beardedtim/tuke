@@ -15,7 +15,14 @@ import {
   type CorpusSearchSourceKey,
 } from "@tuke/features";
 import { Effect } from "effect";
-import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { useLocation, useRoute } from "wouter";
 import { ApiClient, type ApiRuntime } from "../../api";
 import {
@@ -26,6 +33,13 @@ import {
   mapWorkUnitToDocumentView,
   parseCitingClassicKey,
 } from "../../lib/corpus-mappers";
+import {
+  DEFAULT_BIBLE_TRANSLATION,
+  narrowScriptureToOneTranslation,
+  readPreferredTranslation,
+  resolveBibleTranslation,
+  writePreferredTranslation,
+} from "../../lib/translation-preference";
 import {
   buildLibraryScripturePath,
   buildLibraryWorkUnitPath,
@@ -112,6 +126,19 @@ export function CorpusLibraryScreen({ runtime }: CorpusLibraryScreenProps) {
     [state.overview],
   );
 
+  // Refs keep loadScripture stable so the deep-link effect does not reload
+  // when the overview arrives or the user changes translation.
+  const [initialPreferredTranslation] = useState(readPreferredTranslation);
+  const preferredTranslationRef = useRef(initialPreferredTranslation);
+  const availableTranslationKeys = useMemo(
+    () => availableTranslations.map((t) => t.key),
+    [availableTranslations],
+  );
+  const availableTranslationKeysRef = useRef(availableTranslationKeys);
+  useEffect(() => {
+    availableTranslationKeysRef.current = availableTranslationKeys;
+  }, [availableTranslationKeys]);
+
   const loadScripture = useCallback(
     (ref: string, translation?: string | null, updateUrl = true) => {
       readerAbortRef.current?.abort();
@@ -119,22 +146,34 @@ export function CorpusLibraryScreen({ runtime }: CorpusLibraryScreenProps) {
       readerAbortRef.current = controller;
       dispatch({ type: "readerLoading", clearOutline: true });
 
+      const requested =
+        translation ??
+        resolveBibleTranslation(
+          preferredTranslationRef.current,
+          availableTranslationKeysRef.current,
+        );
+
       runtime
         .runPromise(
           ApiClient.use((client) =>
             client.corpus.readScripture({
               query: {
                 ref,
-                ...(translation ? { translations: translation } : {}),
+                ...(requested ? { translations: requested } : {}),
               },
             }),
           ),
           { signal: controller.signal },
         )
         .then(
-          (response) => {
+          (fullResponse) => {
+            const narrowed = narrowScriptureToOneTranslation(
+              fullResponse,
+              requested ?? preferredTranslationRef.current,
+            );
+            const response = narrowed.response;
             const effectiveTr =
-              translation ?? response.verses[0]?.translation ?? "WEB";
+              narrowed.translation ?? DEFAULT_BIBLE_TRANSLATION;
             dispatch({
               type: "readerLoaded",
               target: {
@@ -463,6 +502,8 @@ export function CorpusLibraryScreen({ runtime }: CorpusLibraryScreenProps) {
       }
     },
     selectTranslation: (translation: string) => {
+      preferredTranslationRef.current = translation;
+      writePreferredTranslation(translation);
       if (state.readerTarget?.kind === "scripture") {
         loadScripture(state.readerTarget.ref, translation);
       }

@@ -1,121 +1,182 @@
 {
   "schemaVersion": 1,
-  "treeHash": "83aa6880d03d84617a61e780909b183f84ccecb126aa927719fd6ec8834ed409",
-  "generatedAt": "2026-12-24T12:58:00.000Z",
+  "treeHash": "381eb9b47e747daabd6a7fc41c54cdcf760f567bef12f0bbbd05879bd610bebe",
+  "generatedAt": "2026-12-24T13:15:00.000Z",
   "authorSessionId": "27396c87-2885-4297-bf68-5a5df07d02c5",
-  "title": "Stop Scripture reads from repeating the chapter once per verse",
-  "lead": "readScripture joined every verse row to the full chapter unit and returned the whole chapter blocks and notes on each verse, so the library reader printed a chapter N times. A new slicer gives each verse only its own blocks and renumbered notes, in both the Postgres and memory services.",
+  "title": "Default library and session Scripture to NRSVue or the last chosen translation",
+  "lead": "Scripture reads with no translation returned every translation interleaved. The library and the Sessions desk now show the user's last chosen translation, then NRSVue, then the first available, remember explicit choices in localStorage, keep an item's translation for cross-references, and narrow any mixed response to one translation.",
   "attentionItems": [],
   "flow": [
     {
-      "title": "Verse rows",
-      "sub": "corpus_passages JOIN corpus_units",
-      "note": "Each verse row carries the whole chapter blocks_json and notes_json",
-      "tone": "warn"
-    },
-    {
-      "title": "Verse slicer",
-      "sub": "scripture-verses.ts",
-      "note": "Indexes each unit once and returns only the blocks for that verse ref",
+      "title": "Saved choice",
+      "sub": "localStorage tuke.library.translation",
+      "note": "Written only when the user picks a translation in the reader",
       "tone": "neutral"
     },
     {
-      "title": "readScripture response",
-      "sub": "service.ts layerPg and layerMemory",
-      "note": "One block per verse, notes renumbered per verse, orphan notes once",
+      "title": "Resolve translation",
+      "sub": "translation-preference.ts",
+      "note": "Saved choice, then NRSVUE, then first available, case-insensitive",
       "tone": "neutral"
     },
     {
-      "title": "Library reader",
-      "sub": "corpus-mappers.ts (unchanged)",
-      "note": "Concatenates verse blocks, now without repeats",
+      "title": "Scripture request",
+      "sub": "CorpusLibraryScreen loadScripture",
+      "note": "Sends translations=<resolved> when the overview lists translations",
+      "tone": "neutral"
+    },
+    {
+      "title": "Narrow response",
+      "sub": "narrowScriptureToOneTranslation",
+      "note": "Keeps one translation if the API still returned several",
       "tone": "neutral"
     }
   ],
   "claims": [
     {
-      "id": "c-no-repeat",
+      "id": "c-default-nrsvue",
       "status": "verified",
-      "title": "Whole-chapter reads return each verse once per translation",
-      "summary": "Edit 6 tests both service layers with chapter units joined onto every verse row and asserts one block per verse and no repeated notes. These tests failed on the old service.ts and pass now.",
+      "title": "Reads with no explicit translation default to NRSVue",
+      "summary": "A quick-jump with NRSVue available requests translations=NRSVUE and routes to /library/bible/NRSVUE, and nothing is written to storage until the user chooses.",
       "evidenceIds": [
-        "test:test/corpus-scripture-verses.test.ts:289",
-        "test:test/corpus-scripture-verses.test.ts:424"
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:497",
+        "test:src/lib/translation-preference.test.ts:136"
       ],
-      "chapterId": "ch-wire-services",
-      "proofNote": "On an earlier tree these regression tests failed against the original service.ts (2 of 8) and passed with the fix; on this tree they pass. A live read of John 3 NIV from the local full corpus returned 36 blocks and 9 notes, down from 36 copies of the 38 block chapter."
+      "chapterId": "ch-wire-screen",
+      "proofNote": "The screen test records every scripture request the app makes against a mocked API and asserts all of them asked for NRSVUE. The resolver test pins the fallback order, including case-insensitive matching and first-available when NRSVue is missing."
     },
     {
-      "id": "c-slicer-notes",
+      "id": "c-remember-choice",
       "status": "verified",
-      "title": "Each verse keeps its own blocks and correctly numbered footnotes",
-      "summary": "Edit 1 adds the slicer. Unit tests cover note renumbering, bad note refs, loading each unit once, the fallback paragraph, units stored without blocks or notes, and orphan notes attached once per unit.",
+      "title": "The user's last chosen translation is remembered and reused",
+      "summary": "Clicking NIV in the reader saves it to localStorage and the next quick-jump requests NIV. A saved KJV choice is restored on a fresh load.",
       "evidenceIds": [
-        "test:test/corpus-scripture-verses.test.ts:66",
-        "test:test/corpus-scripture-verses.test.ts:146",
-        "test:test/corpus-scripture-verses.test.ts:121",
-        "test:test/corpus-scripture-verses.test.ts:192"
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:497",
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:520",
+        "test:src/lib/translation-preference.test.ts:82"
       ],
-      "chapterId": "ch-verse-slicer",
-      "proofNote": "Assertions compare exact block and footnote arrays, so a regression in numbering or slicing changes the output. All 95 diff mutants are killed against the CI base."
+      "chapterId": "ch-wire-screen",
+      "proofNote": "Assertions read localStorage directly and check the translation sent for the John 3 request specifically, so a reader that forgot the choice would request NRSVUE and fail."
     },
     {
-      "id": "c-existing-behavior",
+      "id": "c-narrow",
       "status": "verified",
-      "title": "Existing corpus service behavior stays green and the library still renders",
-      "summary": "The full corpus service suite passes after Edits 7 to 10, and desktop plus mobile Playwright library reader checks pass with WCAG audits.",
+      "title": "Mixed-translation responses show only one translation",
+      "summary": "When the overview has no translation list the request goes out unfiltered, and the reader shows only the saved translation's verses from the mixed response.",
       "evidenceIds": [
-        "test:test/corpus-service.test.ts:244",
-        "test:test/corpus-service.test.ts:1565",
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:520",
+        "test:src/lib/translation-preference.test.ts:147"
+      ],
+      "chapterId": "ch-preference-module",
+      "proofNote": "The screen test returns WEB, KJV, and NRSVUE verses and asserts only the KJV text is rendered. The unit test covers default, preferred, and empty responses."
+    },
+    {
+      "id": "c-storage-safety",
+      "status": "verified",
+      "title": "Blocked or full storage never breaks the reader",
+      "summary": "Storage access that the browser refuses with a DOMException is treated as no saved choice, while unexpected errors still surface.",
+      "evidenceIds": [
+        "test:src/lib/translation-preference.test.ts:97",
+        "test:src/lib/translation-preference.test.ts:111"
+      ],
+      "chapterId": "ch-preference-module",
+      "proofNote": "Tests use storages that throw SecurityError and QuotaExceededError DOMExceptions versus TypeErrors, so swallowing all errors or none would fail."
+    },
+    {
+      "id": "c-regressions",
+      "status": "verified",
+      "title": "Existing library flows still pass end to end",
+      "summary": "Existing library and Sessions desk tests and the desktop and mobile Playwright runs with WCAG audits pass.",
+      "evidenceIds": [
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:1051",
+        "test:src/App.test.tsx:1382",
         "audit:axe-desktop-chromium-corpus-library-reader-initial-theme",
         "audit:axe-mobile-chromium-corpus-library-reader-initial-theme",
-        "preview:desktop-light-corpus-library"
+        "preview:desktop-light-corpus-library",
+        "trace:1461bcabb2b8b4e95c8f5f14b93eb293"
       ],
-      "chapterId": "ch-update-existing-tests",
-      "proofNote": "task verify against origin/main passed every gate: code-check, 100 percent statement and 96.7 percent branch diff coverage, 95 of 95 diff mutants, and 14 of 14 Playwright runs across desktop and mobile."
+      "chapterId": "ch-screen-tests",
+      "proofNote": "task verify passed all gates: 100 percent statement and 97.6 percent branch diff coverage, 81 of 81 diff mutants killed, and 14 of 14 Playwright runs."
+    },
+    {
+      "id": "c-sessions-desk",
+      "status": "verified",
+      "title": "Sessions desk Scripture items use the same default, saved choice, and keep their translation",
+      "summary": "Untranslated session items show NRSVue only, or the saved choice when one exists. Picking a translation saves it. Cross-references keep the item's current translation even when it differs from the saved one.",
+      "evidenceIds": [
+        "test:src/App.test.tsx:1533",
+        "test:src/App.test.tsx:1550",
+        "test:src/App.test.tsx:1843"
+      ],
+      "chapterId": "ch-sessions-desk",
+      "proofNote": "The tests return CEB, NIV and NRSVUE for unfiltered reads and assert only one is rendered. The cross-reference test saves NIV but opens an NRSVUE item, so it fails unless the item's own translation is sent."
     }
   ],
   "chapters": [
     {
-      "id": "ch-verse-slicer",
+      "id": "ch-preference-module",
       "order": 1,
-      "title": "Add a per-read slicer that splits chapter units by verse",
-      "prose": "Edit 1 adds makeScriptureVerseSlicer. It loads each chapter unit once per read, returns only the blocks whose ref matches the verse, renumbers their noteRefs to footnotes local to that verse, and attaches unreferenced chapter notes to the first verse of the unit only on whole-chapter reads. Verses with no keyed block fall back to a paragraph from the verse body. Unit content fields are optional so a missing unit is handled in one place.",
+      "title": "Add the translation preference module",
+      "prose": "Edit 10 adds translation-preference.ts: NRSVUE as the default, read and write helpers for the saved choice that treat browser refusals (DOMException) as no storage, a resolver that picks saved choice then NRSVue then the first available, and a helper that narrows a mixed response to one translation. Edit 9 tests each of these directly.",
       "editIds": [
-        "chg_3414e17aa718"
+        "chg_0b85aaa17eed",
+        "chg_38251e099d0c"
       ]
     },
     {
-      "id": "ch-wire-services",
+      "id": "ch-wire-screen",
       "order": 2,
-      "title": "Use the slicer in the Postgres and memory readScripture",
-      "prose": "Edits 2 and 3 use the slicer in the Postgres readScripture, scoping units by translation and unit key so parallel translations and multi-chapter ranges stay apart. Edits 4 and 5 do the same in the memory service, passing the stored unit or an empty object when it is missing. Verse range reads now also return stored poetry or paragraph blocks with their own notes instead of a flat paragraph.",
+      "title": "Use the preference when the library loads Scripture",
+      "prose": "Edits 15 and 16 add imports. Edit 17 keeps the saved choice and available translation keys in refs so loadScripture stays stable. Edit 18 resolves the translation to request and narrows the response, using the narrowed translation for the URL. Edit 19 saves the choice when the user picks a translation. Edits 20 and 21 make the adjacent chapter fallback in helpers.ts use the NRSVue default instead of WEB.",
       "editIds": [
-        "chg_90b381c7c026",
-        "chg_9f675e3849b1",
-        "chg_79ffe6ea2f3c",
-        "chg_bce7d65deeeb"
+        "chg_134db0cedd56",
+        "chg_d586b8f11715",
+        "chg_a1448340982e",
+        "chg_761a7582de61",
+        "chg_19392265d0b5",
+        "chg_7e2254ac0e3f",
+        "chg_d28a016c42e0"
       ]
     },
     {
-      "id": "ch-regression-tests",
-      "order": 3,
-      "title": "Add regression tests for chapter duplication",
-      "prose": "Edit 6 adds slicer unit tests plus service tests for both layers, including the real database shape where every verse row carries the full chapter JSON, a range spanning two chapters, and a passage whose unit is missing. It also covers units stored without blocks or without notes.",
-      "editIds": [
-        "chg_ce275f9d11e6"
-      ]
-    },
-    {
-      "id": "ch-update-existing-tests",
+      "id": "ch-screen-tests",
       "order": 4,
-      "title": "Update existing assertions that pinned duplicated output",
-      "prose": "Edit 7 gives the memory seed poetry block the verse ref that the real reader always writes. Edits 8, 9 and 10 update fake SQL expectations that used ref-less unit blocks: those verses now get a paragraph built from their own body instead of the shared chapter blocks or an empty list.",
+      "title": "Cover the default and remembered choice in screen tests",
+      "prose": "Edit 11 clears the saved choice before and after each library screen test. Edit 12 adds a mock runtime helper that records requested translations per ref and an openQuickJump helper. Edit 13 adds the screen tests for the NRSVue default, remembered choice, and narrowing. Edit 14 updates the resolveAdjacentTarget expectation from WEB to the NRSVue default.",
       "editIds": [
-        "chg_399127f6609d",
-        "chg_111159e1a9cb",
-        "chg_8d58c16d6b9e",
-        "chg_ea6d9e0d6a0a"
+        "chg_35677b001ba9",
+        "chg_ce06d366663e",
+        "chg_ecadc5bd0e9a",
+        "chg_623a8411264b"
+      ]
+    },
+    {
+      "id": "ch-sessions-desk",
+      "order": 3,
+      "title": "Apply the same default in the Sessions desk",
+      "prose": "Edit 22 adds imports. Edit 23 narrows Scripture responses for session items to the item's translation, else the saved choice, else NRSVue. Edit 24 saves the choice when the user picks a translation. Edit 25 and the keepScriptureTranslation helper in Edit 26 make cross-references keep the item's current translation.",
+      "editIds": [
+        "chg_d4d71ead138e",
+        "chg_b643dbc7765d",
+        "chg_41d5b655c5ad",
+        "chg_1ca3f9792c36",
+        "chg_fc919a115757"
+      ]
+    },
+    {
+      "id": "ch-session-tests",
+      "order": 5,
+      "title": "Cover the Sessions desk in App tests",
+      "prose": "Edits 1 and 2 import the storage key and keepScriptureTranslation. Edit 3 clears the saved translation around each App test. Edit 4 adds shared Bible overview, cross-reference, and session runtime helpers. Edits 5 and 6 reuse them in the existing session corpus test. Edit 7 adds the two Sessions desk translation tests, and Edit 8 unit tests keepScriptureTranslation.",
+      "editIds": [
+        "chg_90cc184f5e51",
+        "chg_f666113f9d5f",
+        "chg_0674b1435ac0",
+        "chg_5f1a1d317fc8",
+        "chg_1f16357b7266",
+        "chg_a856dc415af5",
+        "chg_5b4d8b8cad3d",
+        "chg_942c564ed759"
       ]
     }
   ]

@@ -23,9 +23,15 @@ import {
   formatQuoteAsBlockquoteHtml,
 } from "../../lib/corpus-mappers";
 import { formatRelativeTime } from "../../lib/relative-time";
+import {
+  narrowScriptureToOneTranslation,
+  readPreferredTranslation,
+  writePreferredTranslation,
+} from "../../lib/translation-preference";
 import { buildSessionPath, decodeRouteParam } from "../../routes";
 import {
   type CachedCorpusPayload,
+  keepScriptureTranslation,
   mapMessageToConversationItem,
   mapWorkspaceTabItems,
   resolveWorkspaceAdjacentTarget,
@@ -120,16 +126,19 @@ export function SessionsDeskScreen({ runtime }: SessionsDeskScreenProps) {
             ),
           )
           .then(
-            (response) => {
+            (fullResponse) => {
+              // Items saved without a translation read every translation;
+              // show the user's saved choice, else NRSVue.
+              const narrowed = narrowScriptureToOneTranslation(
+                fullResponse,
+                target.translation ?? readPreferredTranslation(),
+              );
               setCorpusCache((prev) => {
                 const next = new Map(prev);
                 next.set(itemId, {
                   status: "scripture",
-                  response,
-                  translation:
-                    target.translation ??
-                    response.verses[0]?.translation ??
-                    null,
+                  response: narrowed.response,
+                  translation: narrowed.translation,
                 });
                 return next;
               });
@@ -606,6 +615,7 @@ export function SessionsDeskScreen({ runtime }: SessionsDeskScreenProps) {
     },
 
     selectDocumentTranslation: (itemId: string, translation: string) => {
+      writePreferredTranslation(translation);
       const cached = corpusCacheRef.current.get(itemId);
       if (cached?.status === "scripture") {
         fetchCorpusTarget(itemId, {
@@ -623,7 +633,11 @@ export function SessionsDeskScreen({ runtime }: SessionsDeskScreenProps) {
       navigateDocumentAdjacent(itemId, "next"),
 
     selectDocumentReference: (itemId: string, refKey: string) => {
-      fetchCorpusTarget(itemId, { kind: "scripture", ref: refKey });
+      fetchCorpusTarget(itemId, {
+        kind: "scripture",
+        ref: refKey,
+        ...keepScriptureTranslation(corpusCacheRef.current.get(itemId)),
+      });
     },
 
     openJournals: () => {

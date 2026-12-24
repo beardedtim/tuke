@@ -12,6 +12,7 @@ import type {
 } from "@tuke/api-contract";
 import type { FacetGroup } from "@tuke/components";
 import type { CorpusSearchSourceKey } from "@tuke/features";
+import { DEFAULT_BIBLE_TRANSLATION } from "../../lib/translation-preference";
 
 const VALID_SOURCES: ReadonlySet<string> = new Set([
   "ccel",
@@ -240,7 +241,7 @@ export function resolveAdjacentTarget(
       ? {
           kind: "scripture",
           ref,
-          translation: target.translation ?? "WEB",
+          translation: target.translation ?? DEFAULT_BIBLE_TRANSLATION,
         }
       : null;
   }

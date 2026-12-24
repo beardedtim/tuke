@@ -77,6 +77,20 @@ export function mapWorkspaceNotes(
     }));
 }
 
+/**
+ * Returns the translation a loaded Scripture item is showing, as a target
+ * fragment, so follow-up reads such as cross-references stay in it.
+ */
+export function keepScriptureTranslation(
+  cached: CachedCorpusPayload | undefined,
+): { readonly translation?: string } {
+  return cached !== undefined &&
+    "translation" in cached &&
+    cached.translation !== null
+    ? { translation: cached.translation }
+    : {};
+}
+
 export function resolveWorkspaceAdjacentTarget(
   cached: CachedCorpusPayload | undefined,
   direction: "prev" | "next",
