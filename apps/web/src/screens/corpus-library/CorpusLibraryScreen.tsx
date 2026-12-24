@@ -16,6 +16,7 @@ import {
 } from "@tuke/features";
 import { Effect } from "effect";
 import {
+  type Dispatch,
   useCallback,
   useEffect,
   useMemo,
@@ -47,16 +48,182 @@ import {
   decodeRouteParam,
 } from "../../routes";
 import {
+  type BrowseFetchTarget,
+  buildCorpusBrowseTree,
   buildCorpusSearchPayload,
   buildLibraryFacetGroups,
   buildOpenCorpusWorkspacePayload,
+  parseBrowseLeafId,
   pickMostRecentSessionId,
   resolveAdjacentTarget,
+  resolveAutoBrowseTargets,
   resolveLibraryDeepLink,
+  resolveManualBrowseTargets,
   toggleSourceInList,
   updateFacetRecord,
 } from "./helpers";
-import { corpusLibraryReducer, INITIAL_CORPUS_LIBRARY_STATE } from "./reducer";
+import {
+  type CorpusLibraryAction,
+  corpusLibraryReducer,
+  INITIAL_CORPUS_LIBRARY_STATE,
+} from "./reducer";
+
+function startBrowseFetch(
+  runtime: ApiRuntime,
+  dispatch: Dispatch<CorpusLibraryAction>,
+  target: BrowseFetchTarget,
+): void {
+  const append = target.cursor !== null;
+  const cursorQuery = target.cursor ? { cursor: target.cursor } : {};
+
+  if (target.kind === "bible-books") {
+    dispatch({
+      type: "bibleBooksBrowse",
+      event: { status: "started", append },
+    });
+    runtime
+      .runPromise(
+        ApiClient.use((client) =>
+          client.corpus.listBibleBooks({
+            query: { limit: 100, ...cursorQuery },
+          }),
+        ),
+      )
+      .then(
+        (response) =>
+          dispatch({
+            type: "bibleBooksBrowse",
+            event: {
+              status: "succeeded",
+              items: response.books,
+              nextCursor: response.nextCursor,
+              append,
+            },
+          }),
+        () =>
+          dispatch({
+            type: "bibleBooksBrowse",
+            event: { status: "failed", message: "Could not load books." },
+          }),
+      );
+    return;
+  }
+
+  if (target.kind === "bible-chapters") {
+    const { book } = target;
+    dispatch({
+      type: "bibleChaptersBrowse",
+      book,
+      event: { status: "started", append },
+    });
+    runtime
+      .runPromise(
+        ApiClient.use((client) =>
+          client.corpus.listBibleChapters({
+            params: { book },
+            query: { limit: 200, ...cursorQuery },
+          }),
+        ),
+      )
+      .then(
+        (response) =>
+          dispatch({
+            type: "bibleChaptersBrowse",
+            book,
+            event: {
+              status: "succeeded",
+              items: response.chapters,
+              nextCursor: response.nextCursor,
+              append,
+            },
+          }),
+        () =>
+          dispatch({
+            type: "bibleChaptersBrowse",
+            book,
+            event: { status: "failed", message: "Could not load chapters." },
+          }),
+      );
+    return;
+  }
+
+  if (target.kind === "work-groups") {
+    const { source } = target;
+    dispatch({
+      type: "workGroupsBrowse",
+      source,
+      event: { status: "started", append },
+    });
+    runtime
+      .runPromise(
+        ApiClient.use((client) =>
+          client.corpus.listWorkGroups({
+            query: { source, limit: 30, ...cursorQuery },
+          }),
+        ),
+      )
+      .then(
+        (response) =>
+          dispatch({
+            type: "workGroupsBrowse",
+            source,
+            event: {
+              status: "succeeded",
+              items: response.groups,
+              nextCursor: response.nextCursor,
+              append,
+            },
+          }),
+        () =>
+          dispatch({
+            type: "workGroupsBrowse",
+            source,
+            event: {
+              status: "failed",
+              message: "Could not load collections.",
+            },
+          }),
+      );
+    return;
+  }
+
+  const { source, groupKey } = target;
+  dispatch({
+    type: "worksGroupBrowse",
+    source,
+    groupKey,
+    event: { status: "started", append },
+  });
+  runtime
+    .runPromise(
+      ApiClient.use((client) =>
+        client.corpus.listWorks({
+          query: { source, group: groupKey, limit: 30, ...cursorQuery },
+        }),
+      ),
+    )
+    .then(
+      (response) =>
+        dispatch({
+          type: "worksGroupBrowse",
+          source,
+          groupKey,
+          event: {
+            status: "succeeded",
+            items: response.works,
+            nextCursor: response.nextCursor,
+            append,
+          },
+        }),
+      () =>
+        dispatch({
+          type: "worksGroupBrowse",
+          source,
+          groupKey,
+          event: { status: "failed", message: "Could not load works." },
+        }),
+    );
+}
 
 export interface CorpusLibraryScreenProps {
   readonly runtime: ApiRuntime;
@@ -84,20 +251,14 @@ export function CorpusLibraryScreen({ runtime }: CorpusLibraryScreenProps) {
     const controller = new AbortController();
     runtime
       .runPromise(
-        ApiClient.use((client) =>
-          Effect.all({
-            overview: client.corpus.sources(),
-            works: client.corpus.listWorks({ query: { limit: 30 } }),
-          }),
-        ),
+        ApiClient.use((client) => client.corpus.sources()),
         { signal: controller.signal },
       )
       .then(
-        ({ overview, works }) => {
+        (overview) => {
           dispatch({
             type: "bootstrapped",
             overview,
-            works: works.works,
           });
         },
         () => {
@@ -120,6 +281,27 @@ export function CorpusLibraryScreen({ runtime }: CorpusLibraryScreenProps) {
       readerAbortRef.current?.abort();
     };
   }, []);
+
+  const browseState = {
+    expandedBranchIds: state.expandedBranchIds,
+    bibleBooks: state.bibleBooks,
+    bibleChaptersByBook: state.bibleChaptersByBook,
+    workGroupsBySource: state.workGroupsBySource,
+    worksByGroup: state.worksByGroup,
+  };
+  const browseStateRef = useRef(browseState);
+  browseStateRef.current = browseState;
+
+  const loadedWorkGroupCount = Object.values(state.workGroupsBySource).filter(
+    (slice) => slice.hasLoaded,
+  ).length;
+  useEffect(() => {
+    for (const target of resolveAutoBrowseTargets(browseStateRef.current)) {
+      startBrowseFetch(runtime, dispatch, target);
+    }
+    // Only expanding a branch or completing a work-groups load (which may
+    // flatten a single self-collection) can unlock a new initial browse fetch.
+  }, [runtime, state.expandedBranchIds, loadedWorkGroupCount]);
 
   const availableTranslations = useMemo(
     () => extractBibleTranslations(state.overview),
@@ -410,10 +592,27 @@ export function CorpusLibraryScreen({ runtime }: CorpusLibraryScreenProps) {
       : mapWorkUnitToDocumentView(state.readerTarget.response);
   }, [state.readerTarget, availableTranslations]);
 
-  const activeWorkKey =
-    state.readerTarget?.kind === "work-unit"
-      ? `${state.readerTarget.source}:${state.readerTarget.workId}`
-      : null;
+  const browseTreeView = useMemo(
+    () =>
+      buildCorpusBrowseTree({
+        overview: state.overview,
+        expandedBranchIds: state.expandedBranchIds,
+        bibleBooks: state.bibleBooks,
+        bibleChaptersByBook: state.bibleChaptersByBook,
+        workGroupsBySource: state.workGroupsBySource,
+        worksByGroup: state.worksByGroup,
+        readerTarget: state.readerTarget,
+      }),
+    [
+      state.overview,
+      state.expandedBranchIds,
+      state.bibleBooks,
+      state.bibleChaptersByBook,
+      state.workGroupsBySource,
+      state.worksByGroup,
+      state.readerTarget,
+    ],
+  );
 
   const openAdjacent = useCallback(
     (direction: "prev" | "next") => {
@@ -561,8 +760,26 @@ export function CorpusLibraryScreen({ runtime }: CorpusLibraryScreenProps) {
   });
 
   const topLevelActions = useStableActions({
-    openWork: (source: CorpusSearchSourceKey, workId: string) => {
-      loadWorkUnit(source, workId, null);
+    toggleBrowseBranch: (branchId: string) => {
+      dispatch({ type: "browseBranchToggled", branchId });
+    },
+    selectBrowseLeaf: (leafId: string) => {
+      const parsed = parseBrowseLeafId(leafId);
+      if (parsed.kind === "bible-chapter") {
+        loadScripture(`${parsed.book}.${parsed.chapter}`);
+      } else {
+        loadWorkUnit(parsed.source, parsed.workId, null);
+      }
+    },
+    loadMoreBrowseBranch: (branchId: string) => {
+      for (const target of resolveManualBrowseTargets(branchId, true, state)) {
+        startBrowseFetch(runtime, dispatch, target);
+      }
+    },
+    retryBrowseBranch: (branchId: string) => {
+      for (const target of resolveManualBrowseTargets(branchId, false, state)) {
+        startBrowseFetch(runtime, dispatch, target);
+      }
     },
     openSessions: () => setLocation("/sessions"),
     openJournals: () => setLocation("/journals"),
@@ -579,8 +796,9 @@ export function CorpusLibraryScreen({ runtime }: CorpusLibraryScreenProps) {
   );
 
   const contract: CorpusLibraryContract = {
-    browseWorks: state.browseWorks,
-    activeWorkKey,
+    browseTree: browseTreeView.nodes,
+    activeBrowseLeafId: browseTreeView.activeLeafId,
+    isBrowseLoading: state.isBootstrapping,
     search: {
       indexed: state.overview?.indexed ?? true,
       isLoading: state.isSearching,

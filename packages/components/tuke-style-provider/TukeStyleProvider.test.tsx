@@ -60,6 +60,12 @@ describe("TukeStyleProvider", () => {
     await expect
       .element(screen.getByText("Your focus has been updated."))
       .toBeVisible();
+    await expect
+      .poll(() => {
+        const toastRoot = document.getElementById("toast:probe-toast");
+        return toastRoot ? Number(getComputedStyle(toastRoot).opacity) : 0;
+      })
+      .toBe(1);
 
     const darkAxe = await axe.run(document.body);
     expect(darkAxe.violations).toEqual([]);

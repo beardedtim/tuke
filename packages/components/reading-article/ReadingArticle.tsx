@@ -135,8 +135,8 @@ function FootnoteTriggers({
             key={id}
             type="button"
             size="2xs"
-            minW="22px"
-            minH="22px"
+            minW="24px"
+            minH="32px"
             px="1.5"
             rounded="sm"
             variant={isOpen ? "solid" : "subtle"}

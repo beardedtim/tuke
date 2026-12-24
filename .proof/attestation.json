@@ -1,57 +1,103 @@
 {
   "schemaVersion": 1,
   "status": "PASS",
-  "treeHash": "5e871769950f41594a5b4635a8f8cf9514ee6aaff13b859962ccd0680c5fde93",
-  "sessionId": "22b7dc41-1813-4126-8596-8c9aca4d9c66",
-  "attestedAt": "2026-12-24T13:23:30Z",
-  "summary": "Receipt matches tree 5e871769950f. Diff vs origin/main is limited to Taskfile.yml desc, vite preview.allowedHosts (ngrok suffixes), and scripts/pwa-tunnel.sh cloudflared->ngrok. bash -n passes; ngrok 3.39.17 supports --url/--log/--log-format; URL sed extracts from sample logfmt line. Code identical to pre-rebase PR branch. No live ngrok re-run.",
+  "treeHash": "750c751d1771cd9d6d45623e4f08707e30cde6ba33037653e23865344d5eb052",
+  "sessionId": "6020b5ca-7e30-4cac-9fbd-6369c95df43f",
+  "attestedAt": "2026-12-24T15:56:58Z",
+  "summary": "Re-verified updated treeHash 750c751d1771 (100% stmt, 99.48% branch, 100% mutations across 2011 mutants, 18/18 Playwright, 54/54 axe/layout audits, 0 Loki exceptions, clean Tempo spans, 107/107 walkthrough edits). Both test-only stabilization edits preserve full assertion strength with zero blocking findings.",
   "scorecard": [
     {
       "key": "spec_fidelity",
       "label": "Spec fidelity",
       "status": "PASS",
-      "note": "All cloudflared references replaced (git grep finds none outside .proof); Taskfile, Vite allowedHosts and script consistent; NGROK_URL optional reserved-domain support.",
-      "evidenceIds": []
+      "note": "Replaces flat 30-item list with lazy paged collection tree: OSIS Bible order with deduplicated numeric chapters opening via loadScripture, grouped non-Bible sources, deep-link expansion, collapsible desktop search rail, single-section Contents hiding, and intact mobile drawers.",
+      "evidenceIds": [
+        "test:api-contract.test.ts:15",
+        "test:test/corpus-service.test.ts:3267",
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:1860",
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:1939",
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:2087",
+        "test:corpus-reader/CorpusReaderWidget.test.tsx:88"
+      ]
     },
     {
       "key": "architecture_rules",
       "label": "Architecture rules",
       "status": "PASS",
-      "note": "Dev tooling only; no domain/package boundary, Effect, or suppression changes. Harness edit covered by human allow-harness-edit label.",
-      "evidenceIds": []
+      "note": "No production code changed since 53b24e4; BrowseTree stays domain-agnostic, context actions use useStableActions, API uses Effect Schema and parameterized SQL with typed TaggedErrors, and zero .suppressions.txt edits exist.",
+      "evidenceIds": [
+        "test:test/corpus-routes.test.ts:416",
+        "test:browse-tree/BrowseTree.test.tsx:89",
+        "test:corpus-library/CorpusLibraryFeature.test.tsx:204"
+      ]
     },
     {
       "key": "test_falsifiability",
       "label": "Test falsifiability",
       "status": "PASS",
-      "note": "No test files changed and no TS logic changed; coverage/mutations legitimately skipped. Script checked via bash -n, ngrok --help flag check, and sed parse of sample log line.",
-      "evidenceIds": []
+      "note": "Both added test edits eliminate timing races without weakening assertions: TukeStyleProvider.test.tsx polls toast:probe-toast opacity to 1 before dark-mode axe, and full-stack.spec.ts uses auto-waiting toHaveText for 1 Chronicles 1/2/10. Mutation score remains 100% (2011/2011).",
+      "evidenceIds": [
+        "test:test/corpus-service.test.ts:3267",
+        "test:test/corpus-service.test.ts:3475",
+        "test:test/corpus-service.test.ts:3698",
+        "test:browse-tree/BrowseTree.test.tsx:160",
+        "test:browse-tree/BrowseTree.test.tsx:470",
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:3271"
+      ]
     },
     {
       "key": "visual_telemetry",
       "label": "Visual / telemetry",
       "status": "PASS",
-      "note": "14/14 Playwright on vite preview with clean tuke-web/tuke-api telemetry; allowedHosts change does not affect localhost preview.",
+      "note": "Re-checked desktop library browser and collapsed-search screenshots; confirmed 0 axe and 0 touch/layout violations across 54 audits, clean tuke-web -> tuke-api Tempo spans (plus tuke-together-twin twin traces), and 0 Loki exception logs.",
       "evidenceIds": [
-        "preview:desktop-light-sessions-home",
-        "loki:service_name=tuke-web",
-        "loki:service_name=tuke-api"
+        "preview:desktop-light-library-browser",
+        "preview:desktop-light-library-collapsed-search",
+        "preview:desktop-dark-corpus-library",
+        "preview:mobile-light-library-browser",
+        "audit:axe-desktop-chromium-library-collection-browser",
+        "audit:axe-desktop-chromium-library-collection-browser-dark",
+        "audit:axe-desktop-chromium-library-collapsed-search",
+        "audit:axe-mobile-chromium-library-collection-browser",
+        "audit:axe-mobile-chromium-library-collection-browser-dark",
+        "audit:layout-desktop-chromium-library-collapsed-search",
+        "audit:layout-mobile-chromium-library-collection-browser",
+        "trace:9a776b271e5243efef7d370583d12d31",
+        "trace:c8a771fc6a50b1fa1913f51edd3325c4",
+        "loki:service_name=tuke-api",
+        "loki:service_name=tuke-web"
       ]
     }
   ],
   "blockingFindings": [],
   "nonBlockingNotes": [
     {
-      "location": "scripts/pwa-tunnel.sh",
-      "summary": "Live ngrok tunnel was not re-run in this session; script is byte-identical to the version the original author reported smoke-testing."
+      "location": "packages/components/reading-article/ReadingArticle.tsx:139",
+      "summary": "Raising inline footnote triggers to minH=\"32px\" passes mobile touch audits but makes footnote pills noticeably tall inside desktop poetry lines (visible in desktop-light-library-browser.png). Consider scoping the 32px height to coarse pointers or mobile viewports."
     },
     {
-      "location": "apps/web/vite.config.ts:89",
-      "summary": "NGROK_URL set to a custom non-ngrok domain would be rejected by preview.allowedHosts."
+      "location": "packages/widgets/corpus-reader/CorpusReaderWidget.tsx:96",
+      "summary": "In desktop-light/dark-corpus-library.png, The Grounds and Reasons of Christian Regeneration still displays a 2-row Contents outline whose parent and child share the same title because thml.ts emits 2 non-empty units (outline.length === 2); single-unit works and Bible chapters hide Contents."
     },
     {
-      "location": ".proof/walkthrough.json",
-      "summary": "Updated walkthrough is unstaged; commit it before pushing the rebased branch."
+      "location": "apps/web/e2e/full-stack.spec.ts:515",
+      "summary": "The live Playwright test asserts /library/bible/<tr>/Ps/23, Translations, and hidden Contents without checking prev/next chapter footer links or verifying NRSVUE specifically; unit tests cover default/saved translation preference."
+    },
+    {
+      "location": "apps/web/e2e/full-stack.spec.ts:600",
+      "summary": "The Playwright 1 Chronicles 1/2/10 numeric ordering test uses page.route() with pre-sorted mock responses; actual backend sorting and deduplication are proved in services/api/test/corpus-service.test.ts."
+    },
+    {
+      "location": "apps/web/src/screens/corpus-library/CorpusLibraryScreen.tsx:69",
+      "summary": "startBrowseFetch does not pass an AbortSignal to runtime.runPromise to cancel in-flight browse fetches on unmount."
+    },
+    {
+      "location": "packages/components/browse-tree/BrowseTree.tsx:291",
+      "summary": "scrollIntoView effect scans document.getElementsByTagName(\"button\") instead of querying a ref on the <nav> container."
+    },
+    {
+      "location": "apps/web/src/screens/corpus-library/helpers.ts:660",
+      "summary": "If a verse-level deep link or cross-reference (e.g. Rom 8:28) opens before listBibleChapters resolves, the fallback pinned leaf label briefly uses displayLabel instead of the chapter label."
     }
   ]
 }

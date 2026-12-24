@@ -1,5 +1,11 @@
 import {
+  type BibleBookListResponse,
+  type BibleBookSummary,
+  type BibleChapterListResponse,
   CorpusItemNotFoundError,
+  type CorpusWorkGroupListResponse,
+  type CorpusWorkGroupSummary,
+  type CorpusWorkSourceKey,
   InvalidCorpusQueryError,
   type InvalidScriptureRefError,
 } from "@tuke/api-contract";
@@ -11,7 +17,12 @@ import {
   formatWhere,
 } from "./embedding.ts";
 import { CorpusDbError, CorpusEmbeddingError } from "./errors.ts";
-import { parseScriptureRef, verseKey } from "./osis.ts";
+import {
+  type BibleBookSpec,
+  lookupBibleBook,
+  parseScriptureRef,
+  verseKey,
+} from "./osis.ts";
 import type { ExtractedScripRef, ReadingBlock } from "./readers/types.d.ts";
 import {
   type AlsoInEntry,
@@ -202,9 +213,19 @@ interface ListWorksRequest {
   readonly era?: string;
   readonly tradition?: string;
   readonly collection?: string;
+  readonly group?: string;
   readonly query?: string;
   readonly limit?: number;
   readonly cursor?: string;
+}
+
+interface BrowsePageRequest {
+  readonly limit?: number;
+  readonly cursor?: string;
+}
+
+interface ListWorkGroupsRequest extends BrowsePageRequest {
+  readonly source: CorpusWorkSourceKey;
 }
 
 interface WorkSummary {
@@ -278,6 +299,25 @@ export interface CorpusServiceShape {
   ) => Effect.Effect<
     ScriptureReadingResponse,
     InvalidScriptureRefError | CorpusItemNotFoundError | CorpusDbError
+  >;
+  readonly listBibleBooks: (
+    request?: BrowsePageRequest,
+  ) => Effect.Effect<
+    BibleBookListResponse,
+    InvalidCorpusQueryError | CorpusDbError
+  >;
+  readonly listBibleChapters: (
+    book: string,
+    request?: BrowsePageRequest,
+  ) => Effect.Effect<
+    BibleChapterListResponse,
+    InvalidCorpusQueryError | CorpusItemNotFoundError | CorpusDbError
+  >;
+  readonly listWorkGroups: (
+    request: ListWorkGroupsRequest,
+  ) => Effect.Effect<
+    CorpusWorkGroupListResponse,
+    InvalidCorpusQueryError | CorpusDbError
   >;
   readonly listWorks: (
     request?: ListWorksRequest,
@@ -392,6 +432,7 @@ interface FilterCountInput {
   readonly eraBySource: ReadonlyMap<string, number>;
   readonly traditionBySource: ReadonlyMap<string, number>;
   readonly collectionBySource: ReadonlyMap<string, number>;
+  readonly collectionNameBySource: ReadonlyMap<string, string>;
 }
 
 function recordOverviewRow(
@@ -400,6 +441,7 @@ function recordOverviewRow(
     readonly eraBySource: Map<string, number>;
     readonly traditionBySource: Map<string, number>;
     readonly collectionBySource: Map<string, number>;
+    readonly collectionNameBySource: Map<string, string>;
   },
   row: {
     readonly source: PublicSourceKey;
@@ -408,6 +450,7 @@ function recordOverviewRow(
     readonly era: string | null;
     readonly traditions: ReadonlyArray<string>;
     readonly collection: string;
+    readonly collectionName: string | null;
   },
 ): void {
   acc.sourceCounts.set(
@@ -420,6 +463,9 @@ function recordOverviewRow(
       ck,
       (acc.collectionBySource.get(ck) ?? 0) + row.count,
     );
+    if (row.collectionName) {
+      acc.collectionNameBySource.set(ck, row.collectionName);
+    }
   }
   if (row.editorial) return;
   if (row.era) {
@@ -441,7 +487,27 @@ function makeOverviewAccumulator() {
     eraBySource: new Map<string, number>(),
     traditionBySource: new Map<string, number>(),
     collectionBySource: new Map<string, number>(),
+    collectionNameBySource: new Map<string, string>(),
   };
+}
+
+function buildTranslationFilterValues(stats: FilterCountInput) {
+  const values: Array<{
+    readonly key: string;
+    readonly name: string;
+    readonly count: number;
+  }> = [];
+  for (const [ck, count] of stats.collectionBySource) {
+    if (ck.startsWith("bible:")) {
+      const key = ck.slice("bible:".length);
+      values.push({
+        key,
+        name: stats.collectionNameBySource.get(ck) ?? key,
+        count,
+      });
+    }
+  }
+  return values.toSorted((a, b) => a.key.localeCompare(b.key));
 }
 
 function buildOverview(stats: FilterCountInput): CorpusOverview {
@@ -461,23 +527,24 @@ function buildOverview(stats: FilterCountInput): CorpusOverview {
         key: f.key,
         name: f.name,
         options: f.options,
-        values: f.values.map((v) => {
-          const mapKey = `${spec.key}:${v.key}`;
-          const count =
-            f.key === "era"
-              ? (stats.eraBySource.get(mapKey) ?? 0)
-              : f.key === "tradition"
-                ? (stats.traditionBySource.get(mapKey) ?? 0)
-                : f.key === "collection"
-                  ? (stats.collectionBySource.get(mapKey) ?? 0)
-                  : 0;
-          return {
-            key: v.key,
-            name: v.name,
-            count,
-            ...(v.parent ? { parent: v.parent } : {}),
-          };
-        }),
+        values:
+          f.key === "translation"
+            ? buildTranslationFilterValues(stats)
+            : f.values.map((v) => {
+                const mapKey = `${spec.key}:${v.key}`;
+                const count =
+                  f.key === "era"
+                    ? (stats.eraBySource.get(mapKey) ?? 0)
+                    : f.key === "tradition"
+                      ? (stats.traditionBySource.get(mapKey) ?? 0)
+                      : (stats.collectionBySource.get(mapKey) ?? 0);
+                return {
+                  key: v.key,
+                  name: v.name,
+                  count,
+                  ...(v.parent ? { parent: v.parent } : {}),
+                };
+              }),
       })),
     })),
   };
@@ -489,6 +556,7 @@ function emptyOverview(): CorpusOverview {
     eraBySource: new Map(),
     traditionBySource: new Map(),
     collectionBySource: new Map(),
+    collectionNameBySource: new Map(),
   });
 }
 
@@ -676,6 +744,188 @@ function clampLimit(
   return Math.min(Math.max(limit ?? fallback, 1), max);
 }
 
+function paginateSlice<T>(
+  items: ReadonlyArray<T>,
+  offset: number,
+  limit: number,
+): { readonly items: T[]; readonly nextCursor: string | null } {
+  return {
+    items: items.slice(offset, offset + limit),
+    nextCursor:
+      offset + limit < items.length ? encodeCursor(offset + limit) : null,
+  };
+}
+
+function formatBibleChapterLabel(spec: BibleBookSpec, chapter: number): string {
+  return `${spec.code === "Ps" ? "Psalm" : spec.name} ${chapter}`;
+}
+
+function finalizeBibleBooks(
+  chapterCounts: ReadonlyMap<string, number>,
+  offset: number,
+  limit: number,
+): BibleBookListResponse {
+  const byCode = new Map<string, BibleBookSummary>();
+  for (const [rawBook, count] of chapterCounts) {
+    if (count < 1) continue;
+    const spec = lookupBibleBook(rawBook);
+    if (!spec) continue;
+    const prev = byCode.get(spec.code);
+    byCode.set(spec.code, {
+      book: spec.code,
+      bookName: spec.name,
+      ord: spec.ord,
+      chapterCount: Math.max(prev?.chapterCount ?? 0, count),
+    });
+  }
+  const ordered = Array.from(byCode.values()).toSorted((a, b) => a.ord - b.ord);
+  const paged = paginateSlice(ordered, offset, limit);
+  return { nextCursor: paged.nextCursor, books: paged.items };
+}
+
+function buildBibleChapterResponse(
+  spec: BibleBookSpec,
+  chapters: ReadonlyArray<number>,
+  offset: number,
+  limit: number,
+): Effect.Effect<BibleChapterListResponse, CorpusItemNotFoundError> {
+  const uniquePositive = Array.from(
+    new Set(chapters.filter((ch) => Number.isInteger(ch) && ch >= 1)),
+  ).toSorted((a, b) => a - b);
+  if (uniquePositive.length === 0) {
+    return Effect.fail(
+      new CorpusItemNotFoundError({
+        kind: "book",
+        identifier: spec.code,
+        message: `No indexed chapters found for "${spec.name}".`,
+      }),
+    );
+  }
+  const paged = paginateSlice(
+    uniquePositive.map((chapter) => ({
+      chapter,
+      ref: `${spec.code}.${chapter}`,
+      label: formatBibleChapterLabel(spec, chapter),
+    })),
+    offset,
+    limit,
+  );
+  return Effect.succeed({
+    book: spec.code,
+    bookName: spec.name,
+    nextCursor: paged.nextCursor,
+    chapters: paged.items,
+  });
+}
+
+function requireKnownBibleBook(
+  book: string,
+): Effect.Effect<BibleBookSpec, CorpusItemNotFoundError> {
+  const spec = lookupBibleBook(book);
+  return spec
+    ? Effect.succeed(spec)
+    : Effect.fail(
+        new CorpusItemNotFoundError({
+          kind: "book",
+          identifier: book.trim(),
+          message: `Unknown Bible book "${book}".`,
+        }),
+      );
+}
+
+function extractBookChapter(
+  raw: string,
+): { readonly book: BibleBookSpec; readonly chapter: number } | null {
+  const [bookCode, chapterText] = raw
+    .slice(raw.lastIndexOf("/") + 1)
+    .split(".");
+  const book = lookupBibleBook(String(bookCode));
+  const chapter = Number(chapterText);
+  return book && Number.isInteger(chapter) && chapter >= 1
+    ? { book, chapter }
+    : null;
+}
+
+function deriveDocumentWorkGroup(doc: {
+  readonly authorId: string | null;
+  readonly authorName: string;
+  readonly collection: string;
+  readonly collectionName: string;
+}): {
+  readonly key: string;
+  readonly kind: "author" | "collection";
+  readonly label: string;
+} {
+  const authorName = doc.authorName.trim();
+  if (authorName.length > 0) {
+    return {
+      key: `author:${authorName}`,
+      kind: "author",
+      label: authorName,
+    };
+  }
+  const authorId = (doc.authorId ?? "").trim();
+  if (authorId.length > 0) {
+    return {
+      key: `author-id:${authorId}`,
+      kind: "author",
+      label: authorId,
+    };
+  }
+  const collection = doc.collection.trim();
+  const collectionName = doc.collectionName.trim();
+  return {
+    key: `collection:${collection}`,
+    kind: "collection",
+    label: collectionName || collection || "General",
+  };
+}
+
+type WorkGroupFilter = {
+  readonly clauseSql: string;
+  readonly value: string;
+  readonly key: string;
+};
+
+function parseWorkGroupFilter(
+  raw: string,
+): Effect.Effect<WorkGroupFilter, InvalidCorpusQueryError> {
+  if (raw.startsWith("author:")) {
+    const value = raw.slice("author:".length).trim();
+    if (value.length > 0) {
+      return Effect.succeed({
+        clauseSql: "BTRIM(author_name) = $2",
+        value,
+        key: `author:${value}`,
+      });
+    }
+  } else if (raw.startsWith("author-id:")) {
+    const value = raw.slice("author-id:".length).trim();
+    if (value.length > 0) {
+      return Effect.succeed({
+        clauseSql:
+          "NULLIF(BTRIM(author_name), '') IS NULL AND BTRIM(author_id) = $2",
+        value,
+        key: `author-id:${value}`,
+      });
+    }
+  } else if (raw.startsWith("collection:")) {
+    const value = raw.slice("collection:".length).trim();
+    return Effect.succeed({
+      clauseSql:
+        "NULLIF(BTRIM(author_name), '') IS NULL AND NULLIF(BTRIM(author_id), '') IS NULL AND BTRIM(collection) = $2",
+      value,
+      key: `collection:${value}`,
+    });
+  }
+  return Effect.fail(
+    new InvalidCorpusQueryError({
+      code: "invalid_value",
+      message: `Invalid work group "${raw}".`,
+    }),
+  );
+}
+
 function toStringArray(value: unknown): ReadonlyArray<string> {
   return Array.isArray(value) ? value.map((item) => String(item)) : [];
 }
@@ -789,9 +1039,11 @@ function makePgService(
         readonly era: string | null;
         readonly traditions: ReadonlyArray<string>;
         readonly collection: string;
+        readonly collection_name: string | null;
         readonly count: string | number;
       }>(
         `SELECT d.source, p.editorial, d.era, d.traditions, d.collection,
+                MAX(d.collection_name) AS collection_name,
                 COUNT(*)::int AS count
          FROM corpus_passages p
          JOIN corpus_documents d ON d.id = p.document_id
@@ -815,6 +1067,7 @@ function makePgService(
           era: row.era,
           traditions: toStringArray(row.traditions),
           collection: row.collection,
+          collectionName: optString(row.collection_name),
         });
       }
       return buildOverview(acc);
@@ -1388,6 +1641,108 @@ function makePgService(
     };
   });
 
+  const listBibleBooks = Effect.fn("CorpusService.listBibleBooks")(function* (
+    request: BrowsePageRequest = {},
+  ) {
+    const limit = clampLimit(request.limit, 100, 100);
+    const offset = yield* decodeCursor(request.cursor);
+    const rows = yield* queryDb<{
+      readonly book: string;
+      readonly chapter_count: string | number;
+    }>(
+      `SELECT work AS book,
+              COUNT(DISTINCT substring(external_id FROM '\\.([0-9]+)$')::int)::int AS chapter_count
+       FROM corpus_documents
+       WHERE source = 'biblegateway'
+         AND substring(external_id FROM '\\.([0-9]+)$') IS NOT NULL
+         AND substring(external_id FROM '\\.([0-9]+)$')::int >= 1
+       GROUP BY work`,
+    );
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      counts.set(reqString(row.book), Number(row.chapter_count ?? 0));
+    }
+    return finalizeBibleBooks(counts, offset, limit);
+  });
+
+  const listBibleChapters = Effect.fn("CorpusService.listBibleChapters")(
+    function* (book: string, request: BrowsePageRequest = {}) {
+      const limit = clampLimit(request.limit, 200, 200);
+      const offset = yield* decodeCursor(request.cursor);
+      const spec = yield* requireKnownBibleBook(book);
+      const rows = yield* queryDb<{ readonly chapter: string | number }>(
+        `SELECT DISTINCT substring(external_id FROM '\\.([0-9]+)$')::int AS chapter
+         FROM corpus_documents
+         WHERE source = 'biblegateway'
+           AND work = $1
+           AND substring(external_id FROM '\\.([0-9]+)$') IS NOT NULL
+         ORDER BY chapter ASC`,
+        [spec.code],
+      );
+      return yield* buildBibleChapterResponse(
+        spec,
+        rows.map((r) => Number(r.chapter)),
+        offset,
+        limit,
+      );
+    },
+  );
+
+  const listWorkGroups = Effect.fn("CorpusService.listWorkGroups")(function* (
+    request: ListWorkGroupsRequest,
+  ) {
+    const limit = clampLimit(request.limit, 30, 100);
+    const offset = yield* decodeCursor(request.cursor);
+    const stored = PUBLIC_TO_STORED_SOURCE[request.source];
+    const rows = yield* queryDb<{
+      readonly group_key: string;
+      readonly group_kind: string;
+      readonly group_label: string;
+      readonly work_count: string | number;
+    }>(
+      `WITH grouped AS (
+         SELECT
+           CASE
+             WHEN NULLIF(BTRIM(author_name), '') IS NOT NULL THEN 'author:' || BTRIM(author_name)
+             WHEN NULLIF(BTRIM(author_id), '') IS NOT NULL THEN 'author-id:' || BTRIM(author_id)
+             ELSE 'collection:' || BTRIM(collection)
+           END AS group_key,
+           CASE
+             WHEN NULLIF(BTRIM(author_name), '') IS NOT NULL OR NULLIF(BTRIM(author_id), '') IS NOT NULL THEN 'author'
+             ELSE 'collection'
+           END AS group_kind,
+           CASE
+             WHEN NULLIF(BTRIM(author_name), '') IS NOT NULL THEN BTRIM(author_name)
+             WHEN NULLIF(BTRIM(author_id), '') IS NOT NULL THEN BTRIM(author_id)
+             WHEN NULLIF(BTRIM(collection_name), '') IS NOT NULL THEN BTRIM(collection_name)
+             WHEN NULLIF(BTRIM(collection), '') IS NOT NULL THEN BTRIM(collection)
+             ELSE 'General'
+           END AS group_label
+         FROM corpus_documents
+         WHERE source = $1
+       )
+       SELECT group_key, group_kind, MIN(group_label) AS group_label, COUNT(*)::int AS work_count
+       FROM grouped
+       GROUP BY group_key, group_kind
+       ORDER BY LOWER(MIN(group_label)) ASC, group_key ASC
+       LIMIT $2 OFFSET $3`,
+      [stored, limit + 1, offset],
+    );
+    const hasMore = rows.length > limit;
+    return {
+      nextCursor: hasMore ? encodeCursor(offset + limit) : null,
+      groups: rows.slice(0, limit).map((row) => ({
+        key: reqString(row.group_key),
+        kind:
+          row.group_kind === "author"
+            ? ("author" as const)
+            : ("collection" as const),
+        label: reqString(row.group_label),
+        workCount: Number(row.work_count ?? 0),
+      })),
+    };
+  });
+
   const listWorks = Effect.fn("CorpusService.listWorks")(function* (
     request: ListWorksRequest = {},
   ) {
@@ -1396,8 +1751,33 @@ function makePgService(
     const stored = request.source
       ? PUBLIC_TO_STORED_SOURCE[request.source]
       : null;
-    const rows = yield* queryDb<Record<string, unknown>>(
-      `SELECT source, external_id, title, collection, collection_name,
+    let rows: ReadonlyArray<Record<string, unknown>>;
+    if (request.group !== undefined) {
+      const groupFilter = yield* parseWorkGroupFilter(request.group);
+      rows = yield* queryDb<Record<string, unknown>>(
+        `SELECT source, external_id, title, collection, collection_name,
+                author_id, author_name, credit, era, traditions, passage_count
+         FROM corpus_documents
+         WHERE ($1::text IS NULL OR source = $1)
+           AND ${groupFilter.clauseSql}
+           AND ($3::text IS NULL OR era = $3)
+           AND ($4::text IS NULL OR $4 = ANY(traditions))
+           AND ($5::text IS NULL OR title ILIKE '%' || $5 || '%' OR author_name ILIKE '%' || $5 || '%')
+         ORDER BY title ASC, external_id ASC
+         LIMIT $6 OFFSET $7`,
+        [
+          stored,
+          groupFilter.value,
+          request.era ?? null,
+          request.tradition ?? null,
+          request.query?.trim() || null,
+          limit + 1,
+          offset,
+        ],
+      );
+    } else {
+      rows = yield* queryDb<Record<string, unknown>>(
+        `SELECT source, external_id, title, collection, collection_name,
               author_id, author_name, credit, era, traditions, passage_count
        FROM corpus_documents
        WHERE ($1::text IS NULL OR source = $1)
@@ -1408,17 +1788,18 @@ function makePgService(
          AND ($6::text IS NULL OR title ILIKE '%' || $6 || '%' OR author_name ILIKE '%' || $6 || '%')
        ORDER BY title ASC, external_id ASC
        LIMIT $7 OFFSET $8`,
-      [
-        stored,
-        request.author ?? null,
-        request.era ?? null,
-        request.tradition ?? null,
-        request.collection ?? null,
-        request.query?.trim() || null,
-        limit + 1,
-        offset,
-      ],
-    );
+        [
+          stored,
+          request.author ?? null,
+          request.era ?? null,
+          request.tradition ?? null,
+          request.collection ?? null,
+          request.query?.trim() || null,
+          limit + 1,
+          offset,
+        ],
+      );
+    }
     const hasMore = rows.length > limit;
     return {
       nextCursor: hasMore ? encodeCursor(offset + limit) : null,
@@ -1521,6 +1902,9 @@ function makePgService(
     searchPassages,
     getPassage,
     readScripture,
+    listBibleBooks,
+    listBibleChapters,
+    listWorkGroups,
     listWorks,
     getWorkOutline,
     readWorkUnit,
@@ -1688,6 +2072,7 @@ function makeMemoryService(seed: MemoryCorpusSeed): CorpusServiceShape {
           era: doc.era,
           traditions: doc.traditions,
           collection: doc.collection,
+          collectionName: doc.collectionName,
         });
       }
     }
@@ -1970,15 +2355,95 @@ function makeMemoryService(seed: MemoryCorpusSeed): CorpusServiceShape {
     };
   });
 
+  const collectMemoryBibleChapters = () => {
+    const byBook = new Map<string, Set<number>>();
+    const record = (raw: string | null) => {
+      if (!raw) return;
+      const parsed = extractBookChapter(raw);
+      if (!parsed) return;
+      const set = byBook.get(parsed.book.code) ?? new Set<number>();
+      set.add(parsed.chapter);
+      byBook.set(parsed.book.code, set);
+    };
+    for (const doc of docs) {
+      if (doc.source !== "bible") continue;
+      record(doc.workId);
+      for (const u of doc.units) record(u.unitKey);
+      for (const p of doc.passages) record(p.ref);
+    }
+    return byBook;
+  };
+
+  const listBibleBooks: CorpusServiceShape["listBibleBooks"] = Effect.fn(
+    "CorpusService.memory.listBibleBooks",
+  )(function* (request = {}) {
+    const limit = clampLimit(request.limit, 100, 100);
+    const offset = yield* decodeCursor(request.cursor);
+    const byBook = collectMemoryBibleChapters();
+    const counts = new Map<string, number>();
+    for (const [code, set] of byBook) {
+      counts.set(code, set.size);
+    }
+    return finalizeBibleBooks(counts, offset, limit);
+  });
+
+  const listBibleChapters: CorpusServiceShape["listBibleChapters"] = Effect.fn(
+    "CorpusService.memory.listBibleChapters",
+  )(function* (book, request = {}) {
+    const limit = clampLimit(request.limit, 200, 200);
+    const offset = yield* decodeCursor(request.cursor);
+    const spec = yield* requireKnownBibleBook(book);
+    const chapters = Array.from(
+      collectMemoryBibleChapters().get(spec.code) ?? new Set<number>(),
+    );
+    return yield* buildBibleChapterResponse(spec, chapters, offset, limit);
+  });
+
+  const listWorkGroups: CorpusServiceShape["listWorkGroups"] = Effect.fn(
+    "CorpusService.memory.listWorkGroups",
+  )(function* (request) {
+    const limit = clampLimit(request.limit, 30, 100);
+    const offset = yield* decodeCursor(request.cursor);
+    const grouped = new Map<string, CorpusWorkGroupSummary>();
+    for (const doc of docs) {
+      if (doc.source !== request.source) continue;
+      const g = deriveDocumentWorkGroup(doc);
+      const prev = grouped.get(g.key);
+      grouped.set(g.key, {
+        key: g.key,
+        kind: g.kind,
+        label: prev?.label ?? g.label,
+        workCount: (prev?.workCount ?? 0) + 1,
+      });
+    }
+    const sorted = Array.from(grouped.values()).toSorted(
+      (a, b) =>
+        a.label.localeCompare(b.label, "en", { sensitivity: "base" }) ||
+        a.key.localeCompare(b.key),
+    );
+    const paged = paginateSlice(sorted, offset, limit);
+    return { nextCursor: paged.nextCursor, groups: paged.items };
+  });
+
   const listWorks: CorpusServiceShape["listWorks"] = Effect.fn(
     "CorpusService.memory.listWorks",
   )(function* (request = {}) {
     const offset = yield* decodeCursor(request.cursor);
     const limit = clampLimit(request.limit, 25, 100);
+    const groupFilter =
+      request.group !== undefined
+        ? yield* parseWorkGroupFilter(request.group)
+        : null;
     const needle = request.query?.trim().toLowerCase() ?? "";
     const filtered = docs
       .filter((doc) => {
         if (request.source && doc.source !== request.source) return false;
+        if (
+          groupFilter &&
+          deriveDocumentWorkGroup(doc).key !== groupFilter.key
+        ) {
+          return false;
+        }
         if (
           request.author &&
           !(doc.credit === "single" && doc.authorId === request.author)
@@ -2072,6 +2537,9 @@ function makeMemoryService(seed: MemoryCorpusSeed): CorpusServiceShape {
     searchPassages,
     getPassage,
     readScripture,
+    listBibleBooks,
+    listBibleChapters,
+    listWorkGroups,
     listWorks,
     getWorkOutline,
     readWorkUnit,

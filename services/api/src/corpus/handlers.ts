@@ -101,6 +101,15 @@ export const CorpusApiHandlers = HttpApiBuilder.group(
         );
       },
 
+      listBibleBooks: ({ query }) =>
+        mapCorpusErrors(corpus.listBibleBooks(query)),
+
+      listBibleChapters: ({ params, query }) =>
+        mapCorpusErrors(corpus.listBibleChapters(params.book, query)),
+
+      listWorkGroups: ({ query }) =>
+        mapCorpusErrors(corpus.listWorkGroups(query)),
+
       listWorks: ({ query }) => {
         const { q, ...rest } = query;
         return mapCorpusErrors(

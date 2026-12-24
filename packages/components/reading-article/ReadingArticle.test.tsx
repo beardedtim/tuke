@@ -115,6 +115,9 @@ describe("ReadingArticle", () => {
       "Footnote one explanation.",
     );
     const fnButtons = screen.getByRole("button", { name: "Footnote 1" });
+    const fnStyle = getComputedStyle(fnButtons.nth(0).element());
+    expect(fnStyle.minWidth).toBe("24px");
+    expect(fnStyle.minHeight).toBe("32px");
     await expect
       .element(fnButtons.nth(0))
       .toHaveAttribute("aria-expanded", "false");
