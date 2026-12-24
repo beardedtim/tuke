@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { ApiClient, type ApiRuntime, makeLiveApiRuntime } from "./api";
 import { formatRelativeTime } from "./lib/relative-time";
+import { PREFERRED_TRANSLATION_STORAGE_KEY } from "./lib/translation-preference";
 import {
   buildJournalPath,
   buildSessionPath,
@@ -24,6 +25,7 @@ import {
   resolveDbStatus,
 } from "./screens/admin-health/health-checks";
 import {
+  keepScriptureTranslation,
   mapMessageToConversationItem,
   mapWorkspaceNotes,
   mapWorkspaceTabItems,
@@ -51,12 +53,14 @@ function makeTestRuntime(
 
 beforeEach(async () => {
   window.history.replaceState(null, "", "/");
+  localStorage.removeItem(PREFERRED_TRANSLATION_STORAGE_KEY);
   await page.viewport(1280, 800);
 });
 
 afterEach(async () => {
   await Promise.all(runtimes.splice(0).map((rt) => rt.dispose()));
   window.history.replaceState(null, "", "/");
+  localStorage.removeItem(PREFERRED_TRANSLATION_STORAGE_KEY);
 });
 
 const OLDER_SESSION: SessionSummary = {
@@ -695,6 +699,123 @@ describe("routes & session formatters", () => {
   });
 });
 
+function bibleSourcesOverview(
+  translations: ReadonlyArray<{ readonly key: string; readonly name: string }>,
+) {
+  return {
+    indexed: true,
+    totalPassages: 10,
+    sources: [
+      {
+        key: "bible",
+        name: "Bible",
+        description: "Scripture",
+        passages: 10,
+        filters: [
+          {
+            key: "translation",
+            name: "Translation",
+            options: "fixed",
+            values: translations.map((t) => ({ ...t, count: 5 })),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+async function followJohn1011CrossReference(
+  screen: Awaited<ReturnType<typeof renderApp>>,
+) {
+  await userEvent.click(
+    screen.getByRole("button", { name: "Cross-references (1)" }),
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "John.10.11 (12)" }),
+  );
+}
+
+function makeScriptureSessionRuntime(
+  items: ReadonlyArray<{
+    readonly id: string;
+    readonly title: string;
+    readonly translation?: string;
+  }>,
+) {
+  const readsByRef = new Map<string, string | null>();
+  const refFor = (title: string) => (title === "John 3" ? "John.3" : "Ps.23");
+  const runtime = makeTestRuntime((url) => {
+    if (url.pathname === "/api/sessions/ses-newest") {
+      return Response.json(
+        {
+          ...NEWEST_DETAIL,
+          workspaceItems: [
+            ...NEWEST_DETAIL.workspaceItems,
+            ...items.map((item) => ({
+              kind: "corpus" as const,
+              id: item.id,
+              title: item.title,
+              subtitle: "Scripture",
+              target: {
+                kind: "scripture" as const,
+                ref: refFor(item.title),
+                ...(item.translation ? { translation: item.translation } : {}),
+              },
+              updatedAt: "2026-12-20T14:00:00.000Z",
+            })),
+          ],
+        },
+        { status: 200 },
+      );
+    }
+    if (url.pathname === "/api/corpus/sources") {
+      return Response.json(
+        bibleSourcesOverview(
+          ["NIV", "NRSVUE"].map((key) => ({ key, name: key })),
+        ),
+        { status: 200 },
+      );
+    }
+    if (url.pathname === "/api/corpus/scripture") {
+      const tr = url.searchParams.get("translations");
+      const ref = url.searchParams.get("ref") ?? "";
+      readsByRef.set(ref, tr);
+      return Response.json(
+        {
+          osisRef: ref,
+          displayLabel: ref,
+          book: "Ps",
+          bookName: "Psalms",
+          startChapter: 23,
+          endChapter: 23,
+          isWholeChapter: true,
+          prevChapterRef: null,
+          nextChapterRef: null,
+          verses: (tr ? [tr] : ["CEB", "NIV", "NRSVUE"]).map((translation) => ({
+            translation,
+            translationName: translation,
+            ref: `${ref}.1`,
+            label: "1",
+            heading: "",
+            text: `${translation} shepherd words`,
+            blocks: [],
+            footnotes: [],
+          })),
+          crossReferences: [
+            { fromRef: `${ref}.1`, toRef: "John.10.11", votes: 12 },
+          ],
+          citingClassics: [],
+        },
+        { status: 200 },
+      );
+    }
+    return (
+      defaultReadResponse(url.pathname) ?? Response.json({}, { status: 404 })
+    );
+  });
+  return { runtime, readsByRef };
+}
+
 describe("App & ApiClient", () => {
   it("loads /api/sessions without API status clutter on home, keeps open notes Saved without spurious PATCH writes, and probes health & readiness on /admin", async () => {
     const requestedUrls: string[] = [];
@@ -1286,29 +1407,10 @@ describe("App & ApiClient", () => {
       }
       if (url.pathname === "/api/corpus/sources") {
         return Response.json(
-          {
-            indexed: true,
-            totalPassages: 10,
-            sources: [
-              {
-                key: "bible",
-                name: "Bible",
-                description: "Scripture",
-                passages: 10,
-                filters: [
-                  {
-                    key: "translation",
-                    name: "Translation",
-                    options: "fixed",
-                    values: [
-                      { key: "WEB", name: "World English Bible", count: 5 },
-                      { key: "KJV", name: "King James Version", count: 5 },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
+          bibleSourcesOverview([
+            { key: "WEB", name: "World English Bible" },
+            { key: "KJV", name: "King James Version" },
+          ]),
           { status: 200 },
         );
       }
@@ -1407,12 +1509,7 @@ describe("App & ApiClient", () => {
     await expect
       .poll(() => scriptureSearches.some((s) => s.includes("translations=KJV")))
       .toBe(true);
-    await userEvent.click(
-      screen.getByRole("button", { name: "Cross-references (1)" }),
-    );
-    await userEvent.click(
-      screen.getByRole("button", { name: "John.10.11 (12)" }),
-    );
+    await followJohn1011CrossReference(screen);
     await expect
       .poll(() => scriptureSearches.some((s) => s.includes("ref=John.10.11")))
       .toBe(true);
@@ -1431,6 +1528,42 @@ describe("App & ApiClient", () => {
     await expect
       .poll(() => screen.getByRole("button", { name: "Psalm 23" }).query())
       .toBeNull();
+  });
+
+  it("shows session Scripture items in NRSVue by default and saves the chosen translation", async () => {
+    const t = makeScriptureSessionRuntime([{ id: "ps", title: "Psalm 23" }]);
+    const screen = await renderApp(t.runtime);
+    await userEvent.click(screen.getByRole("button", { name: "Psalm 23" }));
+    await expect
+      .element(screen.getByText(/NRSVUE shepherd words/u))
+      .toBeVisible();
+    expect(screen.getByText(/CEB shepherd words/u).query()).toBeNull();
+    expect(screen.getByText(/NIV shepherd words/u).query()).toBeNull();
+    expect(localStorage.getItem(PREFERRED_TRANSLATION_STORAGE_KEY)).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "NIV" }));
+    await expect.element(screen.getByText(/NIV shepherd words/u)).toBeVisible();
+    expect(t.readsByRef.get("Ps.23")).toBe("NIV");
+    expect(localStorage.getItem(PREFERRED_TRANSLATION_STORAGE_KEY)).toBe("NIV");
+  });
+
+  it("uses the saved translation for untranslated session items and keeps an item's translation for cross-references", async () => {
+    localStorage.setItem(PREFERRED_TRANSLATION_STORAGE_KEY, "NIV");
+    const t = makeScriptureSessionRuntime([
+      { id: "ps", title: "Psalm 23" },
+      { id: "jn", title: "John 3", translation: "NRSVUE" },
+    ]);
+    const screen = await renderApp(t.runtime);
+    await userEvent.click(screen.getByRole("button", { name: "Psalm 23" }));
+    await expect.element(screen.getByText(/NIV shepherd words/u)).toBeVisible();
+    expect(screen.getByText(/NRSVUE shepherd words/u).query()).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "John 3" }));
+    await expect
+      .element(screen.getByText(/NRSVUE shepherd words/u))
+      .toBeVisible();
+    await followJohn1011CrossReference(screen);
+    await expect.poll(() => t.readsByRef.get("John.10.11")).toBe("NRSVUE");
   });
 
   it("opens work-unit corpus items, creates a new study note on quote when none exists, navigates prev/next, and opens /library", async () => {
@@ -1705,6 +1838,39 @@ describe("App & ApiClient", () => {
     await expect
       .element(screen.getByText("Could not remove workspace item."))
       .toBeVisible();
+  });
+
+  it("keeps only a loaded Scripture item's translation for follow-up reads", () => {
+    const response = {
+      osisRef: "Ps.23",
+      displayLabel: "Psalm 23",
+      book: "Ps",
+      bookName: "Psalms",
+      startChapter: 23,
+      endChapter: 23,
+      isWholeChapter: true,
+      prevChapterRef: null,
+      nextChapterRef: null,
+      verses: [],
+      crossReferences: [],
+      citingClassics: [],
+    };
+    expect(
+      keepScriptureTranslation({
+        status: "scripture",
+        response,
+        translation: "NIV",
+      }),
+    ).toStrictEqual({ translation: "NIV" });
+    expect(
+      keepScriptureTranslation({
+        status: "scripture",
+        response,
+        translation: null,
+      }),
+    ).toStrictEqual({});
+    expect(keepScriptureTranslation({ status: "loading" })).toStrictEqual({});
+    expect(keepScriptureTranslation(undefined)).toStrictEqual({});
   });
 
   it("maps workspace document tabs and resolves adjacent targets across edge cases", () => {

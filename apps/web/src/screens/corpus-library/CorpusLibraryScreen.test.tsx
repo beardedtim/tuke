@@ -19,6 +19,7 @@ import {
   mapWorkUnitToDocumentView,
   parseCitingClassicKey,
 } from "../../lib/corpus-mappers";
+import { PREFERRED_TRANSLATION_STORAGE_KEY } from "../../lib/translation-preference";
 import {
   buildLibraryPath,
   buildLibraryScripturePath,
@@ -259,14 +260,84 @@ function makeCorpusRuntime(
 beforeEach(async () => {
   await page.viewport(1280, 800);
   window.history.replaceState(null, "", "/library");
+  localStorage.removeItem(PREFERRED_TRANSLATION_STORAGE_KEY);
 });
 
 afterEach(async () => {
   window.history.replaceState(null, "", "/");
+  localStorage.removeItem(PREFERRED_TRANSLATION_STORAGE_KEY);
   for (const rt of activeRuntimes.splice(0)) {
     await rt.dispose();
   }
 });
+
+function makeTranslationRuntime(
+  translations: readonly string[] | null,
+  versesFor: (requested: string | null) => readonly string[],
+) {
+  const requested: Array<string | null> = [];
+  const requestedByRef = new Map<string, string | null>();
+  const overview: CorpusOverviewResponse = {
+    ...SAMPLE_OVERVIEW,
+    sources: SAMPLE_OVERVIEW.sources.map((s) => ({
+      ...s,
+      filters:
+        s.key === "bible" && translations
+          ? [
+              {
+                key: "translation",
+                name: "Translation",
+                options: "fixed" as const,
+                values: translations.map((key) => ({
+                  key,
+                  name: key,
+                  count: 6,
+                })),
+              },
+            ]
+          : [],
+    })),
+  };
+  const runtime = createMockApiRuntime((url) => {
+    if (url.pathname === "/api/corpus/sources") {
+      return Response.json(overview, { status: 200 });
+    }
+    if (url.pathname === "/api/corpus/scripture") {
+      const tr = url.searchParams.get("translations");
+      requested.push(tr);
+      requestedByRef.set(url.searchParams.get("ref") ?? "", tr);
+      return Response.json(
+        {
+          ...SAMPLE_SCRIPTURE,
+          verses: versesFor(tr).map((translation) => ({
+            ...SAMPLE_SCRIPTURE.verses[0],
+            translation,
+            text: `${translation} words`,
+            blocks: [],
+          })),
+        },
+        { status: 200 },
+      );
+    }
+    return (
+      baseCorpusHandler(url.pathname) ?? Response.json({}, { status: 404 })
+    );
+  }, activeRuntimes);
+  return { runtime, requested, requestedByRef };
+}
+
+async function openQuickJump(runtime: ApiRuntime, ref: string) {
+  const screen = await renderMockApp(runtime);
+  await expect
+    .element(screen.getByRole("button", { name: /Confessions Augustine/u }))
+    .toBeVisible();
+  await userEvent.type(
+    screen.getByRole("textbox", { name: "Search library" }),
+    ref,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Open passage" }));
+  return screen;
+}
 
 async function submitLibrarySearch(
   screen: Awaited<ReturnType<typeof renderMockApp>>,
@@ -421,6 +492,42 @@ describe("CorpusLibraryScreen", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Open in session workspace" }),
     );
+  });
+
+  it("defaults Scripture reads to NRSVue and then to the reader's last chosen translation", async () => {
+    const t = makeTranslationRuntime(["NIV", "NRSVUE"], (tr) => [tr ?? "NIV"]);
+    const screen = await openQuickJump(t.runtime, "John 1");
+    await expect.element(screen.getByText(/NRSVUE words/u)).toBeVisible();
+    // Every read so far (including the route sync reload) asked for NRSVue.
+    expect(new Set(t.requested)).toEqual(new Set(["NRSVUE"]));
+    expect(window.location.pathname).toBe("/library/bible/NRSVUE/John/1");
+    expect(localStorage.getItem(PREFERRED_TRANSLATION_STORAGE_KEY)).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "NIV" }));
+    await expect.element(screen.getByText(/NIV words/u)).toBeVisible();
+    expect(t.requested.at(-1)).toBe("NIV");
+    expect(localStorage.getItem(PREFERRED_TRANSLATION_STORAGE_KEY)).toBe("NIV");
+
+    // A fresh quick-jump in the same session reuses the chosen translation.
+    const input = screen.getByRole("textbox", { name: "Search library" });
+    await userEvent.clear(input);
+    await userEvent.type(input, "John 3");
+    await userEvent.click(screen.getByRole("button", { name: "Open passage" }));
+    await expect.poll(() => t.requestedByRef.get("John 3")).toBe("NIV");
+    expect(window.location.pathname).toBe("/library/bible/NIV/John/1");
+  });
+
+  it("restores the saved translation on load and narrows unfiltered reads to it", async () => {
+    localStorage.setItem(PREFERRED_TRANSLATION_STORAGE_KEY, "KJV");
+    // No translation facet: the reader cannot pick before the read, so the
+    // API returns every translation and the reader narrows to the saved one.
+    const t = makeTranslationRuntime(null, () => ["WEB", "KJV", "NRSVUE"]);
+    const screen = await openQuickJump(t.runtime, "John 1");
+    await expect.element(screen.getByText(/KJV words/u)).toBeVisible();
+    expect(t.requested[0]).toBeNull();
+    expect(screen.getByText(/WEB words/u).query()).toBeNull();
+    expect(screen.getByText(/NRSVUE words/u).query()).toBeNull();
+    expect(window.location.pathname).toBe("/library/bible/KJV/John/1");
   });
 
   it("covers quick-jump, faceted search pagination, work browsing, and error states", async () => {
@@ -1015,7 +1122,7 @@ describe("CorpusLibraryScreen", () => {
         },
         "next",
       ),
-    ).toEqual({ kind: "scripture", ref: "John.2", translation: "WEB" });
+    ).toEqual({ kind: "scripture", ref: "John.2", translation: "NRSVUE" });
     expect(
       resolveAdjacentTarget(
         {
