@@ -1,15 +1,16 @@
 import {
   BookOpenGlyph,
   Box,
+  BrowseTree,
+  type BrowseTreeNode,
   Button,
   ChevronLeftGlyph,
   Flex,
   Heading,
   HStack,
-  SidebarItemButton,
+  SearchGlyph,
   SidebarLayout,
   type SidebarNavItem,
-  Stack,
   Text,
   useIsDesktopViewport,
   useStableActions,
@@ -30,25 +31,21 @@ import {
 } from "@tuke/widgets";
 import { createContext, use, useEffect, useState } from "react";
 
-export interface CorpusLibraryBrowseWork {
-  readonly source: CorpusSearchSourceKey;
-  readonly workId: string;
-  readonly title: string;
-  readonly authorName: string;
-  readonly collectionName: string;
-}
-
 export interface CorpusLibraryContract {
   readonly search: CorpusSearchContract;
   readonly reader: CorpusReaderContract;
-  readonly browseWorks: readonly CorpusLibraryBrowseWork[];
-  readonly activeWorkKey: string | null;
+  readonly browseTree: readonly BrowseTreeNode[];
+  readonly activeBrowseLeafId?: string | null;
+  readonly isBrowseLoading?: boolean | undefined;
 }
 
 export interface CorpusLibraryActions {
   readonly search: CorpusSearchActions;
   readonly reader: CorpusReaderActions;
-  readonly openWork: (source: CorpusSearchSourceKey, workId: string) => void;
+  readonly toggleBrowseBranch: (branchId: string) => void;
+  readonly selectBrowseLeaf: (leafId: string) => void;
+  readonly loadMoreBrowseBranch: (branchId: string) => void;
+  readonly retryBrowseBranch: (branchId: string) => void;
   readonly openSessions: () => void;
   readonly openJournals: () => void;
   readonly openAdmin: () => void;
@@ -85,6 +82,7 @@ export function CorpusLibraryFeature() {
   const actions = useCorpusLibraryActions();
   const isDesktop = useIsDesktopViewport();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [searchCollapsed, setSearchCollapsed] = useState(false);
   const [mobileView, setMobileView] = useState<"search" | "reader">(() =>
     state.reader.document ? "reader" : "search",
   );
@@ -157,7 +155,7 @@ export function CorpusLibraryFeature() {
   const sidebarContent = (
     <Flex
       as="aside"
-      aria-label="Library works"
+      aria-label="Library collections"
       direction="column"
       h="full"
       minH="0"
@@ -165,42 +163,29 @@ export function CorpusLibraryFeature() {
       <Flex px="3.5" pt="3" pb="2" align="center" gap="2">
         <BookOpenGlyph size={15} />
         <Heading as="h2" size="xs" fontWeight="600" color="fg.muted">
-          Works in library
+          Collections
         </Heading>
       </Flex>
 
-      <Stack gap="1" px="2.5" pb="3" flex="1" minH="0" overflowY="auto">
-        {state.browseWorks.length === 0 ? (
-          <Text fontSize="xs" color="fg.muted" px="1.5" py="2">
-            Search the library or choose a source to browse works.
-          </Text>
-        ) : (
-          state.browseWorks.map((work) => {
-            const key = `${work.source}:${work.workId}`;
-            const active = state.activeWorkKey === key;
-            return (
-              <SidebarItemButton
-                key={key}
-                isActive={active}
-                onClick={() => {
-                  actions.openWork(work.source, work.workId);
-                  setMobileSidebarOpen(false);
-                  setMobileView("reader");
-                }}
-              >
-                <Stack gap="0.5" minW="0">
-                  <Text fontSize="sm" fontWeight="600" lineClamp={1}>
-                    {work.title}
-                  </Text>
-                  <Text fontSize="xs" color="fg.muted" lineClamp={1}>
-                    {work.authorName || work.collectionName}
-                  </Text>
-                </Stack>
-              </SidebarItemButton>
-            );
-          })
-        )}
-      </Stack>
+      <Box px="2.5" pb="3" flex="1" minH="0" overflowY="auto">
+        <BrowseTree
+          ariaLabel="Collections"
+          nodes={state.browseTree}
+          activeLeafId={state.activeBrowseLeafId}
+          isLoading={Boolean(state.isBrowseLoading)}
+          loadingLabel="Loading..."
+          emptyLabel="Search the library or choose a collection once indexed."
+          emptyBranchLabel="No items in this collection."
+          onToggleBranch={actions.toggleBrowseBranch}
+          onSelectLeaf={(leafId) => {
+            actions.selectBrowseLeaf(leafId);
+            setMobileSidebarOpen(false);
+            setMobileView("reader");
+          }}
+          onLoadMoreBranch={actions.loadMoreBrowseBranch}
+          onRetryBranch={actions.retryBrowseBranch}
+        />
+      </Box>
     </Flex>
   );
 
@@ -227,16 +212,72 @@ export function CorpusLibraryFeature() {
             >
               {isDesktop ? (
                 <Flex h="full" minH="0" w="full" bg="bg">
-                  <Box
-                    w={{ lg: "360px", xl: "420px" }}
-                    flexShrink={0}
-                    h="full"
-                    minH="0"
-                    borderInlineEndWidth="1px"
-                    borderColor="border"
-                  >
-                    <CorpusSearchWidget />
-                  </Box>
+                  {searchCollapsed ? (
+                    <Flex
+                      w="48px"
+                      flexShrink={0}
+                      direction="column"
+                      align="center"
+                      py="2.5"
+                      borderInlineEndWidth="1px"
+                      borderColor="border"
+                      bg="bg.subtle"
+                    >
+                      <Button
+                        type="button"
+                        size="sm"
+                        minW="36px"
+                        minH="36px"
+                        px="0"
+                        variant="ghost"
+                        aria-label="Expand search"
+                        aria-expanded={false}
+                        onClick={() => setSearchCollapsed(false)}
+                      >
+                        <SearchGlyph size={15} />
+                      </Button>
+                    </Flex>
+                  ) : (
+                    <Flex
+                      direction="column"
+                      w="clamp(360px, 30vw, 420px)"
+                      flexShrink={0}
+                      h="full"
+                      minH="0"
+                      borderInlineEndWidth="1px"
+                      borderColor="border"
+                    >
+                      <Flex
+                        px="4"
+                        py="2"
+                        align="center"
+                        justify="space-between"
+                        gap="2"
+                        borderBottomWidth="1px"
+                        borderColor="border.subtle"
+                        bg="bg.subtle"
+                      >
+                        <Text fontSize="xs" fontWeight="600" color="fg.muted">
+                          Search
+                        </Text>
+                        <Button
+                          type="button"
+                          size="xs"
+                          minH="32px"
+                          variant="ghost"
+                          gap="1"
+                          aria-expanded={true}
+                          onClick={() => setSearchCollapsed(true)}
+                        >
+                          <ChevronLeftGlyph size={14} />
+                          Collapse search
+                        </Button>
+                      </Flex>
+                      <Box flex="1" minH="0">
+                        <CorpusSearchWidget />
+                      </Box>
+                    </Flex>
+                  )}
                   <Box flex="1" minW="0" h="full" minH="0">
                     <CorpusReaderWidget />
                   </Box>

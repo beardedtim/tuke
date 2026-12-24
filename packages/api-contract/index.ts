@@ -445,6 +445,60 @@ export const CorpusWorkListResponse = Schema.Struct({
 
 export type CorpusWorkListResponse = typeof CorpusWorkListResponse.Type;
 
+export const BibleBookSummary = Schema.Struct({
+  book: Schema.String,
+  bookName: Schema.String,
+  ord: Schema.Int,
+  chapterCount: Schema.Int,
+});
+
+export type BibleBookSummary = typeof BibleBookSummary.Type;
+
+export const BibleBookListResponse = Schema.Struct({
+  nextCursor: Schema.NullOr(Schema.String),
+  books: Schema.Array(BibleBookSummary),
+});
+
+export type BibleBookListResponse = typeof BibleBookListResponse.Type;
+
+export const BibleChapterSummary = Schema.Struct({
+  chapter: Schema.Int,
+  ref: Schema.String,
+  label: Schema.String,
+});
+
+export type BibleChapterSummary = typeof BibleChapterSummary.Type;
+
+export const BibleChapterListResponse = Schema.Struct({
+  book: Schema.String,
+  bookName: Schema.String,
+  nextCursor: Schema.NullOr(Schema.String),
+  chapters: Schema.Array(BibleChapterSummary),
+});
+
+export type BibleChapterListResponse = typeof BibleChapterListResponse.Type;
+
+export const CorpusWorkGroupKind = Schema.Literals(["author", "collection"]);
+
+export type CorpusWorkGroupKind = typeof CorpusWorkGroupKind.Type;
+
+export const CorpusWorkGroupSummary = Schema.Struct({
+  key: Schema.String,
+  kind: CorpusWorkGroupKind,
+  label: Schema.String,
+  workCount: Schema.Int,
+});
+
+export type CorpusWorkGroupSummary = typeof CorpusWorkGroupSummary.Type;
+
+export const CorpusWorkGroupListResponse = Schema.Struct({
+  nextCursor: Schema.NullOr(Schema.String),
+  groups: Schema.Array(CorpusWorkGroupSummary),
+});
+
+export type CorpusWorkGroupListResponse =
+  typeof CorpusWorkGroupListResponse.Type;
+
 export const CorpusWorkOutlineNode = Schema.Struct({
   unitKey: Schema.String,
   parentKey: Schema.NullOr(Schema.String),
@@ -827,6 +881,42 @@ export class CorpusApi extends HttpApiGroup.make("corpus")
     }),
   )
   .add(
+    HttpApiEndpoint.get("listBibleBooks", "/bible/books", {
+      query: {
+        cursor: Schema.optionalKey(Schema.String),
+        limit: Schema.optionalKey(Schema.Int),
+      },
+      success: BibleBookListResponse,
+      error: [InvalidCorpusQueryError, HttpApiError.ServiceUnavailable],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("listBibleChapters", "/bible/books/:book/chapters", {
+      params: { book: Schema.String },
+      query: {
+        cursor: Schema.optionalKey(Schema.String),
+        limit: Schema.optionalKey(Schema.Int),
+      },
+      success: BibleChapterListResponse,
+      error: [
+        InvalidCorpusQueryError,
+        CorpusItemNotFoundError,
+        HttpApiError.ServiceUnavailable,
+      ],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("listWorkGroups", "/work-groups", {
+      query: {
+        source: CorpusWorkSourceKey,
+        cursor: Schema.optionalKey(Schema.String),
+        limit: Schema.optionalKey(Schema.Int),
+      },
+      success: CorpusWorkGroupListResponse,
+      error: [InvalidCorpusQueryError, HttpApiError.ServiceUnavailable],
+    }),
+  )
+  .add(
     HttpApiEndpoint.get("listWorks", "/works", {
       query: {
         source: Schema.optionalKey(CorpusSourceKey),
@@ -834,6 +924,7 @@ export class CorpusApi extends HttpApiGroup.make("corpus")
         era: Schema.optionalKey(Schema.String),
         tradition: Schema.optionalKey(Schema.String),
         collection: Schema.optionalKey(Schema.String),
+        group: Schema.optionalKey(Schema.String),
         q: Schema.optionalKey(Schema.String),
         cursor: Schema.optionalKey(Schema.String),
         limit: Schema.optionalKey(Schema.Int),

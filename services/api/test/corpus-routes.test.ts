@@ -461,6 +461,27 @@ describe("CorpusApiHandlers", () => {
       assert.strictEqual(works.works.length, 1);
       assert.strictEqual(works.works[0]?.workId, "augustine/confessions");
 
+      const books = yield* client.corpus.listBibleBooks({ query: {} });
+      assert.deepStrictEqual(
+        books.books.map((b) => b.book),
+        ["Ps", "John"],
+      );
+      const chapters = yield* client.corpus.listBibleChapters({
+        params: { book: "Ps" },
+        query: {},
+      });
+      assert.deepStrictEqual(
+        chapters.chapters.map((c) => c.chapter),
+        [23],
+      );
+      const groups = yield* client.corpus.listWorkGroups({
+        query: { source: "ccel" },
+      });
+      assert.deepStrictEqual(
+        groups.groups.map((g) => g.key),
+        ["author:Anselm of Canterbury", "author:Augustine of Hippo"],
+      );
+
       const outline = yield* client.corpus.getWorkOutline({
         params: { source: "ccel", workId: "augustine/confessions" },
       });
@@ -584,6 +605,9 @@ describe("CorpusApiHandlers", () => {
             ),
           getPassage: () => dbFailure,
           readScripture: () => dbFailure,
+          listBibleBooks: () => dbFailure,
+          listBibleChapters: () => dbFailure,
+          listWorkGroups: () => dbFailure,
           listWorks: () => dbFailure,
           getWorkOutline: () => dbFailure,
           readWorkUnit: () => dbFailure,
@@ -628,6 +652,24 @@ describe("CorpusApiHandlers", () => {
             "ServiceUnavailable",
           );
           assert.strictEqual(
+            (yield* client.corpus
+              .listBibleBooks({ query: {} })
+              .pipe(Effect.flip))._tag,
+            "ServiceUnavailable",
+          );
+          assert.strictEqual(
+            (yield* client.corpus
+              .listBibleChapters({ params: { book: "Ps" }, query: {} })
+              .pipe(Effect.flip))._tag,
+            "ServiceUnavailable",
+          );
+          assert.strictEqual(
+            (yield* client.corpus
+              .listWorkGroups({ query: { source: "ccel" } })
+              .pipe(Effect.flip))._tag,
+            "ServiceUnavailable",
+          );
+          assert.strictEqual(
             (yield* client.corpus.listWorks({ query: {} }).pipe(Effect.flip))
               ._tag,
             "ServiceUnavailable",
@@ -660,7 +702,7 @@ describe("CorpusApiHandlers", () => {
             Array.isArray(entry.message) &&
             entry.message[0] === "Corpus database error",
         );
-        assert.strictEqual(dbWarnings.length, 7);
+        assert.strictEqual(dbWarnings.length, 10);
       }),
   );
 

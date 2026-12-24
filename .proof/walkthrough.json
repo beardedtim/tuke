@@ -1,95 +1,307 @@
 {
   "schemaVersion": 1,
-  "treeHash": "5e871769950f41594a5b4635a8f8cf9514ee6aaff13b859962ccd0680c5fde93",
-  "generatedAt": "2026-12-24T13:22:00.000Z",
-  "authorSessionId": "27396c87-2885-4297-bf68-5a5df07d02c5",
-  "title": "Switch pwa:tunnel from cloudflared to ngrok",
-  "lead": "Replaces cloudflared with ngrok in scripts/pwa-tunnel.sh, updates the Taskfile pwa:tunnel description, and allows ngrok preview hosts in Vite so the tunneled PWA loads and passes health checks over HTTPS.",
-  "attentionItems": [
-    {
-      "text": "The ngrok tunnel was live smoke-tested locally; scripts/pwa-tunnel.sh is not covered by Vitest or Playwright directly.",
-      "targetChapterId": "ch-ngrok-script",
-      "targetSection": "code-tour"
-    }
-  ],
+  "treeHash": "8aa60aae1928477205fd727606a00ac8d530aaee8b4e9a3cd496efca6ce7a23a",
+  "generatedAt": "2026-12-24T15:31:35.268Z",
+  "authorSessionId": "ba251ecf-1088-4406-a544-7830d6cf29fb",
+  "title": "Organize /library sidebar by collection and expand reader room",
+  "lead": "Replaces the flat 30-item library list with a lazy, paged collection browser: Bible books in OSIS order with deduplicated numeric chapters opening the Scripture reader, and non-Bible sources grouped by author or collection. Collapsing desktop search and hiding single-section Contents outlines gives the reader room on desktop.",
   "flow": [
     {
-      "title": "Taskfile pwa:tunnel",
-      "sub": "Taskfile.yml",
-      "note": "Invokes scripts/pwa-tunnel.sh with ngrok description",
+      "title": "API contract",
+      "sub": "packages/api-contract",
+      "note": "Bible books, chapters, work groups, group filter",
       "tone": "neutral"
     },
     {
-      "title": "ngrok HTTP tunnel",
-      "sub": "scripts/pwa-tunnel.sh",
-      "note": "Starts ngrok with logfmt output and parses tunnel URL",
+      "title": "Corpus service",
+      "sub": "services/api",
+      "note": "OSIS order, chapter dedupe, dynamic translations",
       "tone": "neutral"
     },
     {
-      "title": "Vite preview proxy",
-      "sub": "apps/web/vite.config.ts",
-      "note": "Permits ngrok Host headers and proxies API + Faro",
+      "title": "BrowseTree UI",
+      "sub": "packages/components",
+      "note": "Domain-agnostic disclosure tree and 32px footnotes",
+      "tone": "neutral"
+    },
+    {
+      "title": "Reader widget",
+      "sub": "packages/widgets",
+      "note": "Contents shown only for multi-section works",
+      "tone": "neutral"
+    },
+    {
+      "title": "Library feature",
+      "sub": "packages/features",
+      "note": "Collections sidebar and 48px search collapse rail",
+      "tone": "neutral"
+    },
+    {
+      "title": "Library screen",
+      "sub": "apps/web",
+      "note": "Lazy paging, loadScripture routing, deep links",
       "tone": "neutral"
     }
   ],
   "claims": [
     {
-      "id": "c-vite-preview-pwa",
+      "id": "c-bible-order-dedupe",
       "status": "verified",
-      "title": "Vite preview and PWA shell stay healthy after updating allowedHosts",
-      "summary": "Updating preview.allowedHosts from .trycloudflare.com to ngrok domains keeps the production PWA build, preview server, and E2E suites passing.",
+      "title": "Bible books follow canonical order with deduplicated numeric chapters",
+      "summary": "Bible expands into books in OSIS order and chapters sort numerically (1, 2, 10) with one entry per chapter across translations instead of duplicate rows.",
       "evidenceIds": [
-        "preview:desktop-light-sessions-home",
-        "audit:axe-desktop-chromium-offline-app-shell",
-        "trace:0e315717515e52940b65eb9e465e39ff"
+        "test:api-contract.test.ts:15",
+        "test:test/corpus-service.test.ts:3267",
+        "test:test/corpus-service.test.ts:3475",
+        "test:test/corpus-service.test.ts:3698",
+        "test:test/corpus-routes.test.ts:416",
+        "audit:axe-desktop-chromium-library-numeric-chapters-and-lazy-paging",
+        "preview:desktop-light-library-browser"
       ],
-      "chapterId": "ch-vite-allowed-hosts",
-      "proofNote": "Playwright desktop and mobile E2E suites build and serve apps/web via vite preview, verifying the PWA shell, offline service worker, and traces."
+      "chapterId": "ch-api-service",
+      "proofNote": "CorpusService browse tests cover both memory and Postgres ordering/deduplication; Playwright verifies numeric 1 Chronicles 1/2/10 ordering and one Psalm 23 row in the live sidebar."
     },
     {
-      "id": "c-ngrok-script-live",
+      "id": "c-scripture-reader-routing",
       "status": "verified",
-      "title": "pwa:tunnel script launches ngrok, builds PWA, and verifies HTTPS routing",
-      "summary": "scripts/pwa-tunnel.sh starts ngrok with structured logfmt output, extracts the public URL, sends ngrok-skip-browser-warning on readiness probes, and passes Taskfile and bash checks.",
+      "title": "Clicking a Bible chapter opens the Scripture reader and URL",
+      "summary": "Selecting a chapter loads it through loadScripture with the saved or default translation, updates /library/bible/:translation/:book/:chapter, and shows the translation switcher.",
       "evidenceIds": [
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:1860",
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:2351",
+        "preview:desktop-light-library-browser",
+        "preview:mobile-light-library-browser",
+        "audit:axe-desktop-chromium-library-collection-browser",
+        "audit:axe-mobile-chromium-library-collection-browser"
+      ],
+      "chapterId": "ch-screen-wiring",
+      "proofNote": "Dynamic Bible translation values from describeCorpus populate the CEB/NET/NIV/NRSVUE switcher on desktop and mobile screenshots, and Playwright verifies URL and translation routing."
+    },
+    {
+      "id": "c-lazy-collection-paging",
+      "status": "verified",
+      "title": "Non-Bible collections load lazily per level with cursor paging",
+      "summary": "CCEL, Sefaria, and Pseudepigrapha load groups and works only when expanded, flattening single-collection sources and exposing Load more paging instead of an upfront dump.",
+      "evidenceIds": [
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:1458",
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:3271",
+        "audit:axe-desktop-chromium-library-numeric-chapters-and-lazy-paging",
+        "audit:axe-mobile-chromium-library-numeric-chapters-and-lazy-paging",
+        "preview:desktop-dark-corpus-library"
+      ],
+      "chapterId": "ch-screen-wiring",
+      "proofNote": "Screen tests verify zero upfront listWorks calls, lazy branch fetches, retryable errors, and Load more paging; desktop dark screenshot shows CCEL authors expanded with counts."
+    },
+    {
+      "id": "c-deep-link-highlight",
+      "status": "verified",
+      "title": "Deep links expand ancestors and highlight the active item",
+      "summary": "Direct navigation to a Bible chapter or work URL expands parent collection branches, highlights the active item with aria-current, and keeps it visible.",
+      "evidenceIds": [
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:1939",
+        "test:src/screens/corpus-library/CorpusLibraryScreen.test.tsx:2087",
+        "audit:axe-desktop-chromium-library-collection-browser",
+        "preview:desktop-light-library-browser"
+      ],
+      "chapterId": "ch-screen-wiring",
+      "proofNote": "Unit tests verify auto-expansion and pinning past page one; Playwright confirms a John 3 deep link expands Bible and John and marks chapter 3 active."
+    },
+    {
+      "id": "c-reader-space",
+      "status": "verified",
+      "title": "Desktop reader gains room via collapsible search and conditional outline",
+      "summary": "Collapsing desktop search folds it into a 48px rail widening the reader pane by over 200px, and Contents stays hidden when a document has one section.",
+      "evidenceIds": [
+        "test:corpus-reader/CorpusReaderWidget.test.tsx:88",
+        "test:corpus-library/CorpusLibraryFeature.test.tsx:204",
+        "preview:desktop-light-library-collapsed-search",
+        "audit:layout-desktop-chromium-library-collapsed-search",
+        "audit:axe-desktop-chromium-library-collapsed-search"
+      ],
+      "chapterId": "ch-feature-layout",
+      "proofNote": "CorpusReaderWidget test verifies single-section outline hiding; Playwright asserts reader pane width gain after Collapse search and captures the 48px rail screenshot."
+    },
+    {
+      "id": "c-a11y-mobile-telemetry",
+      "status": "verified",
+      "title": "Tree navigation, WCAG light/dark audits, mobile layout, and telemetry pass",
+      "summary": "BrowseTree stays domain-agnostic with keyboard navigation and ARIA disclosure semantics; all desktop and mobile axe, touch-height, and LGTM checks pass.",
+      "evidenceIds": [
+        "test:browse-tree/BrowseTree.test.tsx:89",
+        "test:browse-tree/BrowseTree.test.tsx:160",
+        "test:browse-tree/BrowseTree.test.tsx:470",
+        "audit:axe-desktop-chromium-library-collection-browser-dark",
+        "audit:axe-mobile-chromium-library-collection-browser-dark",
+        "audit:layout-mobile-chromium-library-collection-browser",
+        "trace:0b7aa930c0aff9be34da6a243aaa9ddf",
         "loki:service_name=tuke-api",
         "loki:service_name=tuke-web"
       ],
-      "chapterId": "ch-ngrok-script",
-      "proofNote": "Full-stack verification passes with clean tuke-api and tuke-web telemetry. The original author reported a live ngrok smoke test of scripts/pwa-tunnel.sh; it was not re-run after rebasing onto main, and the script is unchanged by the rebase."
+      "chapterId": "ch-browse-tree",
+      "proofNote": "BrowseTree tests verify keyboard focus traversal and ARIA roles, 32px footnote minH passes mobile touch checks, and all 54 desktop/mobile axe and layout audits plus LGTM telemetry pass."
     }
   ],
   "chapters": [
     {
-      "id": "ch-taskfile-desc",
+      "id": "ch-api-contract",
       "order": 1,
-      "title": "Update Taskfile pwa:tunnel description",
-      "prose": "Updates the Taskfile.yml pwa:tunnel task description so task --list accurately reports that the PWA tunnel uses ngrok rather than cloudflared.",
+      "title": "Add browse endpoints and work-group filter to the API contract",
+      "prose": "Defines schemas and HTTP endpoints for canonical Bible books, deduplicated Bible chapters, non-Bible work groups, and optional group filtering on listWorks. Without these shared schemas, the web client would have to download thousands of flat documents and guess ordering or translation grouping on the client.",
       "editIds": [
-        "chg_78f4400cf503"
+        "chg_1e5358693ad2",
+        "chg_037112b07510",
+        "chg_44582e6e1841",
+        "chg_5aa57bf4f0ae",
+        "chg_8b663bf65f2d",
+        "chg_23af2a05f095",
+        "chg_a6b8c8097c2e",
+        "chg_c62e83365765",
+        "chg_1512ef4f601c",
+        "chg_683f8e1979ef",
+        "chg_e32e3766633b",
+        "chg_788ddccf5acb",
+        "chg_bb49332c22cb"
       ]
     },
     {
-      "id": "ch-ngrok-script",
+      "id": "ch-api-service",
       "order": 2,
-      "title": "Replace cloudflared with ngrok in pwa-tunnel.sh",
-      "prose": "Swaps the prerequisite check, temp log prefix, tunnel launch, URL parser, readiness curl header, and status messages in scripts/pwa-tunnel.sh from cloudflared to ngrok. Supports optional NGROK_URL for custom or static domains, uses logfmt stdout logging to parse the assigned URL reliably, and sends ngrok-skip-browser-warning so readiness probes reach the upstream API and Vite preview instead of an ngrok interstitial.",
+      "title": "Implement Bible ordering, chapter dedupe, and translation facets in the API",
+      "prose": "Implements listBibleBooks, listBibleChapters, listWorkGroups, and group-filtered listWorks in both Postgres and in-memory corpus layers, wired through CorpusApiHandlers. Books follow canonical OSIS order, chapters sort numerically with one entry per chapter across translations, and describeCorpus populates dynamic Bible translation values so the reader translation switcher reflects the indexed corpus.",
       "editIds": [
-        "chg_54b430dc28bf",
-        "chg_e147b9f25eb7",
-        "chg_ac8ebb05d142",
-        "chg_103f26259a25",
-        "chg_156b4941b711",
-        "chg_7f24045bd65c"
+        "chg_1909d3ea7e25",
+        "chg_5f08282f81ba",
+        "chg_18f7cdba70a9",
+        "chg_2bcfbfdf43e6",
+        "chg_341a0191b402",
+        "chg_9ce30b074a00",
+        "chg_790281d5de3e",
+        "chg_ad7bbb35bd7c",
+        "chg_f3d5aa1b615a",
+        "chg_651d801fa7ad",
+        "chg_8348b6cdafe9",
+        "chg_acec5ddfef3d",
+        "chg_193e25866d03",
+        "chg_39ba1db466fe",
+        "chg_12579d34526f",
+        "chg_328f95d91bcc",
+        "chg_553cbec04f5b",
+        "chg_89142a856379",
+        "chg_45df7642cd19",
+        "chg_117ef4015781",
+        "chg_9b15c78f888b",
+        "chg_9389e107bad3",
+        "chg_9670a225a5e9",
+        "chg_d917bdebd4f7",
+        "chg_6350a72eebde",
+        "chg_648f758dae59",
+        "chg_446038ea39fa",
+        "chg_299122f94b58",
+        "chg_8efd7acacb26"
       ]
     },
     {
-      "id": "ch-vite-allowed-hosts",
+      "id": "ch-browse-tree",
       "order": 3,
-      "title": "Allow ngrok hostnames in Vite preview config",
-      "prose": "Replaces .trycloudflare.com in apps/web/vite.config.ts preview.allowedHosts with the ngrok domain suffixes (.ngrok-free.app, .ngrok-free.dev, .ngrok.app, .ngrok.dev, .ngrok.io). Without this change, Vite preview rejects tunneled requests with a blocked host error.",
+      "title": "Add domain-agnostic BrowseTree and mobile-safe footnote targets",
+      "prose": "Introduces BrowseTree in @tuke/components as a reusable disclosure navigation tree with keyboard navigation (arrow keys, Home, End), loading, error retry, empty, and Load more states, keeping domain concepts out of shared components. Static styles live in browse-tree-styles.json. Also raises inline footnote trigger minH to 32px in ReadingArticle so mobile touch-target checks pass alongside desktop WCAG sizing.",
       "editIds": [
-        "chg_018604233948"
+        "chg_0cc11c7872f6",
+        "chg_b4ca7c7c3146",
+        "chg_55ccb0cfc247",
+        "chg_f14839f2ee20",
+        "chg_9755bc0a625f",
+        "chg_4b345f166581"
+      ]
+    },
+    {
+      "id": "ch-reader-outline",
+      "order": 4,
+      "title": "Hide Contents outline for single-section documents",
+      "prose": "Changes CorpusReaderWidget so the desktop Contents column and mobile Contents button render only when outline length exceeds one section. Bible chapters and single-section works no longer lose 240px of horizontal space to a redundant one-item outline.",
+      "editIds": [
+        "chg_c14687d6d7bc",
+        "chg_cedfbf908dd3",
+        "chg_21f24ba2ed1b",
+        "chg_cdc288c5138b"
+      ]
+    },
+    {
+      "id": "ch-feature-layout",
+      "order": 5,
+      "title": "Replace flat works list and add collapsible desktop search",
+      "prose": "Replaces the flat browseWorks sidebar list in CorpusLibraryFeature with the Collections BrowseTree while keeping the mobile drawer layout intact. Adds a Collapse search button that folds the desktop search panel into a 48px rail with an Expand search trigger, freeing horizontal reading space.",
+      "editIds": [
+        "chg_ef57c77da046",
+        "chg_b5382586ecc6",
+        "chg_38ecc782aff9",
+        "chg_ef7e83363951",
+        "chg_e103da36797f",
+        "chg_8671c797d85c",
+        "chg_36b880e00861",
+        "chg_af2906bf5c5c",
+        "chg_8da711f45842",
+        "chg_769cabb413b5",
+        "chg_fd9285dc9419",
+        "chg_1c98e25204e4",
+        "chg_bdcb8c121ad5",
+        "chg_97cc07779d39",
+        "chg_a9d6d36f574d",
+        "chg_374ddd3430f7",
+        "chg_47320e7537cd",
+        "chg_f16735a61086",
+        "chg_6a672e8c15b4",
+        "chg_eaaf81ecf059"
+      ]
+    },
+    {
+      "id": "ch-screen-wiring",
+      "order": 6,
+      "title": "Wire lazy collection loading, Bible routing, and deep-link expansion",
+      "prose": "Removes the upfront listWorks(limit: 30) fetch in CorpusLibraryScreen. Expanding a branch fetches only that level using cursor paging with retryable errors and single-collection flattening for Pseudepigrapha. Clicking a Bible chapter routes through loadScripture with the saved or default translation and updates /library/bible/:translation/:book/:chapter; deep links automatically expand ancestor branches and highlight the active item even past page one.",
+      "editIds": [
+        "chg_fbc360f9cdd1",
+        "chg_5682ec6b55e0",
+        "chg_b67cd23f3295",
+        "chg_b5a1449518e8",
+        "chg_d84a8dd71cb0",
+        "chg_85ccd96a67ac",
+        "chg_452ac7c706ae",
+        "chg_ba535826aaee",
+        "chg_f039e40afc16",
+        "chg_aed2b4d3d393",
+        "chg_8060b1877249",
+        "chg_e1c536d7c48a",
+        "chg_709e26a05605",
+        "chg_a5e4bc17ab9d",
+        "chg_86fdb3385d44",
+        "chg_7924dbbb5abb",
+        "chg_0633a7df9208",
+        "chg_24ffad09f2b8",
+        "chg_6aca34f5f21b",
+        "chg_c7d4959e4c3b",
+        "chg_4dbfc97608fc",
+        "chg_57fdc15b5157",
+        "chg_5a9339345725",
+        "chg_14348de79864",
+        "chg_ab53a8e3edfc",
+        "chg_c67fb0e2cc4f",
+        "chg_fc42a4a389aa",
+        "chg_797fd82dea41",
+        "chg_ddf276f13fd7",
+        "chg_b4b451d9e443",
+        "chg_9ca5b8f8de83"
+      ]
+    },
+    {
+      "id": "ch-e2e-tests",
+      "order": 7,
+      "title": "Verify collection browsing, deep links, paging, and layout in Playwright",
+      "prose": "Updates the existing Search button locator to exact matching and adds full-stack browser tests on desktop and mobile Chromium covering canonical Bible book order, deduplicated Psalm 23, chapter click navigation with translation switcher and hidden Contents, John 3 deep-link highlight, desktop search collapse reader-pane width gain, light and dark WCAG audits, numeric 1 Chronicles 1/2/10 ordering, and lazy Load more paging.",
+      "editIds": [
+        "chg_16bc924a0fbe",
+        "chg_b577c004f02f",
+        "chg_cdc93c3617eb"
       ]
     }
   ]

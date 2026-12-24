@@ -16,6 +16,10 @@ describe("@tuke/api-contract", () => {
     const {
       Api,
       AssistantStreamError,
+      BibleBookListResponse,
+      BibleBookSummary,
+      BibleChapterListResponse,
+      BibleChapterSummary,
       CreateJournalPayload,
       DeleteJournalResponse,
       CorpusAlsoInEntry,
@@ -38,6 +42,9 @@ describe("@tuke/api-contract", () => {
       CorpusSourceFilterSpec,
       CorpusSourceKey,
       CorpusSourceOverview,
+      CorpusWorkGroupKind,
+      CorpusWorkGroupListResponse,
+      CorpusWorkGroupSummary,
       CorpusWorkListResponse,
       CorpusWorkOutlineNode,
       CorpusWorkOutlineResponse,
@@ -122,6 +129,7 @@ describe("@tuke/api-contract", () => {
     for (const [litSchema, values] of [
       [CorpusSourceKey, ["ccel", "bible", "sefaria", "pseudepigrapha"]],
       [CorpusWorkSourceKey, ["ccel", "sefaria", "pseudepigrapha"]],
+      [CorpusWorkGroupKind, ["author", "collection"]],
       [CorpusSearchMode, ["any", "all", "phrase"]],
       [CorpusNotesFilter, ["include", "exclude", "only"]],
       [CorpusRetrievalMode, ["bm25", "vector", "hybrid"]],
@@ -263,6 +271,12 @@ describe("@tuke/api-contract", () => {
       ScriptureReadingResponse,
       CorpusWorkSummary,
       CorpusWorkListResponse,
+      BibleBookSummary,
+      BibleBookListResponse,
+      BibleChapterSummary,
+      BibleChapterListResponse,
+      CorpusWorkGroupSummary,
+      CorpusWorkGroupListResponse,
       CorpusWorkOutlineNode,
       CorpusWorkOutlineResponse,
       CorpusWorkUnitResponse,
@@ -336,9 +350,18 @@ describe("@tuke/api-contract", () => {
     // Verify query parameter schemas on CorpusApi endpoints reject malformed ints
     const authorsQuery = Api.groups.corpus.endpoints.authors.query;
     const readScriptureQuery = Api.groups.corpus.endpoints.readScripture.query;
+    const listBibleBooksQuery =
+      Api.groups.corpus.endpoints.listBibleBooks.query;
+    const listBibleChaptersQuery =
+      Api.groups.corpus.endpoints.listBibleChapters.query;
+    const listWorkGroupsQuery =
+      Api.groups.corpus.endpoints.listWorkGroups.query;
     const listWorksQuery = Api.groups.corpus.endpoints.listWorks.query;
     assert.isDefined(authorsQuery);
     assert.isDefined(readScriptureQuery);
+    assert.isDefined(listBibleBooksQuery);
+    assert.isDefined(listBibleChaptersQuery);
+    assert.isDefined(listWorkGroupsQuery);
     assert.isDefined(listWorksQuery);
     assert.throws(() =>
       Schema.decodeUnknownSync(authorsQuery as Schema.Decoder<unknown>)({
@@ -351,9 +374,50 @@ describe("@tuke/api-contract", () => {
       ),
     );
     assert.throws(() =>
+      Schema.decodeUnknownSync(listBibleBooksQuery as Schema.Decoder<unknown>)({
+        limit: "not-an-int",
+      }),
+    );
+    assert.throws(() =>
+      Schema.decodeUnknownSync(
+        listBibleChaptersQuery as Schema.Decoder<unknown>,
+      )({
+        limit: "not-an-int",
+      }),
+    );
+    assert.throws(() =>
+      Schema.decodeUnknownSync(listWorkGroupsQuery as Schema.Decoder<unknown>)({
+        source: "bible",
+      }),
+    );
+    assert.throws(() =>
       Schema.decodeUnknownSync(listWorksQuery as Schema.Decoder<unknown>)({
         limit: "not-an-int",
       }),
+    );
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(listBibleBooksQuery as Schema.Decoder<unknown>)({
+        cursor: "c1",
+        limit: "50",
+      }),
+      { cursor: "c1", limit: 50 },
+    );
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(
+        listBibleChaptersQuery as Schema.Decoder<unknown>,
+      )({
+        cursor: "c2",
+        limit: "200",
+      }),
+      { cursor: "c2", limit: 200 },
+    );
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(listWorkGroupsQuery as Schema.Decoder<unknown>)({
+        source: "ccel",
+        cursor: "c3",
+        limit: "30",
+      }),
+      { source: "ccel", cursor: "c3", limit: 30 },
     );
     assert.deepStrictEqual(
       Schema.decodeUnknownSync(authorsQuery as Schema.Decoder<unknown>)({
@@ -385,6 +449,7 @@ describe("@tuke/api-contract", () => {
         era: "patristic",
         tradition: "western-catholic",
         collection: "",
+        group: "author:Augustine of Hippo",
         q: "confessions",
         cursor: "abc",
         limit: "10",
@@ -395,6 +460,7 @@ describe("@tuke/api-contract", () => {
         era: "patristic",
         tradition: "western-catholic",
         collection: "",
+        group: "author:Augustine of Hippo",
         q: "confessions",
         cursor: "abc",
         limit: 10,
@@ -474,6 +540,21 @@ describe("@tuke/api-contract", () => {
       "/api/corpus/scripture",
     );
     assert.strictEqual(corpusGroup.endpoints.readScripture.error.size, 3);
+    assert.strictEqual(
+      corpusGroup.endpoints.listBibleBooks.path,
+      "/api/corpus/bible/books",
+    );
+    assert.strictEqual(corpusGroup.endpoints.listBibleBooks.error.size, 2);
+    assert.strictEqual(
+      corpusGroup.endpoints.listBibleChapters.path,
+      "/api/corpus/bible/books/:book/chapters",
+    );
+    assert.strictEqual(corpusGroup.endpoints.listBibleChapters.error.size, 3);
+    assert.strictEqual(
+      corpusGroup.endpoints.listWorkGroups.path,
+      "/api/corpus/work-groups",
+    );
+    assert.strictEqual(corpusGroup.endpoints.listWorkGroups.error.size, 2);
     assert.strictEqual(
       corpusGroup.endpoints.listWorks.path,
       "/api/corpus/works",
@@ -1083,6 +1164,43 @@ describe("@tuke/api-contract", () => {
             },
           ],
           [c.CorpusWorkListResponse, { nextCursor: null, works: [sampleWork] }],
+          [
+            c.BibleBookListResponse,
+            {
+              nextCursor: null,
+              books: [
+                {
+                  book: "Ps",
+                  bookName: "Psalms",
+                  ord: 19,
+                  chapterCount: 150,
+                },
+              ],
+            },
+          ],
+          [
+            c.BibleChapterListResponse,
+            {
+              book: "Ps",
+              bookName: "Psalms",
+              nextCursor: null,
+              chapters: [{ chapter: 23, ref: "Ps.23", label: "Psalm 23" }],
+            },
+          ],
+          [
+            c.CorpusWorkGroupListResponse,
+            {
+              nextCursor: "next",
+              groups: [
+                {
+                  key: "author:Augustine of Hippo",
+                  kind: "author" as const,
+                  label: "Augustine of Hippo",
+                  workCount: 3,
+                },
+              ],
+            },
+          ],
           [
             c.CorpusWorkOutlineResponse,
             {

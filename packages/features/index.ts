@@ -17,7 +17,6 @@ export {
 } from "./assistant-desk/AssistantDeskFeature";
 export type {
   CorpusLibraryActions,
-  CorpusLibraryBrowseWork,
   CorpusLibraryContract,
 } from "./corpus-library/CorpusLibraryFeature";
 export {

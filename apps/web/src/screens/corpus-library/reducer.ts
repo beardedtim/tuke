@@ -1,25 +1,33 @@
 import type {
+  BibleBookSummary,
+  BibleChapterSummary,
   CorpusNotesFilter,
   CorpusOverviewResponse,
   CorpusSearchMode,
   CorpusSearchResponse,
+  CorpusWorkGroupSummary,
   CorpusWorkOutlineNode,
+  CorpusWorkSourceKey,
   CorpusWorkSummary,
 } from "@tuke/api-contract";
 import type {
-  CorpusLibraryBrowseWork,
   CorpusSearchHitView,
   CorpusSearchSourceKey,
 } from "@tuke/features";
 import {
+  type BrowsePageSlice,
+  type CorpusBrowseSlices,
+  EMPTY_BROWSE_SLICE,
   type LibraryReaderTarget,
+  resolveActiveBrowseInfo,
   toggleSourceInList,
   updateFacetRecord,
+  workGroupSliceKey,
 } from "./helpers";
 
-export interface CorpusLibraryState {
+export interface CorpusLibraryState extends CorpusBrowseSlices {
   readonly overview: CorpusOverviewResponse | null;
-  readonly browseWorks: readonly CorpusLibraryBrowseWork[];
+  readonly isBootstrapping: boolean;
   readonly query: string;
   readonly selectedSources: readonly CorpusSearchSourceKey[];
   readonly selectedFacets: Readonly<Record<string, string>>;
@@ -40,7 +48,12 @@ export interface CorpusLibraryState {
 
 export const INITIAL_CORPUS_LIBRARY_STATE: CorpusLibraryState = {
   overview: null,
-  browseWorks: [],
+  isBootstrapping: true,
+  expandedBranchIds: [],
+  bibleBooks: EMPTY_BROWSE_SLICE,
+  bibleChaptersByBook: {},
+  workGroupsBySource: {},
+  worksByGroup: {},
   query: "",
   selectedSources: [],
   selectedFacets: {},
@@ -59,13 +72,43 @@ export const INITIAL_CORPUS_LIBRARY_STATE: CorpusLibraryState = {
   readerError: null,
 };
 
+type BrowseSliceEvent<T> =
+  | { readonly status: "started"; readonly append: boolean }
+  | {
+      readonly status: "succeeded";
+      readonly items: readonly T[];
+      readonly nextCursor: string | null;
+      readonly append: boolean;
+    }
+  | { readonly status: "failed"; readonly message: string };
+
 export type CorpusLibraryAction =
   | {
       readonly type: "bootstrapped";
       readonly overview: CorpusOverviewResponse;
-      readonly works: readonly CorpusWorkSummary[];
     }
   | { readonly type: "bootstrapFailed"; readonly message: string }
+  | { readonly type: "browseBranchToggled"; readonly branchId: string }
+  | {
+      readonly type: "bibleBooksBrowse";
+      readonly event: BrowseSliceEvent<BibleBookSummary>;
+    }
+  | {
+      readonly type: "bibleChaptersBrowse";
+      readonly book: string;
+      readonly event: BrowseSliceEvent<BibleChapterSummary>;
+    }
+  | {
+      readonly type: "workGroupsBrowse";
+      readonly source: CorpusWorkSourceKey;
+      readonly event: BrowseSliceEvent<CorpusWorkGroupSummary>;
+    }
+  | {
+      readonly type: "worksGroupBrowse";
+      readonly source: CorpusWorkSourceKey;
+      readonly groupKey: string;
+      readonly event: BrowseSliceEvent<CorpusWorkSummary>;
+    }
   | { readonly type: "queryChanged"; readonly query: string }
   | { readonly type: "authorChanged"; readonly author: string }
   | { readonly type: "sourceToggled"; readonly source: CorpusSearchSourceKey }
@@ -97,6 +140,58 @@ export type CorpusLibraryAction =
       readonly outline?: readonly CorpusWorkOutlineNode[];
     };
 
+function reduceBrowsePageSlice<T>(
+  current: BrowsePageSlice<T>,
+  event: BrowseSliceEvent<T>,
+  getKey: (item: T) => string,
+): BrowsePageSlice<T> {
+  if (event.status === "started") {
+    return {
+      ...current,
+      errorMessage: null,
+      ...(event.append ? { isLoadingMore: true } : { isLoading: true }),
+    };
+  }
+  if (event.status === "failed") {
+    return {
+      ...current,
+      isLoading: false,
+      isLoadingMore: false,
+      errorMessage: event.message,
+    };
+  }
+  if (event.status !== "succeeded") {
+    throw new Error(
+      `Unknown browse event status: ${(event as { readonly status: string }).status}`,
+    );
+  }
+  const nextItems = event.append
+    ? [
+        ...current.items,
+        ...event.items.filter(
+          (item) =>
+            !current.items.some((prev) => getKey(prev) === getKey(item)),
+        ),
+      ]
+    : [...event.items];
+  return {
+    items: nextItems,
+    nextCursor: event.nextCursor,
+    hasLoaded: true,
+    isLoading: false,
+    isLoadingMore: false,
+    errorMessage: null,
+  };
+}
+
+function mergeExpandedBranchIds(
+  current: readonly string[],
+  additions: readonly string[],
+): readonly string[] {
+  const missing = additions.filter((id) => !current.includes(id));
+  return missing.length === 0 ? current : [...current, ...missing];
+}
+
 export function corpusLibraryReducer(
   state: CorpusLibraryState,
   action: CorpusLibraryAction,
@@ -106,16 +201,67 @@ export function corpusLibraryReducer(
       return {
         ...state,
         overview: action.overview,
-        browseWorks: action.works.map((w) => ({
-          source: w.source,
-          workId: w.workId,
-          title: w.title,
-          authorName: w.authorName,
-          collectionName: w.collectionName,
-        })),
+        isBootstrapping: false,
       };
     case "bootstrapFailed":
-      return { ...state, searchError: action.message };
+      return {
+        ...state,
+        isBootstrapping: false,
+        searchError: action.message,
+      };
+    case "browseBranchToggled": {
+      const nextExpanded = state.expandedBranchIds.includes(action.branchId)
+        ? state.expandedBranchIds.filter((id) => id !== action.branchId)
+        : [...state.expandedBranchIds, action.branchId];
+      return { ...state, expandedBranchIds: nextExpanded };
+    }
+    case "bibleBooksBrowse":
+      return {
+        ...state,
+        bibleBooks: reduceBrowsePageSlice(
+          state.bibleBooks,
+          action.event,
+          (item) => item.book,
+        ),
+      };
+    case "bibleChaptersBrowse":
+      return {
+        ...state,
+        bibleChaptersByBook: {
+          ...state.bibleChaptersByBook,
+          [action.book]: reduceBrowsePageSlice(
+            state.bibleChaptersByBook[action.book] ?? EMPTY_BROWSE_SLICE,
+            action.event,
+            (item) => String(item.chapter),
+          ),
+        },
+      };
+    case "workGroupsBrowse":
+      return {
+        ...state,
+        workGroupsBySource: {
+          ...state.workGroupsBySource,
+          [action.source]: reduceBrowsePageSlice(
+            state.workGroupsBySource[action.source] ?? EMPTY_BROWSE_SLICE,
+            action.event,
+            (item) => item.key,
+          ),
+        },
+      };
+    case "worksGroupBrowse": {
+      const key = workGroupSliceKey(action.source, action.groupKey);
+      return {
+        ...state,
+        worksByGroup: {
+          ...state.worksByGroup,
+          [key]: reduceBrowsePageSlice(
+            state.worksByGroup[key] ?? EMPTY_BROWSE_SLICE,
+            action.event,
+            (item) => `${item.source}:${item.workId}`,
+          ),
+        },
+      };
+    }
     case "queryChanged":
       return { ...state, query: action.query };
     case "authorChanged":
@@ -213,13 +359,19 @@ export function corpusLibraryReducer(
         readerError: null,
         ...(action.clearOutline ? { outlineNodes: [] } : {}),
       };
-    case "readerLoaded":
+    case "readerLoaded": {
+      const activeInfo = resolveActiveBrowseInfo(action.target);
       return {
         ...state,
         readerTarget: action.target,
         isLoadingReader: false,
+        expandedBranchIds: mergeExpandedBranchIds(
+          state.expandedBranchIds,
+          activeInfo?.ancestorBranchIds ?? [],
+        ),
         ...(action.outline ? { outlineNodes: action.outline } : {}),
       };
+    }
     case "readerFailed":
       return {
         ...state,

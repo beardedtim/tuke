@@ -226,7 +226,8 @@ function makeSpanCollector() {
     spans
       .filter((s) => s.name.endsWith("searchPassages"))
       .map((s) => Object.fromEntries(s.attributes.entries()));
-  return { tracer, searchAttrs };
+  const spanNames = () => spans.map((s) => s.name);
+  return { tracer, searchAttrs, spanNames };
 }
 
 function makeEmbedderLayer(
@@ -234,6 +235,24 @@ function makeEmbedderLayer(
   profile: EmbeddingProfile = TEST_PROFILE,
 ) {
   return Layer.succeed(CorpusEmbedder, CorpusEmbedder.of({ profile, embed }));
+}
+
+function bibleTranslationValues(overview: {
+  readonly sources: ReadonlyArray<{
+    readonly key: string;
+    readonly filters: ReadonlyArray<{
+      readonly key: string;
+      readonly values: ReadonlyArray<{
+        readonly key: string;
+        readonly name: string;
+        readonly count: number;
+      }>;
+    }>;
+  }>;
+}) {
+  return overview.sources
+    .find((s) => s.key === "bible")
+    ?.filters.find((f) => f.key === "translation")?.values;
 }
 
 function encodeOffset(offset: number): string {
@@ -2948,6 +2967,959 @@ describe("CorpusService.layerPg", () => {
         });
         assert.strictEqual(rrfSingle.res.total, 3);
         assert.strictEqual(rrfSingle.res.nextCursor, encodeOffset(1));
+      }),
+  );
+});
+
+function makeAnonymousWorkRow(
+  externalId: string,
+  title: string,
+  authorId: string,
+  passageCount: number,
+) {
+  return {
+    source: "ccel",
+    external_id: externalId,
+    title,
+    collection: "",
+    collection_name: "",
+    author_id: authorId,
+    author_name: "Anonymous",
+    credit: "anonymous",
+    era: null,
+    traditions: [],
+    passage_count: passageCount,
+  };
+}
+
+describe("CorpusService browse endpoints", () => {
+  const BROWSE_SEED: MemoryCorpusSeed = {
+    documents: [
+      {
+        source: "bible",
+        workId: "NIV/1Chr.10",
+        title: "1 Chronicles 10",
+        collection: "NIV",
+        collectionName: "New International Version",
+        units: [
+          {
+            unitKey: "1Chr.10",
+            kind: "chapter",
+            title: "1 Chronicles 10",
+            sectionPath: ["1 Chronicles 10"],
+            blocks: [],
+          },
+        ],
+        passages: [
+          {
+            id: UUID_1,
+            kind: "text",
+            unitKey: "1Chr.10",
+            ref: "1Chr.10.1",
+            sectionPath: ["1 Chronicles 10"],
+            body: "ch 10",
+          },
+        ],
+      },
+      {
+        source: "bible",
+        workId: "NRSVUE/1Chr.10",
+        title: "1 Chronicles 10",
+        collection: "NRSVUE",
+        collectionName: "NRSVUE",
+        units: [
+          {
+            unitKey: "1Chr.10",
+            kind: "chapter",
+            title: "1 Chronicles 10",
+            sectionPath: ["1 Chronicles 10"],
+            blocks: [],
+          },
+        ],
+        passages: [
+          {
+            id: UUID_2,
+            kind: "text",
+            unitKey: "1Chr.10",
+            ref: "1Chr.10.1",
+            sectionPath: ["1 Chronicles 10"],
+            body: "ch 10 nrsv",
+          },
+        ],
+      },
+      {
+        source: "bible",
+        workId: "CEB/1Chr.2",
+        title: "1 Chronicles 2",
+        collection: "CEB",
+        collectionName: "CEB",
+        units: [
+          {
+            unitKey: "1Chr.2",
+            kind: "chapter",
+            title: "1 Chronicles 2",
+            sectionPath: ["1 Chronicles 2"],
+            blocks: [],
+          },
+        ],
+        passages: [
+          {
+            id: UUID_3,
+            kind: "text",
+            unitKey: "1Chr.2",
+            ref: "1Chr.2.1",
+            sectionPath: ["1 Chronicles 2"],
+            body: "ch 2",
+          },
+        ],
+      },
+      {
+        source: "bible",
+        workId: "CEB/1Chr.1",
+        title: "1 Chronicles 1",
+        collection: "CEB",
+        collectionName: "CEB",
+        units: [
+          {
+            unitKey: "1Chr.1",
+            kind: "chapter",
+            title: "1 Chronicles 1",
+            sectionPath: ["1 Chronicles 1"],
+            blocks: [],
+          },
+        ],
+        passages: [],
+      },
+      {
+        source: "bible",
+        workId: "WEB/Ps.23",
+        title: "Psalm 23",
+        collection: "WEB",
+        collectionName: "WEB",
+        units: [
+          {
+            unitKey: "Ps.23",
+            kind: "chapter",
+            title: "Psalm 23",
+            sectionPath: ["Psalm 23"],
+            blocks: [],
+          },
+        ],
+        passages: [],
+      },
+      {
+        source: "bible",
+        workId: "WEB/Gen.1",
+        title: "Genesis 1",
+        collection: "WEB",
+        collectionName: "WEB",
+        units: [
+          {
+            unitKey: "Gen.1",
+            kind: "chapter",
+            title: "Genesis 1",
+            sectionPath: ["Genesis 1"],
+            blocks: [],
+          },
+        ],
+        passages: [],
+      },
+      {
+        source: "bible",
+        workId: "WEB/Rev.22",
+        title: "Revelation 22",
+        collection: "WEB",
+        collectionName: "WEB",
+        units: [
+          {
+            unitKey: "Rev.22",
+            kind: "chapter",
+            title: "Revelation 22",
+            sectionPath: ["Revelation 22"],
+            blocks: [],
+          },
+        ],
+        passages: [],
+      },
+      {
+        source: "bible",
+        workId: "WEB/UnknownBook.1",
+        title: "Unknown",
+        collection: "WEB",
+        collectionName: "WEB",
+        units: [
+          {
+            unitKey: "BadRef",
+            kind: "chapter",
+            title: "Bad",
+            sectionPath: [],
+            blocks: [],
+          },
+        ],
+        passages: [
+          {
+            id: UUID_NOTE,
+            kind: "text",
+            unitKey: null,
+            ref: null,
+            sectionPath: [],
+            body: "ignored",
+          },
+        ],
+      },
+      {
+        source: "bible",
+        workId: "WEB/Gen.0",
+        title: "Genesis 0",
+        collection: "WEB",
+        collectionName: "WEB",
+        units: [],
+        passages: [],
+      },
+      {
+        source: "ccel",
+        workId: "schaff/anf01",
+        title: "ANF Vol 1",
+        authorId: "schaff",
+        authorName: "Philip Schaff",
+        credit: "mixed",
+        units: [],
+        passages: [],
+      },
+      {
+        source: "ccel",
+        workId: "anonymous/bcf",
+        title: "London Baptist Confession",
+        authorId: "anonymous",
+        authorName: "Anonymous",
+        credit: "anonymous",
+        units: [],
+        passages: [],
+      },
+      {
+        source: "ccel",
+        workId: "anonymous2/cloud",
+        title: "The Cloud of Unknowing",
+        authorId: "anonymous2",
+        authorName: "Anonymous",
+        credit: "anonymous",
+        units: [],
+        passages: [],
+      },
+      {
+        source: "ccel",
+        workId: "idonly/work",
+        title: "ID Only Work",
+        authorId: "id_only",
+        authorName: "  ",
+        credit: "single",
+        units: [],
+        passages: [],
+      },
+      {
+        source: "sefaria",
+        workId: "berakhot",
+        title: "Berakhot",
+        collection: "bavli",
+        collectionName: "Babylonian Talmud",
+        units: [],
+        passages: [],
+      },
+      {
+        source: "sefaria",
+        workId: "pirkei-avot",
+        title: "Pirkei Avot",
+        collection: "mishnah",
+        collectionName: "Mishnah",
+        units: [],
+        passages: [],
+      },
+      {
+        source: "pseudepigrapha",
+        workId: "1-enoch",
+        title: "1 Enoch",
+        collection: "pseudepigrapha",
+        collectionName: "Old Testament Pseudepigrapha",
+        units: [],
+        passages: [],
+      },
+      {
+        source: "sefaria",
+        workId: "uncollected",
+        title: "Uncollected Tract",
+        collection: "",
+        collectionName: "",
+        units: [],
+        passages: [],
+      },
+      {
+        source: "sefaria",
+        workId: "fallback-name",
+        title: "Fallback Name Tract",
+        collection: "raw-col",
+        collectionName: "",
+        units: [],
+        passages: [],
+      },
+    ],
+  };
+
+  it.effect(
+    "orders Bible books canonically, deduplicates chapters numerically, and groups all CCEL/Sefaria/Pseudepigrapha works in memory",
+    () =>
+      Effect.gen(function* () {
+        const collector = makeSpanCollector();
+        const svc = yield* CorpusService;
+
+        const allBooks = yield* svc
+          .listBibleBooks()
+          .pipe(Effect.withTracer(collector.tracer));
+        assert.deepStrictEqual(
+          allBooks.books.map((b) => ({ book: b.book, count: b.chapterCount })),
+          [
+            { book: "Gen", count: 1 },
+            { book: "1Chr", count: 3 },
+            { book: "Ps", count: 1 },
+            { book: "Rev", count: 1 },
+          ],
+        );
+        assert.isNull(allBooks.nextCursor);
+
+        const page1Books = yield* svc.listBibleBooks({ limit: 2 });
+        assert.deepStrictEqual(
+          page1Books.books.map((b) => b.book),
+          ["Gen", "1Chr"],
+        );
+        assert.isString(page1Books.nextCursor);
+        const page2Books = yield* svc.listBibleBooks({
+          limit: 2,
+          ...(page1Books.nextCursor ? { cursor: page1Books.nextCursor } : {}),
+        });
+        assert.deepStrictEqual(
+          page2Books.books.map((b) => b.book),
+          ["Ps", "Rev"],
+        );
+        assert.isNull(page2Books.nextCursor);
+
+        const chrChapters = yield* svc
+          .listBibleChapters("1Chr")
+          .pipe(Effect.withTracer(collector.tracer));
+        assert.strictEqual(chrChapters.book, "1Chr");
+        assert.strictEqual(chrChapters.bookName, "1 Chronicles");
+        assert.deepStrictEqual(
+          chrChapters.chapters.map((c) => c.label),
+          ["1 Chronicles 1", "1 Chronicles 2", "1 Chronicles 10"],
+        );
+        assert.deepStrictEqual(
+          chrChapters.chapters.map((c) => c.ref),
+          ["1Chr.1", "1Chr.2", "1Chr.10"],
+        );
+
+        const psChapters = yield* svc.listBibleChapters("Psalms", { limit: 1 });
+        assert.strictEqual(psChapters.chapters[0]?.label, "Psalm 23");
+        assert.isNull(psChapters.nextCursor);
+
+        const chrPage1 = yield* svc.listBibleChapters("1Chr", { limit: 2 });
+        assert.deepStrictEqual(
+          chrPage1.chapters.map((c) => c.chapter),
+          [1, 2],
+        );
+        assert.isString(chrPage1.nextCursor);
+
+        const unknownBook = yield* svc
+          .listBibleChapters("  NopeBook  ")
+          .pipe(Effect.flip);
+        assert.strictEqual(unknownBook._tag, "CorpusItemNotFoundError");
+        if (unknownBook._tag === "CorpusItemNotFoundError") {
+          assert.strictEqual(unknownBook.kind, "book");
+          assert.strictEqual(unknownBook.identifier, "NopeBook");
+          assert.strictEqual(
+            unknownBook.message,
+            'Unknown Bible book "  NopeBook  ".',
+          );
+        }
+
+        const emptyBook = yield* svc
+          .listBibleChapters("Matt")
+          .pipe(Effect.flip);
+        assert.strictEqual(emptyBook._tag, "CorpusItemNotFoundError");
+        if (emptyBook._tag === "CorpusItemNotFoundError") {
+          assert.strictEqual(emptyBook.kind, "book");
+          assert.strictEqual(emptyBook.identifier, "Matt");
+          assert.strictEqual(
+            emptyBook.message,
+            'No indexed chapters found for "Matthew".',
+          );
+        }
+
+        const badCursor = yield* svc
+          .listBibleBooks({ cursor: "bad!" })
+          .pipe(Effect.flip);
+        assertQueryErrorCode(badCursor, "invalid_cursor");
+
+        const ccelGroups = yield* svc
+          .listWorkGroups({ source: "ccel" })
+          .pipe(Effect.withTracer(collector.tracer));
+        assert.includeMembers(collector.spanNames(), [
+          "CorpusService.memory.listBibleBooks",
+          "CorpusService.memory.listBibleChapters",
+          "CorpusService.memory.listWorkGroups",
+        ]);
+        assert.deepStrictEqual(ccelGroups.groups, [
+          {
+            key: "author:Anonymous",
+            kind: "author",
+            label: "Anonymous",
+            workCount: 2,
+          },
+          {
+            key: "author-id:id_only",
+            kind: "author",
+            label: "id_only",
+            workCount: 1,
+          },
+          {
+            key: "author:Philip Schaff",
+            kind: "author",
+            label: "Philip Schaff",
+            workCount: 1,
+          },
+        ]);
+
+        const ccelGroupsPaged = yield* svc.listWorkGroups({
+          source: "ccel",
+          limit: 1,
+        });
+        assert.strictEqual(ccelGroupsPaged.groups.length, 1);
+        assert.isString(ccelGroupsPaged.nextCursor);
+
+        const anonWorks = yield* svc.listWorks({
+          source: "ccel",
+          group: "author:Anonymous",
+        });
+        assert.deepStrictEqual(
+          anonWorks.works.map((w) => w.workId),
+          ["anonymous/bcf", "anonymous2/cloud"],
+        );
+        assert.deepStrictEqual(
+          (yield* svc.listWorks({
+            source: "ccel",
+            group: "author-id:id_only",
+          })).works.map((w) => w.workId),
+          ["idonly/work"],
+        );
+        assert.deepStrictEqual(
+          (yield* svc.listWorks({
+            source: "sefaria",
+            group: "collection:  bavli  ",
+          })).works.map((w) => w.workId),
+          ["berakhot"],
+        );
+
+        const sefariaGroups = yield* svc.listWorkGroups({ source: "sefaria" });
+        assert.deepStrictEqual(
+          sefariaGroups.groups.map((g) => ({ key: g.key, label: g.label })),
+          [
+            { key: "collection:bavli", label: "Babylonian Talmud" },
+            { key: "collection:", label: "General" },
+            { key: "collection:mishnah", label: "Mishnah" },
+            { key: "collection:raw-col", label: "raw-col" },
+          ],
+        );
+
+        const pseudoGroups = yield* svc.listWorkGroups({
+          source: "pseudepigrapha",
+        });
+        assert.deepStrictEqual(pseudoGroups.groups, [
+          {
+            key: "collection:pseudepigrapha",
+            kind: "collection",
+            label: "Old Testament Pseudepigrapha",
+            workCount: 1,
+          },
+        ]);
+
+        const badAuthorGroup = yield* svc
+          .listWorks({ group: "author:   " })
+          .pipe(Effect.flip);
+        assertQueryErrorCode(badAuthorGroup, "invalid_value");
+        if (badAuthorGroup._tag === "InvalidCorpusQueryError") {
+          assert.strictEqual(
+            badAuthorGroup.message,
+            'Invalid work group "author:   ".',
+          );
+        }
+        const badAuthorIdGroup = yield* svc
+          .listWorks({ group: "author-id:  " })
+          .pipe(Effect.flip);
+        assertQueryErrorCode(badAuthorIdGroup, "invalid_value");
+        if (badAuthorIdGroup._tag === "InvalidCorpusQueryError") {
+          assert.strictEqual(
+            badAuthorIdGroup.message,
+            'Invalid work group "author-id:  ".',
+          );
+        }
+        const badPrefixGroup = yield* svc
+          .listWorks({ group: "badprefix:foo" })
+          .pipe(Effect.flip);
+        assertQueryErrorCode(badPrefixGroup, "invalid_value");
+        if (badPrefixGroup._tag === "InvalidCorpusQueryError") {
+          assert.strictEqual(
+            badPrefixGroup.message,
+            'Invalid work group "badprefix:foo".',
+          );
+        }
+      }).pipe(Effect.provide(CorpusService.layerMemory(BROWSE_SEED))),
+  );
+
+  it.effect(
+    "extracts memory Bible chapters from workId/unitKey/passage refs, ignores malformed refs, and sorts groups case-insensitively",
+    () =>
+      Effect.gen(function* () {
+        const svc = yield* CorpusService;
+
+        const overview = yield* svc.describeCorpus();
+        assert.deepStrictEqual(bibleTranslationValues(overview), [
+          { key: "CEB", name: "CEB", count: 1 },
+          { key: "WEB", name: "World English Bible", count: 2 },
+        ]);
+
+        const books = yield* svc.listBibleBooks();
+        assert.deepStrictEqual(
+          books.books.map((b) => ({ book: b.book, count: b.chapterCount })),
+          [
+            { book: "Exod", count: 1 },
+            { book: "1Chr", count: 3 },
+            { book: "Ps", count: 1 },
+          ],
+        );
+        const chr = yield* svc.listBibleChapters("1Chr");
+        assert.deepStrictEqual(
+          chr.chapters.map((c) => c.chapter),
+          [1, 2, 10],
+        );
+
+        const groups = yield* svc.listWorkGroups({ source: "ccel" });
+        assert.deepStrictEqual(
+          groups.groups.map((g) => ({ key: g.key, label: g.label })),
+          [
+            { key: "author:abelard", label: "abelard" },
+            { key: "collection:a", label: "Alpha" },
+            { key: "collection:z", label: "alpha" },
+            { key: "author:Bernard", label: "Bernard" },
+            { key: "author-id:trim-id", label: "trim-id" },
+            { key: "collection:trim-col", label: "Trimmed Col" },
+          ],
+        );
+      }).pipe(
+        Effect.provide(
+          CorpusService.layerMemory({
+            documents: [
+              {
+                source: "bible",
+                workId: "WEB/1Chr.10",
+                title: "1Chr 10",
+                collection: "WEB",
+                collectionName: "World English Bible",
+                units: [
+                  {
+                    unitKey: "1Chr.2.4",
+                    kind: "chapter",
+                    title: "2",
+                    sectionPath: ["2"],
+                    blocks: [],
+                  },
+                  {
+                    unitKey: "Ps",
+                    kind: "chapter",
+                    title: "no-chapter",
+                    sectionPath: [],
+                    blocks: [],
+                  },
+                  {
+                    unitKey: "NoDot",
+                    kind: "chapter",
+                    title: "bad",
+                    sectionPath: [],
+                    blocks: [],
+                  },
+                  {
+                    unitKey: ".1",
+                    kind: "chapter",
+                    title: "leading-dot",
+                    sectionPath: [],
+                    blocks: [],
+                  },
+                  {
+                    unitKey: "1Chr.0",
+                    kind: "chapter",
+                    title: "zero",
+                    sectionPath: [],
+                    blocks: [],
+                  },
+                  {
+                    unitKey: "1Chr.abc",
+                    kind: "chapter",
+                    title: "nan",
+                    sectionPath: [],
+                    blocks: [],
+                  },
+                  {
+                    unitKey: "/Ps.0",
+                    kind: "chapter",
+                    title: "slash-zero",
+                    sectionPath: [],
+                    blocks: [],
+                  },
+                ],
+                passages: [
+                  {
+                    id: UUID_1,
+                    kind: "text",
+                    unitKey: "u",
+                    ref: "1Chr.1",
+                    sectionPath: [],
+                    body: "text",
+                  },
+                  {
+                    id: UUID_2,
+                    kind: "text",
+                    unitKey: "u",
+                    ref: "WEB/Ps.23.1",
+                    sectionPath: [],
+                    body: "text",
+                  },
+                ],
+              },
+              {
+                source: "bible",
+                workId: "Exod.3",
+                title: "Exod 3",
+                collection: "CEB",
+                collectionName: "",
+                units: [],
+                passages: [
+                  {
+                    id: UUID_3,
+                    kind: "text",
+                    unitKey: "u",
+                    ref: "CEB/Exod.3.1",
+                    sectionPath: [],
+                    body: "text",
+                  },
+                ],
+              },
+              {
+                source: "sefaria",
+                workId: "avot",
+                title: "Avot",
+                collection: "mishnah",
+                collectionName: "Mishnah",
+                units: [],
+                passages: [
+                  {
+                    id: UUID_NOTE,
+                    kind: "text",
+                    unitKey: "u",
+                    ref: "Avot 1:1",
+                    sectionPath: [],
+                    body: "text",
+                  },
+                ],
+              },
+              {
+                source: "ccel",
+                workId: "Matt.5",
+                title: "Ignored non-bible",
+                authorId: "bernard",
+                authorName: "Bernard",
+                units: [
+                  {
+                    unitKey: "Matt.5",
+                    kind: "chapter",
+                    title: "ignored",
+                    sectionPath: [],
+                    blocks: [],
+                  },
+                ],
+                passages: [],
+              },
+              {
+                source: "ccel",
+                workId: "z/alpha",
+                title: "Z Alpha",
+                collection: "z",
+                collectionName: "alpha",
+                units: [],
+                passages: [],
+              },
+              {
+                source: "ccel",
+                workId: "a/alpha",
+                title: "A Alpha",
+                collection: "a",
+                collectionName: "Alpha",
+                units: [],
+                passages: [],
+              },
+              {
+                source: "ccel",
+                workId: "abelard/w",
+                title: "A",
+                authorId: "abelard",
+                authorName: "abelard",
+                units: [],
+                passages: [],
+              },
+              {
+                source: "ccel",
+                workId: "trim-id/w",
+                title: "T",
+                authorId: "  trim-id  ",
+                authorName: "  ",
+                units: [],
+                passages: [],
+              },
+              {
+                source: "ccel",
+                workId: "trim-col/w",
+                title: "C",
+                collection: "  trim-col  ",
+                collectionName: "  Trimmed Col  ",
+                units: [],
+                passages: [],
+              },
+            ],
+          }),
+        ),
+      ),
+  );
+
+  it.effect(
+    "queries Postgres cleanly for listBibleBooks, listBibleChapters, listWorkGroups, and group-filtered listWorks",
+    () =>
+      Effect.gen(function* () {
+        const fake = makeFakeSqlLayer((sql, params) => {
+          if (sql.includes("GROUP BY d.source, p.editorial")) {
+            return Effect.succeed([
+              {
+                source: "biblegateway",
+                editorial: false,
+                era: null,
+                traditions: [],
+                collection: "NRSVUE",
+                collection_name: "New Revised Standard Version Updated Edition",
+                count: 4,
+              },
+              {
+                source: "biblegateway",
+                editorial: false,
+                era: null,
+                traditions: [],
+                collection: "CEB",
+                collection_name: null,
+                count: 2,
+              },
+              {
+                source: "sefaria",
+                editorial: false,
+                era: "to-300",
+                traditions: ["jewish"],
+                collection: "mishnah",
+                collection_name: "Mishnah",
+                count: 3,
+              },
+            ]);
+          }
+          if (sql.includes("GROUP BY work")) {
+            return Effect.succeed([
+              { book: "John", chapter_count: 21 },
+              { book: "1Chr", chapter_count: 29 },
+              { book: "Gen", chapter_count: 50 },
+              { book: "BadBook", chapter_count: 3 },
+              { book: "Ps", chapter_count: 0 },
+            ]);
+          }
+          if (sql.includes("SELECT DISTINCT substring(external_id")) {
+            return Effect.succeed([
+              { chapter: 10 },
+              { chapter: 0 },
+              { chapter: -1 },
+              { chapter: 2 },
+              { chapter: 1 },
+              { chapter: 2 },
+            ]);
+          }
+          if (sql.includes("WITH grouped AS")) {
+            return Effect.succeed([
+              {
+                group_key: "author:Anonymous",
+                group_kind: "author",
+                group_label: "Anonymous",
+                work_count: 2,
+              },
+              {
+                group_key: "collection:bavli",
+                group_kind: "collection",
+                group_label: "Babylonian Talmud",
+                work_count: 50,
+              },
+            ]);
+          }
+          if (sql.includes("BTRIM(author_name) = $2")) {
+            return Effect.succeed([
+              makeAnonymousWorkRow(
+                "anonymous/bcf",
+                "Confession",
+                "anonymous",
+                4,
+              ),
+              makeAnonymousWorkRow(
+                "anonymous2/cloud",
+                "Cloud",
+                "anonymous2",
+                2,
+              ),
+            ]);
+          }
+          if (sql.includes("BTRIM(author_id) = $2")) {
+            assert.strictEqual(params[1], "id_only");
+            return Effect.succeed([
+              makeAnonymousWorkRow("idonly/work", "Id Only", "id_only", 1),
+            ]);
+          }
+          if (sql.includes("BTRIM(collection) = $2")) {
+            assert.strictEqual(params[1], "bavli");
+            return Effect.succeed([
+              makeAnonymousWorkRow("sefaria/berakhot", "Berakhot", "bavli", 3),
+            ]);
+          }
+          return Effect.succeed([]);
+        });
+
+        yield* Effect.gen(function* () {
+          const collector = makeSpanCollector();
+          const service = yield* CorpusService;
+
+          const books = yield* service
+            .listBibleBooks({ limit: 100 })
+            .pipe(Effect.withTracer(collector.tracer));
+          assert.deepStrictEqual(
+            books.books.map((b) => b.book),
+            ["Gen", "1Chr", "John"],
+          );
+          const booksSql =
+            fake.queries.find((q) => q.sql.includes("GROUP BY work"))?.sql ??
+            "";
+          assert.include(booksSql, "\\.([0-9]+)$");
+
+          const chapters = yield* service
+            .listBibleChapters("1Chr", { limit: 200 })
+            .pipe(Effect.withTracer(collector.tracer));
+          assert.deepStrictEqual(
+            chapters.chapters.map((c) => c.label),
+            ["1 Chronicles 1", "1 Chronicles 2", "1 Chronicles 10"],
+          );
+          const chaptersQuery = fake.queries.find((q) =>
+            q.sql.includes("SELECT DISTINCT substring(external_id"),
+          );
+          assert.deepStrictEqual(chaptersQuery?.params, ["1Chr"]);
+
+          const groups = yield* service
+            .listWorkGroups({ source: "ccel", limit: 1 })
+            .pipe(Effect.withTracer(collector.tracer));
+          assert.strictEqual(groups.groups.length, 1);
+          assert.strictEqual(groups.groups[0]?.kind, "author");
+          assert.strictEqual(groups.groups[0]?.workCount, 2);
+          assert.isString(groups.nextCursor);
+          const groupQuery = fake.queries.find((q) =>
+            q.sql.includes("WITH grouped AS"),
+          );
+          assert.deepStrictEqual(groupQuery?.params, ["ccel", 2, 0]);
+          assert.includeMembers(collector.spanNames(), [
+            "CorpusService.listBibleBooks",
+            "CorpusService.listBibleChapters",
+            "CorpusService.listWorkGroups",
+          ]);
+
+          // Exact boundary: rows.length === limit -> nextCursor is null
+          const exactGroups = yield* service.listWorkGroups({
+            source: "ccel",
+            limit: 2,
+          });
+          assert.strictEqual(exactGroups.groups.length, 2);
+          assert.strictEqual(exactGroups.groups[1]?.kind, "collection");
+          assert.isNull(exactGroups.nextCursor);
+          const exactOffsetGroups = yield* service.listWorkGroups({
+            source: "ccel",
+            limit: 1,
+            cursor: encodeOffset(1),
+          });
+          assert.strictEqual(exactOffsetGroups.nextCursor, encodeOffset(2));
+
+          const anon = yield* service.listWorks({
+            source: "ccel",
+            group: "author:Anonymous",
+            era: "patristic",
+            tradition: "latin",
+            query: "  grace  ",
+            limit: 1,
+          });
+          assert.strictEqual(anon.works.length, 1);
+          assert.strictEqual(anon.works[0]?.workId, "anonymous/bcf");
+          assert.isString(anon.nextCursor);
+          const anonQuery = fake.queries.find((q) =>
+            q.sql.includes("BTRIM(author_name) = $2"),
+          );
+          assert.deepStrictEqual(anonQuery?.params, [
+            "ccel",
+            "Anonymous",
+            "patristic",
+            "latin",
+            "grace",
+            2,
+            0,
+          ]);
+
+          const idOnly = yield* service.listWorks({
+            source: "ccel",
+            group: "author-id:id_only",
+            query: "   ",
+          });
+          assert.strictEqual(idOnly.works.length, 1);
+          assert.isNull(idOnly.nextCursor);
+          const idOnlyQuery = fake.queries.find((q) =>
+            q.sql.includes("BTRIM(author_id) = $2"),
+          );
+          assert.deepStrictEqual(idOnlyQuery?.params, [
+            "ccel",
+            "id_only",
+            null,
+            null,
+            null,
+            26,
+            0,
+          ]);
+
+          const col = yield* service.listWorks({
+            source: "sefaria",
+            group: "collection:bavli",
+          });
+          assert.strictEqual(col.works.length, 1);
+          assert.isNull(col.nextCursor);
+
+          const overview = yield* service.describeCorpus();
+          assert.deepStrictEqual(bibleTranslationValues(overview), [
+            { key: "CEB", name: "CEB", count: 2 },
+            {
+              key: "NRSVUE",
+              name: "New Revised Standard Version Updated Edition",
+              count: 4,
+            },
+          ]);
+        }).pipe(
+          Effect.provide(CorpusService.layerPg.pipe(Layer.provide(fake.layer))),
+        );
       }),
   );
 });

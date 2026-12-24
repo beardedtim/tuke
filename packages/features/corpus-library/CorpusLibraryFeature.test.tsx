@@ -22,16 +22,43 @@ function makeBaseContract(
   overrides: Partial<CorpusLibraryContract> = {},
 ): CorpusLibraryContract {
   return {
-    browseWorks: [
+    browseTree: [
       {
-        source: "ccel",
-        workId: "augustine-confessions",
-        title: "Confessions",
-        authorName: "Augustine of Hippo",
-        collectionName: "Nicene Fathers",
+        kind: "branch",
+        id: "source:ccel",
+        label: "Christian Classics",
+        count: 1,
+        isExpanded: true,
+        children: [
+          {
+            kind: "branch",
+            id: "group:ccel:author:Augustine of Hippo",
+            label: "Augustine of Hippo",
+            count: 1,
+            isExpanded: true,
+            hasMore: true,
+            children: [
+              {
+                kind: "leaf",
+                id: "work:ccel:augustine-confessions",
+                label: "Confessions",
+                isActive: true,
+              },
+            ],
+          },
+          {
+            kind: "branch",
+            id: "group:ccel:author:Broken",
+            label: "Broken group",
+            isExpanded: true,
+            errorMessage: "Failed to load works.",
+            children: [],
+          },
+        ],
       },
     ],
-    activeWorkKey: "ccel:augustine-confessions",
+    activeBrowseLeafId: "work:ccel:augustine-confessions",
+    isBrowseLoading: false,
     search: {
       indexed: true,
       isLoading: false,
@@ -98,6 +125,12 @@ function makeBaseContract(
           label: "Book I, Chapter 1",
           depth: 0,
         },
+        {
+          id: "book-1-ch-2",
+          parentId: null,
+          label: "Book I, Chapter 2",
+          depth: 0,
+        },
       ],
       activeOutlineId: "book-1-ch-1",
       isLoading: false,
@@ -111,7 +144,10 @@ function makeBaseContract(
 function makeActions(calls: string[]): CorpusLibraryActions {
   const push = (label: string) => () => calls.push(label);
   return {
-    openWork: (source, workId) => calls.push(`work:${source}:${workId}`),
+    toggleBrowseBranch: (id) => calls.push(`toggle:${id}`),
+    selectBrowseLeaf: (id) => calls.push(`leaf:${id}`),
+    loadMoreBrowseBranch: (id) => calls.push(`loadMore:${id}`),
+    retryBrowseBranch: (id) => calls.push(`retry:${id}`),
     openSessions: push("openSessions"),
     openJournals: push("openJournals"),
     openAdmin: push("openAdmin"),
@@ -165,7 +201,7 @@ describe("CorpusLibraryFeature", () => {
     );
   });
 
-  it("renders desktop split search + reader layout with navigation and passes axe", async () => {
+  it("renders desktop browse tree, collapsible search rail, reader outline, and passes axe in light and dark themes", async () => {
     await page.viewport(1280, 800);
     const calls: string[] = [];
     const screen = await renderLibrary(calls);
@@ -180,21 +216,27 @@ describe("CorpusLibraryFeature", () => {
       .element(screen.getByRole("button", { name: "Journals" }))
       .not.toHaveAttribute("aria-current", "page");
     await expect
-      .element(
-        screen.getByRole("button", { name: /Confessions Augustine of Hippo/u }),
-      )
+      .element(screen.getByRole("navigation", { name: "Collections" }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Confessions" }))
       .toHaveAttribute("aria-current", "true");
     await expect
       .element(screen.getByText("Thou hast made us for thyself, O Lord."))
       .toBeVisible();
 
+    // Browse tree interactions
+    await userEvent.click(screen.getByRole("button", { name: "Confessions" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: /Augustine of Hippo/u }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
     await userEvent.click(screen.getByRole("button", { name: "Sessions" }));
     await userEvent.click(screen.getByRole("button", { name: "Journals" }));
     await userEvent.click(
       screen.getByRole("button", { name: "System health" }),
-    );
-    await userEvent.click(
-      screen.getByRole("button", { name: /Confessions Augustine of Hippo/u }),
     );
     await userEvent.click(screen.getByRole("button", { name: "Read" }));
     await userEvent.click(
@@ -204,6 +246,9 @@ describe("CorpusLibraryFeature", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Book I, Chapter 1" }),
     );
+    expect(
+      screen.getByRole("button", { name: "Filters" }).query(),
+    ).not.toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Filters" }));
     await userEvent.click(
       screen.getByRole("button", { name: "Christian Classics" }),
@@ -222,10 +267,13 @@ describe("CorpusLibraryFeature", () => {
 
     expect(calls).toEqual(
       expect.arrayContaining([
+        "leaf:work:ccel:augustine-confessions",
+        "toggle:group:ccel:author:Augustine of Hippo",
+        "loadMore:group:ccel:author:Augustine of Hippo",
+        "retry:group:ccel:author:Broken",
         "openSessions",
         "openJournals",
         "openAdmin",
-        "work:ccel:augustine-confessions",
         "hit:h1",
         "openInSession",
         "next",
@@ -237,16 +285,48 @@ describe("CorpusLibraryFeature", () => {
       ]),
     );
 
-    const results = await axe.run(screen.container);
-    expect(results.violations).toEqual([]);
+    const lightResults = await axe.run(screen.container);
+    expect(lightResults.violations).toEqual([]);
+
+    // Collapse search panel, check reader room & dark theme axe audit, then expand back
+    expect(
+      screen.getByRole("button", { name: "Collapse search" }).query(),
+    ).not.toBeNull();
+    const collapseBtn = screen.getByRole("button", {
+      name: "Collapse search",
+    });
+    await expect.element(collapseBtn).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(collapseBtn);
+    expect(
+      screen.getByRole("textbox", { name: "Search library" }).query(),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Expand search" }).query(),
+    ).not.toBeNull();
+    const expandBtn = screen.getByRole("button", { name: "Expand search" });
+    await expect.element(expandBtn).toHaveAttribute("aria-expanded", "false");
+
+    await userEvent.click(screen.getByRole("button", { name: "Dark mode" }));
+    const darkCollapsedResults = await axe.run(screen.container);
+    expect(darkCollapsedResults.violations).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Light mode" }));
+
+    await userEvent.click(expandBtn);
+    expect(
+      screen.getByRole("textbox", { name: "Search library" }).query(),
+    ).not.toBeNull();
+    await expect
+      .element(screen.getByRole("textbox", { name: "Search library" }))
+      .toHaveValue("restless");
 
     const baseContract = makeBaseContract();
-    // Empty browseWorks & quick-jump + load more + quoteBlock
+    // Empty browseTree, single-section outline hides Contents, quick-jump + load more + translations
     await screen.rerender(
       <TukeStyleProvider>
         <CorpusLibraryContext
           value={makeBaseContract({
-            browseWorks: [],
+            browseTree: [],
+            isBrowseLoading: false,
             search: {
               ...baseContract.search,
               selectedSources: ["ccel"],
@@ -265,6 +345,14 @@ describe("CorpusLibraryFeature", () => {
             },
             reader: {
               ...baseContract.reader,
+              outline: [
+                {
+                  id: "book-1-ch-1",
+                  parentId: null,
+                  label: "Book I, Chapter 1",
+                  depth: 0,
+                },
+              ],
               document: baseContract.reader.document
                 ? {
                     ...baseContract.reader.document,
@@ -290,8 +378,19 @@ describe("CorpusLibraryFeature", () => {
       </TukeStyleProvider>,
     );
 
+    expect(
+      screen.getByRole("navigation", { name: "Contents" }).query(),
+    ).toBeNull();
+    await expect
+      .element(
+        screen.getByText(
+          "Search the library or choose a collection once indexed.",
+        ),
+      )
+      .toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Open passage" }));
     await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await userEvent.click(screen.getByRole("button", { name: "Filters (1)" }));
     await userEvent.click(
       screen.getByRole("button", { name: "Patristic (2)" }),
     );
@@ -319,7 +418,7 @@ describe("CorpusLibraryFeature", () => {
     );
   });
 
-  it("drills down between search and reader on mobile viewports and passes axe", async () => {
+  it("drills down between search, drawer browse tree, and reader on mobile viewports and passes axe", async () => {
     await page.viewport(390, 844);
     const calls: string[] = [];
     const screen = await renderLibrary(calls, {
@@ -329,10 +428,19 @@ describe("CorpusLibraryFeature", () => {
       },
     });
 
-    // Starts in search when no document is active
     await expect
       .element(screen.getByRole("textbox", { name: "Search library" }))
       .toBeVisible();
+
+    // Open mobile drawer and pick a leaf from the browse tree
+    await userEvent.click(screen.getByRole("button", { name: "Library" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confessions" }));
+    expect(calls).toContain("leaf:work:ccel:augustine-confessions");
+    await expect
+      .element(screen.getByRole("button", { name: "Close library menu" }), {
+        timeout: 1000,
+      })
+      .not.toBeInTheDocument();
 
     // Rerendering with an active document switches to reader
     await screen.rerender(
@@ -345,21 +453,33 @@ describe("CorpusLibraryFeature", () => {
       </TukeStyleProvider>,
     );
 
+    const clickBackToSearch = async () => {
+      await expect
+        .element(screen.getByRole("button", { name: "Back to search" }))
+        .toBeVisible();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Back to search" }),
+      );
+    };
+    await clickBackToSearch();
+    // Picking a leaf from the mobile drawer while a document is already open switches back to reader immediately
+    await userEvent.click(screen.getByRole("button", { name: "Library" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confessions" }));
+    expect(
+      screen.getByRole("button", { name: "Back to search" }).query(),
+    ).not.toBeNull();
     await expect
-      .element(screen.getByRole("button", { name: "Back to search" }))
-      .toBeVisible();
+      .element(screen.getByRole("button", { name: "Close library menu" }), {
+        timeout: 1000,
+      })
+      .not.toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "Back to search" }),
     );
     const returnBtn = screen.getByRole("button", { name: "Return to reader" });
     await expect.element(returnBtn).toBeVisible();
     await userEvent.click(returnBtn);
-    await expect
-      .element(screen.getByRole("button", { name: "Back to search" }))
-      .toBeVisible();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Back to search" }),
-    );
+    await clickBackToSearch();
     await userEvent.click(screen.getByRole("button", { name: "Read" }));
     await expect
       .element(screen.getByRole("button", { name: "Back to search" }))

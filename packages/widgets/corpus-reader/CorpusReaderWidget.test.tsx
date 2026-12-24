@@ -150,14 +150,25 @@ describe("CorpusReaderWidget", () => {
     const results = await axe.run(screen.container);
     expect(results.violations).toEqual([]);
 
+    await expect
+      .element(screen.getByRole("navigation", { name: "Contents" }))
+      .toBeVisible();
+
     const baseDoc = makeBaseState().document;
-    // Inline error banner while document is present + canOpenInSession false + empty outline + single translation
+    // Inline error banner while document is present + canOpenInSession false + single-item outline + single translation
     await screen.rerender(
       wrap(
         makeBaseState({
           errorMessage: "Inline warning",
           canOpenInSession: false,
-          outline: [],
+          outline: [
+            {
+              id: "only-unit",
+              parentId: null,
+              label: "Only section",
+              depth: 0,
+            },
+          ],
           document: baseDoc
             ? {
                 ...baseDoc,
@@ -179,6 +190,12 @@ describe("CorpusReaderWidget", () => {
     expect(screen.getByRole("button", { name: "Contents" }).query()).toBeNull();
     expect(
       screen.getByRole("group", { name: "Translations" }).query(),
+    ).toBeNull();
+
+    // Empty outline also omits Contents
+    await screen.rerender(wrap(makeBaseState({ outline: [] })));
+    expect(
+      screen.getByRole("navigation", { name: "Contents" }).query(),
     ).toBeNull();
 
     // Empty, loading, and error states
@@ -221,16 +238,25 @@ describe("CorpusReaderWidget", () => {
     expect(selected).toEqual(["book-1"]);
     await expect.poll(() => screen.getByRole("dialog").query()).toBeNull();
 
-    // Without outline items on mobile, Contents button is omitted
-    await screen.rerender(
+    const renderMobileOutline = (outline: CorpusReaderContract["outline"]) => (
       <TukeStyleProvider>
-        <CorpusReaderContext value={makeBaseState({ outline: [] })}>
+        <CorpusReaderContext value={makeBaseState({ outline })}>
           <CorpusReaderActionsContext value={makeNoopActions()}>
             <CorpusReaderWidget />
           </CorpusReaderActionsContext>
         </CorpusReaderContext>
-      </TukeStyleProvider>,
+      </TukeStyleProvider>
     );
+
+    // Single-section and empty outlines omit the mobile Contents trigger
+    await screen.rerender(
+      renderMobileOutline([
+        { id: "single", parentId: null, label: "Only section", depth: 0 },
+      ]),
+    );
+    expect(screen.getByRole("button", { name: "Contents" }).query()).toBeNull();
+
+    await screen.rerender(renderMobileOutline([]));
     expect(screen.getByRole("button", { name: "Contents" }).query()).toBeNull();
   });
 });

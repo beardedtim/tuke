@@ -93,7 +93,7 @@ export function CorpusReaderWidget() {
   const isDesktop = useIsDesktopViewport();
   const [outlineOpen, setOutlineOpen] = useState(false);
 
-  const hasOutline = state.outline.length > 0;
+  const hasOutline = state.outline.length > 1;
   const doc = state.document;
 
   if (state.isLoading && !doc) {

@@ -1,6 +1,13 @@
 export * from "@chakra-ui/react";
 export { useTheme } from "next-themes";
 export type {
+  BrowseTreeBranchNode,
+  BrowseTreeLeafNode,
+  BrowseTreeNode,
+  BrowseTreeProps,
+} from "./browse-tree/BrowseTree";
+export { BrowseTree } from "./browse-tree/BrowseTree";
+export type {
   FacetFilterBarProps,
   FacetGroup,
   FacetOption,
