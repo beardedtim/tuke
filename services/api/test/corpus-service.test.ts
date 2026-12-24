@@ -128,7 +128,14 @@ const SEED: MemoryCorpusSeed = {
           kind: "chapter",
           title: "Psalm 23",
           sectionPath: ["Psalm 23"],
-          blocks: [{ kind: "poetry", lines: ["The Lord is my shepherd."] }],
+          blocks: [
+            {
+              kind: "poetry",
+              lines: ["The Lord is my shepherd."],
+              ref: "Ps.23.1",
+              label: "Psalm 23:1",
+            },
+          ],
           notes: ["A Psalm of David."],
         },
       ],
@@ -1183,7 +1190,14 @@ describe("CorpusService.layerPg", () => {
           const ch1 = yield* svc.readScripture({ ref: "Genesis 1" });
           assert.strictEqual(ch1.prevChapterRef, null);
           assert.strictEqual(ch1.nextChapterRef, "Gen.2");
-          assert.deepStrictEqual(ch1.verses[0]?.blocks, []);
+          assert.deepStrictEqual(ch1.verses[0]?.blocks, [
+            {
+              kind: "paragraph",
+              text: "In the beginning.",
+              ref: "Gen.1.1",
+              label: "Genesis 1:1",
+            },
+          ]);
           assert.deepStrictEqual(ch1.verses[0]?.footnotes, []);
 
           const missingUnit = yield* svc
@@ -1792,7 +1806,12 @@ describe("CorpusService.layerPg", () => {
 
           const scrPg = yield* pgSvc.readScripture({ ref: "Psalm 23" });
           assert.deepStrictEqual(scrPg.verses[0]?.blocks, [
-            { kind: "paragraph", text: "ok" },
+            {
+              kind: "paragraph",
+              text: "Lord is my shepherd.",
+              ref: "Ps.23.1",
+              label: "Psalm 23:1",
+            },
           ]);
           assert.deepStrictEqual(scrPg.verses[0]?.footnotes, ["fn1"]);
           assert.strictEqual(scrPg.citingClassics[0]?.passageUuid, null);
@@ -2045,7 +2064,14 @@ describe("CorpusService.layerPg", () => {
             ref: "Psalm 23",
             translations: [],
           });
-          assert.deepStrictEqual(scr.verses[0]?.blocks, []);
+          assert.deepStrictEqual(scr.verses[0]?.blocks, [
+            {
+              kind: "paragraph",
+              text: "Shepherd.",
+              ref: "Ps.23.1",
+              label: "Psalm 23:1",
+            },
+          ]);
           assert.deepStrictEqual(scr.verses[0]?.footnotes, []);
           assert.strictEqual(
             precisionFake.queries.find((q) =>

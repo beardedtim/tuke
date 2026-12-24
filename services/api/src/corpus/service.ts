@@ -20,6 +20,7 @@ import {
   HYBRID_DEPTH,
   RRF_K,
 } from "./rrf.ts";
+import { makeScriptureVerseSlicer } from "./scripture-verses.ts";
 import {
   ERAS,
   eraByKey,
@@ -1339,25 +1340,34 @@ function makePgService(
       [parsed.startVerseKey, parsed.endVerseKey],
     );
 
+    const sliceVerse = makeScriptureVerseSlicer();
     return {
       ...buildScriptureHeader(parsed),
       verses: verseRows.map((row) => {
         const path = toStringArray(row.section_path);
-        const blocks = safeParseJsonArray<ReadingBlock>(row.blocks_json);
-        const footnotes = safeParseJsonArray<string>(row.notes_json);
+        const translation = reqString(row.collection);
         const ref = reqString(row.ref);
         const label = reqString(row.label);
         const text = reqString(row.body);
+        const { blocks, footnotes } = sliceVerse({
+          unitScope: JSON.stringify([translation, row.unit_key]),
+          loadUnit: () => ({
+            blocks: safeParseJsonArray<ReadingBlock>(row.blocks_json),
+            notes: safeParseJsonArray<string>(row.notes_json),
+          }),
+          ref,
+          label,
+          text,
+          includeUnreferencedNotes: parsed.isWholeChapter,
+        });
         return {
-          translation: reqString(row.collection),
+          translation,
           translationName: reqString(row.collection_name),
           ref,
           label,
           heading: path[1] ?? "",
           text,
-          blocks: parsed.isWholeChapter
-            ? blocks
-            : [{ kind: "paragraph" as const, text, ref, label }],
+          blocks,
           footnotes,
         };
       }),
@@ -1875,6 +1885,7 @@ function makeMemoryService(seed: MemoryCorpusSeed): CorpusServiceShape {
         : null;
     const verses: ScriptureVerseEntry[] = [];
     const citingClassics: CitingClassicEntry[] = [];
+    const sliceVerse = makeScriptureVerseSlicer();
 
     for (const doc of seed.documents) {
       if (doc.source === "bible") {
@@ -1886,26 +1897,28 @@ function makeMemoryService(seed: MemoryCorpusSeed): CorpusServiceShape {
             p.startVerseKey ?? verseKey(parsed.bookOrd, parsed.startChapter, 1);
           const end = p.endVerseKey ?? start;
           if (start <= parsed.endVerseKey && end >= parsed.startVerseKey) {
-            const unit = doc.units.find((u) => u.unitKey === p.unitKey);
+            const ref = p.ref ?? parsed.osisRef;
+            const label = p.label ?? parsed.displayLabel;
+            const { blocks, footnotes } = sliceVerse({
+              unitScope: JSON.stringify([col, doc.workId, p.unitKey]),
+              loadUnit: () => {
+                const unit = doc.units.find((u) => u.unitKey === p.unitKey);
+                return { blocks: unit?.blocks ?? [], notes: unit?.notes ?? [] };
+              },
+              ref,
+              label,
+              text: p.body,
+              includeUnreferencedNotes: parsed.isWholeChapter,
+            });
             verses.push({
               translation: col,
               translationName: doc.collectionName ?? col,
-              ref: p.ref ?? parsed.osisRef,
-              label: p.label ?? parsed.displayLabel,
+              ref,
+              label,
               heading: p.sectionPath[1] ?? "",
               text: p.body,
-              blocks:
-                parsed.isWholeChapter && unit
-                  ? unit.blocks
-                  : [
-                      {
-                        kind: "paragraph" as const,
-                        text: p.body,
-                        ref: p.ref ?? parsed.osisRef,
-                        label: p.label ?? parsed.displayLabel,
-                      },
-                    ],
-              footnotes: unit?.notes ?? [],
+              blocks,
+              footnotes,
             });
           }
         }

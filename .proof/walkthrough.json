@@ -1,49 +1,122 @@
 {
   "schemaVersion": 1,
-  "treeHash": "1b5bb5b85ab7ae92153a7453609b8905d996283316873784ffd81fd0565c5f69",
-  "generatedAt": "2026-12-24T00:35:00.000Z",
-  "authorSessionId": "40652bed-a62b-4d1d-b3d8-d2907d4a2fc8",
-  "title": "Re-record notes demo against full indexed Bible corpus",
-  "lead": "Re-records notes-demo.mp4 (18s, 456 KB) and notes-demo-preview.webp (1.2 MB) against the full 1,062,078-passage ParadeDB index so Luke 10:38-42 loads cleanly without a scripture lookup error, and updates README.md to match.",
+  "treeHash": "6f85207260a067fd506e883d9f53f93731c1ea798f0dcf23dd8ce1f7fab69cc6",
+  "generatedAt": "2026-12-24T01:31:00.000Z",
+  "authorSessionId": "27396c87-2885-4297-bf68-5a5df07d02c5",
+  "title": "Stop Scripture reads from repeating the chapter once per verse",
+  "lead": "readScripture joined every verse row to the full chapter unit and returned the whole chapter blocks and notes on each verse, so the library reader printed a chapter N times. A new slicer gives each verse only its own blocks and renumbered notes, in both the Postgres and memory services.",
   "attentionItems": [],
   "flow": [
     {
-      "title": "Notes demo recording",
-      "sub": ".docs/assets/videos/notes-demo.mp4",
-      "note": "18s 1280x720 H.264 MP4 with live Together.ai and indexed Luke 10",
+      "title": "Verse rows",
+      "sub": "corpus_passages JOIN corpus_units",
+      "note": "Each verse row carries the whole chapter blocks_json and notes_json",
+      "tone": "warn"
+    },
+    {
+      "title": "Verse slicer",
+      "sub": "scripture-verses.ts",
+      "note": "Indexes each unit once and returns only the blocks for that verse ref",
       "tone": "neutral"
     },
     {
-      "title": "WebP preview",
-      "sub": ".docs/assets/videos/notes-demo-preview.webp",
-      "note": "800px wide 4 fps preview with initial white frame trimmed",
+      "title": "readScripture response",
+      "sub": "service.ts layerPg and layerMemory",
+      "note": "One block per verse, notes renumbered per verse, orphan notes once",
       "tone": "neutral"
     },
     {
-      "title": "README description",
-      "sub": "README.md",
-      "note": "Updates corpus count, removes old caveat, updates duration to 18s",
+      "title": "Library reader",
+      "sub": "corpus-mappers.ts (unchanged)",
+      "note": "Concatenates verse blocks, now without repeats",
       "tone": "neutral"
     }
   ],
   "claims": [
     {
-      "id": "c-notes-demo-clean",
+      "id": "c-no-repeat",
       "status": "verified",
-      "title": "README references the updated Luke 10 notes demo with accurate details",
-      "summary": "Edit 1 updates README.md to note the 1,062,078-passage ParadeDB index, removes the old scripture lookup failure caveat, and updates notes-demo.mp4 duration from 19s to 18s.",
-      "evidenceIds": ["preview:desktop-light-workspace-note"],
-      "chapterId": "ch-readme-update",
-      "proofNote": "Full task verify passed static checks and 14/14 Playwright E2E checks after rebasing onto main (PR #20). The new notes-demo.mp4 and notes-demo-preview.webp were visually inspected frame-by-frame to confirm zero scripture errors and crisp rendering."
+      "title": "Whole-chapter reads return each verse once per translation",
+      "summary": "Edit 10 tests both service layers with chapter units joined onto every verse row and asserts one block per verse and no repeated notes. These tests failed on the old service.ts and pass now.",
+      "evidenceIds": [
+        "test:test/corpus-scripture-verses.test.ts:243",
+        "test:test/corpus-scripture-verses.test.ts:378"
+      ],
+      "chapterId": "ch-wire-services",
+      "proofNote": "The regression tests were run against the original service.ts first and failed (2 of 8), then passed with the fix. A live read of John 3 NIV from the local full corpus returned 36 blocks and 9 notes, down from 36 copies of the 38 block chapter."
+    },
+    {
+      "id": "c-slicer-notes",
+      "status": "verified",
+      "title": "Each verse keeps its own blocks and correctly numbered footnotes",
+      "summary": "Edit 9 adds the slicer. Unit tests cover note renumbering, bad note refs, loading each unit once, the fallback paragraph, and orphan notes attached once per unit.",
+      "evidenceIds": [
+        "test:test/corpus-scripture-verses.test.ts:66",
+        "test:test/corpus-scripture-verses.test.ts:146",
+        "test:test/corpus-scripture-verses.test.ts:121",
+        "test:test/corpus-scripture-verses.test.ts:192"
+      ],
+      "chapterId": "ch-verse-slicer",
+      "proofNote": "Assertions compare exact block and footnote arrays, so a regression in numbering or slicing changes the output. All 93 diff mutants are killed."
+    },
+    {
+      "id": "c-existing-behavior",
+      "status": "verified",
+      "title": "Existing corpus service behavior stays green and the library still renders",
+      "summary": "The full corpus service suite passes after Edits 5 to 8, and desktop plus mobile Playwright library reader checks pass with WCAG audits.",
+      "evidenceIds": [
+        "test:test/corpus-service.test.ts:244",
+        "test:test/corpus-service.test.ts:1565",
+        "audit:axe-desktop-chromium-corpus-library-reader-initial-theme",
+        "audit:axe-mobile-chromium-corpus-library-reader-initial-theme",
+        "preview:desktop-light-corpus-library"
+      ],
+      "chapterId": "ch-update-existing-tests",
+      "proofNote": "task verify passed every gate: code-check, 100 percent statement and 96 percent branch diff coverage, 100 percent diff mutations, and 14 of 14 Playwright runs across desktop and mobile."
     }
   ],
   "chapters": [
     {
-      "id": "ch-readme-update",
+      "id": "ch-verse-slicer",
       "order": 1,
-      "title": "Update notes demo description and duration in README",
-      "prose": "Edit 1 updates the Feature demos header to reflect the full 1,062,078-passage index for the new notes recording, replaces the old error caveat with the clean indexed Scripture lookup behavior, and adjusts the listed MP4 duration to 18s.",
-      "editIds": ["chg_f63924dc6f09"]
+      "title": "Add a per-read slicer that splits chapter units by verse",
+      "prose": "Edit 9 adds makeScriptureVerseSlicer. It loads each chapter unit once per read, returns only the blocks whose ref matches the verse, renumbers their noteRefs to footnotes local to that verse, and attaches unreferenced chapter notes to the first verse of the unit only on whole-chapter reads. Verses with no keyed block fall back to a paragraph from the verse body.",
+      "editIds": [
+        "chg_f340f04ab276"
+      ]
+    },
+    {
+      "id": "ch-wire-services",
+      "order": 2,
+      "title": "Use the slicer in the Postgres and memory readScripture",
+      "prose": "Edits 1 and 2 use the slicer in the Postgres readScripture, scoping units by translation and unit key so parallel translations and multi-chapter ranges stay apart. Edits 3 and 4 do the same in the memory service. Verse range reads now also return stored poetry or paragraph blocks with their own notes instead of a flat paragraph.",
+      "editIds": [
+        "chg_90b381c7c026",
+        "chg_9f675e3849b1",
+        "chg_79ffe6ea2f3c",
+        "chg_56abb29963b0"
+      ]
+    },
+    {
+      "id": "ch-regression-tests",
+      "order": 3,
+      "title": "Add regression tests for chapter duplication",
+      "prose": "Edit 10 adds slicer unit tests plus service tests for both layers, including the real database shape where every verse row carries the full chapter JSON, a range spanning two chapters, and a passage whose unit is missing.",
+      "editIds": [
+        "chg_5badaa350dd2"
+      ]
+    },
+    {
+      "id": "ch-update-existing-tests",
+      "order": 4,
+      "title": "Update existing assertions that pinned duplicated output",
+      "prose": "Edit 5 gives the memory seed poetry block the verse ref that the real reader always writes. Edits 6, 7 and 8 update fake SQL expectations that used ref-less unit blocks: those verses now get a paragraph built from their own body instead of the shared chapter blocks or an empty list.",
+      "editIds": [
+        "chg_399127f6609d",
+        "chg_111159e1a9cb",
+        "chg_8d58c16d6b9e",
+        "chg_ea6d9e0d6a0a"
+      ]
     }
   ]
 }
