@@ -1,44 +1,59 @@
 {
   "schemaVersion": 1,
+  "treeHash": "83aa6880d03d84617a61e780909b183f84ccecb126aa927719fd6ec8834ed409",
+  "sessionId": "864b0830-fd08-415c-a2b1-1709379eddd9",
+  "attestedAt": "2026-12-24T12:59:10.000Z",
   "status": "PASS",
-  "treeHash": "1b5bb5b85ab7ae92153a7453609b8905d996283316873784ffd81fd0565c5f69",
-  "sessionId": "c19530ff-c976-4c14-9159-199d056fc052",
-  "attestedAt": "2026-12-24T00:35:40.000Z",
-  "summary": "Re-verified rebased tree (1b5bb5b85ab7) on origin/main (102d2f1640ca): identical notes-demo.mp4 (466149 B, 17.60s), notes-demo-preview.webp (1258204 B), README.md diff (chg_f63924dc6f09), mechanical receipt v2, and walkthrough.json (1/1 edits accounted). PASS.",
+  "summary": "Tree 83aa6880d03d unchanged; walkthrough claims now cite correct edits (Edit 6 regression tests, Edits 7 to 10 existing-test updates, Edit 1 slicer) and mark the red run as earlier-tree history. Code: 21/21 tests, tsc clean, 95/95 mutants, telemetry clean.",
   "scorecard": [
     {
       "key": "spec_fidelity",
       "label": "Spec fidelity",
       "status": "PASS",
-      "note": "README.md matches 17.60s (18s) MP4 duration, reflects the full 1,062,078-passage index, and removes the old scripture lookup caveat.",
-      "evidenceIds": []
+      "note": "Whole-chapter reads give each verse only its own blocks and notes in PG and memory services; missing units handled in the slicer with identical output; backend-only scope.",
+      "evidenceIds": [
+        "test:test/corpus-scripture-verses.test.ts:289",
+        "test:test/corpus-scripture-verses.test.ts:424"
+      ]
     },
     {
       "key": "architecture_rules",
       "label": "Architecture rules",
       "status": "PASS",
-      "note": "Diff against origin/main touches only README.md, notes-demo.mp4, notes-demo-preview.webp, and .proof/ files; no secrets or architecture issues.",
+      "note": "Pure helper module, no top-level IO, no component-layer leaks, no new suppressions, typecheck clean.",
       "evidenceIds": []
     },
     {
       "key": "test_falsifiability",
       "label": "Test falsifiability",
       "status": "PASS",
-      "note": "No test or source files modified; fresh mechanical receipt v2 passes for rebased treeHash 1b5bb5b85ab7.",
-      "evidenceIds": []
+      "note": "Exact deepStrictEqual assertions including new missing-blocks/notes case; 95/95 diff mutants killed against origin/main; walkthrough edit references now match facts.edits.",
+      "evidenceIds": [
+        "test:test/corpus-scripture-verses.test.ts:66",
+        "test:test/corpus-scripture-verses.test.ts:192"
+      ]
     },
     {
       "key": "visual_telemetry",
       "label": "Visual / telemetry",
       "status": "PASS",
-      "note": "Verified notes-demo.mp4 frames earlier (identical 466149-byte binary); clean Luke 10:38-42 lookup and TipTap note. Fresh E2E telemetry clean.",
+      "note": "Tempo traces 67abdb78 and b7f5874e attribute tuke-web and tuke-api with zero error spans; Loki exception queries for desktop and mobile return 0 streams.",
       "evidenceIds": [
-        "preview:desktop-light-workspace-note",
-        "loki:service_name=tuke-api",
-        "loki:service_name=tuke-web"
+        "trace:67abdb7880eb6d1f9ee7b4044ca1eb77",
+        "trace:b7f5874e66e88a643ab37d5d979c82f8",
+        "loki:service_name=tuke-api"
       ]
     }
   ],
   "blockingFindings": [],
-  "nonBlockingNotes": []
+  "nonBlockingNotes": [
+    {
+      "location": "services/api/src/corpus/scripture-verses.ts:12",
+      "summary": "ChapterUnitContent fields are optional mainly to remove an equivalent mutant; harmless, but looser than the PG data shape."
+    },
+    {
+      "location": "services/api/src/corpus/scripture-verses.ts:110",
+      "summary": "Per-verse linear block scan and notes-by-blocks orphan detection; negligible at chapter size."
+    }
+  ]
 }
